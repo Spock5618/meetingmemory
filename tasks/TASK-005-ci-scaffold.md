@@ -175,7 +175,9 @@ on:
    - `npm run tauri build -- --no-bundle`.
    - Артефакты не загружать: это проверка сборки, не релиз.
 
-4. **`platform-check`** — матрица `windows-latest`, `macos-14`:
+4. **`platform-check`** — матрица `windows-latest`, `macos-15`:
+   (`macos-14` снят GitHub с 2026-11-02; актуальный поддерживаемый
+   arm64-раннер — `macos-15`.)
    - checkout;
    - Rust stable + `rust-cache`;
    - `cargo check --manifest-path src-tauri/Cargo.toml --all-targets`;
@@ -258,9 +260,14 @@ on:
 - Job'ы: `frontend` (lint, typecheck, test, i18n, build), `rust-lint`
   (fmt, clippy `-D warnings`, check), `tauri-build` (Linux,
   `tauri build --no-bundle`), `platform-check` (`cargo check` на
-  `windows-latest` и `macos-14`).
+  `windows-latest` и `macos-15`).
 - Кэш: npm через `actions/setup-node`, Cargo через `Swatinem/rust-cache`
   с workspace `src-tauri`.
+
+Первый прогон показал, что GitHub снял `macos-14` с 2026-11-02
+(`The configuration 'macos-14-arm64-us-default' is not supported`), поэтому
+матрица переведена на поддерживаемый `macos-15`; job не маскировался через
+`continue-on-error`.
 
 Проверено локально на Linux x64:
 

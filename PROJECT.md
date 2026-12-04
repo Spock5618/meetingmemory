@@ -372,9 +372,9 @@ Tauri-приложение лежит в корне репозитория: эт
 - Linux: `tauri build --no-bundle` (проверка линковки, без установочных
   пакетов); Windows/macOS: кросс-платформенный `cargo check`.
 - Локально тот же frontend-набор — `npm run ci`.
-- Релизные матрицы `windows-latest`, `macos-14` (arm64), `macos-13` (x86_64),
-  `ubuntu-22.04`, установочные пакеты, подпись и `tauri-apps/tauri-action` —
-  TASK-021/TASK-022, не TASK-005.
+- Релизные матрицы (актуальные поддерживаемые Windows/macOS/Ubuntu-раннеры;
+  `macos-14`/`macos-13` сняты GitHub), установочные пакеты, подпись и
+  `tauri-apps/tauri-action` — TASK-021/TASK-022, не TASK-005.
 - dependabot + CodeQL — после TASK-006.
 - Подпись updater обязательна; Apple notarization / Windows signing —
   опционально.
