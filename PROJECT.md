@@ -370,7 +370,9 @@ Tauri-приложение лежит в корне репозитория: эт
 - frontend: lint + typecheck + unit-тесты + `i18n:check` + production-сборка.
 - Rust: `cargo fmt --check` + `cargo clippy -D warnings` + `cargo check`.
 - Linux: `tauri build --no-bundle` (проверка линковки, без установочных
-  пакетов); Windows/macOS: кросс-платформенный `cargo check`.
+  пакетов); Windows/macOS: кросс-платформенный `cargo check` (macOS —
+  `macos-15-intel`; arm64-раннеры GitHub были недоступны по capacity, arm64 —
+  TASK-022).
 - Локально тот же frontend-набор — `npm run ci`.
 - Релизные матрицы (актуальные поддерживаемые Windows/macOS/Ubuntu-раннеры;
   `macos-14`/`macos-13` сняты GitHub), установочные пакеты, подпись и

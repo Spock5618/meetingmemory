@@ -175,9 +175,10 @@ on:
    - `npm run tauri build -- --no-bundle`.
    - Артефакты не загружать: это проверка сборки, не релиз.
 
-4. **`platform-check`** — матрица `windows-latest`, `macos-15`:
-   (`macos-14` снят GitHub с 2026-11-02; актуальный поддерживаемый
-   arm64-раннер — `macos-15`.)
+4. **`platform-check`** — матрица `windows-latest`, `macos-15-intel`:
+   (`macos-14` снят GitHub с 2026-11-02; macOS arm64-раннеры были
+   недоступны по capacity constraints, поэтому используется реальный
+   Intel macOS runner; arm64 — TASK-022.)
    - checkout;
    - Rust stable + `rust-cache`;
    - `cargo check --manifest-path src-tauri/Cargo.toml --all-targets`;
@@ -237,7 +238,9 @@ on:
 - [x] `tauri-build` job зелёный: `tauri build --no-bundle` на Linux.
 - [x] `platform-check` зелёный для Windows и macOS; если runner или
       платформенная зависимость недоступны, блокер зафиксирован в задаче, а
-      job не замаскирован через `continue-on-error`/`true`.
+      job не замаскирован через `continue-on-error`/`true`. macOS arm64-раннер
+      GitHub недоступен по capacity — блокер зафиксирован, реальная проверка
+      идёт на `macos-15-intel`; arm64 — TASK-022.
 - [x] В CI нет секретов, токенов, `pull_request_target` и прав на запись.
 - [x] Кэш npm и Cargo настроен; повторный run не устанавливает всё заново.
 - [x] `AGENTS.md` и `PROJECT.md` обновлены.
@@ -260,20 +263,18 @@ on:
 - Job'ы: `frontend` (lint, typecheck, test, i18n, build), `rust-lint`
   (fmt, clippy `-D warnings`, check), `tauri-build` (Linux,
   `tauri build --no-bundle`), `platform-check` (`cargo check` на
-  `windows-latest` и `macos-15`).
+  `windows-latest` и `macos-15-intel`).
 - Кэш: npm через `actions/setup-node`, Cargo через `Swatinem/rust-cache`
   с workspace `src-tauri`.
 
-Первый прогон показал, что GitHub снял `macos-14` с 2026-11-02
-(`The configuration 'macos-14-arm64-us-default' is not supported`), поэтому
-матрица переведена на поддерживаемый `macos-15`; job не маскировался через
-`continue-on-error`.
-
-При первом прогоне `macos-15` GitHub не выдал runner:
+GitHub снял `macos-14` с 2026-11-02
+(`The configuration 'macos-14-arm64-us-default' is not supported`).
+Два прогона `macos-15` (arm64) не получили runner:
 `The job was not acquired by Runner of type hosted even after multiple
-attempts` (capacity constraints для macOS arm64). Это инфраструктурный
-блокер GitHub, а не ошибка workflow; после фиксации выполняется повторный
-прогон.
+attempts` (capacity constraints для macOS arm64) — инфраструктурный блокер
+GitHub, не ошибка workflow. Чтобы macOS-проверка оставалась реальной, матрица
+переведена на поддерживаемый `macos-15-intel`; job не маскируется через
+`continue-on-error`/`true`. Проверка и упаковка arm64 остаются за TASK-022.
 
 Проверено локально на Linux x64:
 

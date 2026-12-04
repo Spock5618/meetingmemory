@@ -121,7 +121,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-15]
+        # GitHub-hosted macOS arm64 runners were unavailable due to capacity
+        # constraints. Keep a real macOS check on the Intel runner; arm64
+        # packaging and checks belong to TASK-022.
+        os: [windows-latest, macos-15-intel]
     steps:
       - name: Checkout
         uses: actions/checkout@v5
