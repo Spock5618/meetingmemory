@@ -80,8 +80,19 @@ The repository also uses build-time and test-only tools that are not part of
 the shipped application runtime, including Vite (MIT), TypeScript
 (Apache-2.0), ESLint (MIT), Vitest (MIT), `@vitejs/plugin-react` (MIT), the
 Tauri CLI (`@tauri-apps/cli`, MIT OR Apache-2.0), and `tempfile` (MIT OR
-Apache-2.0) for Rust database tests. Their license metadata is recorded in
-`package-lock.json` and `src-tauri/Cargo.lock`.
+Apache-2.0) for Rust database and audio tests. Their license metadata is
+recorded in `package-lock.json` and `src-tauri/Cargo.lock`.
+
+## External runtime tools (not redistributed)
+
+MeetingMemory invokes these tools from the user's `PATH`; they are not bundled
+or redistributed by this repository. Distributors that ship ffmpeg with the
+application must provide an LGPL build and the corresponding notices and
+source offer.
+
+| Component | Version / source | License | How it is used | Upstream / license link |
+|---|---|---|---|---|
+| ffmpeg / ffprobe | system installation; LGPL build only | LGPL-2.1-or-later | Probe media metadata and normalise audio to mono 16 kHz PCM WAV | <https://ffmpeg.org/legal.html>, source: <https://ffmpeg.org/download.html> |
 
 ## Planned models and audio stack (not bundled yet)
 
@@ -99,7 +110,6 @@ integrated.
 | ERes2NetV2 (`speech_eres2netv2_sv_zh-cn_16k-common`) | ModelScope | Apache-2.0 | Optional alternative speaker embeddings | <https://www.modelscope.cn/models/iic/speech_eres2netv2_sv_zh-cn_16k-common> |
 | sherpa-onnx | 2.0.3 (spike); planned runtime | Apache-2.0 | C/C++ ONNX inference components and model tooling | <https://github.com/k2-fsa/sherpa-onnx> |
 | ONNX Runtime | planned runtime | MIT | Local ONNX inference for segmentation and embeddings | <https://github.com/microsoft/onnxruntime> |
-| ffmpeg | LGPL build only | LGPL-2.1-or-later | Audio/video import and normalisation to mono 16 kHz WAV | <https://ffmpeg.org/legal.html>, source: <https://ffmpeg.org/download.html> |
 | pyannote.audio | 4.0.7 (spike/baseline only) | MIT | Reference baseline during the TASK-001 spike; not shipped | <https://github.com/pyannote/pyannote-audio> |
 
 ### WeSpeaker / VoxCeleb attribution

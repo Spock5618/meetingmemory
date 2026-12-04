@@ -79,23 +79,27 @@ cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo check --manifest-path src-tauri/Cargo.toml --all-targets
 cargo test --manifest-path src-tauri/Cargo.toml --all-targets
+ffmpeg -version           # нужен для импорта и Rust-тестов audio
 ```
 
 CI — `.github/workflows/ci.yml` (GitHub Actions): запускается на push в
 `main`, на pull request и вручную. Job'ы `frontend`, `rust-lint`
-(fmt/clippy/check/test), `tauri-build` (Linux, `--no-bundle`) и
-`platform-check` (Windows/macOS, `cargo check`). Права workflow — только
-`contents: read`, секретов нет.
+(fmt/clippy/check/test, Linux CI ставит `ffmpeg`), `tauri-build` (Linux,
+`--no-bundle`) и `platform-check` (Windows/macOS, `cargo check`). Права
+workflow — только `contents: read`, секретов нет.
 Локальный frontend-набор совпадает с CI: `npm run ci`.
 
 Для Linux нужны системные зависимости Tauri 2 (`libwebkit2gtk-4.1-dev`,
-`libgtk-3-dev`, `libsoup-3.0-dev`, `librsvg2-dev` и т.д.). Тесты frontend
-работают без Tauri.
+`libgtk-3-dev`, `libsoup-3.0-dev`, `librsvg2-dev` и т.д.) и `ffmpeg` с
+`ffprobe` для импорта/тестов audio. Тесты frontend работают без Tauri.
 
 ## Текущая задача
 
-TASK-008 — IMPL: импорт + ffmpeg + нормализация — TODO. Следующая задача
-после TASK-007; отдельный файл задания будет добавлен перед началом.
+TASK-009 — IMPL: ASR-адаптер (OpenAI-compatible) — TODO. Следующая задача
+после TASK-008; отдельный файл задания будет добавлен перед началом.
+
+TASK-008 — IMPL: импорт + ffmpeg + нормализация — DONE. Задание —
+`tasks/TASK-008-audio-import-ffmpeg.md`.
 
 TASK-007 — IMPL: SQLite-схема, миграции, репозитории — DONE. Задание —
 `tasks/TASK-007-sqlite-schema.md`.

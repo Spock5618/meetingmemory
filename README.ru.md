@@ -15,9 +15,10 @@ MeetingMemory — десктоп-приложение, которое превр
 
 > **Статус: ранний каркас (pre-release).** Рабочей транскрипции, диаризации
 > и опубликованного релиза пока нет. В репозитории уже есть оболочка
-> приложения, локальная SQLite-схема v1 с репозиториями, проектирование
-> идентичности спикеров и фундамент CI/документации. План — в
-> [PROJECT.md](PROJECT.md), задачи — в [`tasks/`](tasks/).
+> приложения, локальная SQLite-схема v1 с репозиториями, Rust-модуль импорта
+> и нормализации аудио, проектирование идентичности спикеров и фундамент
+> CI/документации. План — в [PROJECT.md](PROJECT.md), задачи — в
+> [`tasks/`](tasks/).
 
 ## Идея: устойчивые личности спикеров
 
@@ -80,11 +81,13 @@ MeetingMemory проектируется вокруг другого контр�
 - **zustand** для состояния клиента и **react-i18next** для интерфейса
   RU/EN.
 - **Rust** для тяжёлых локальных вычислений. Локальный слой **SQLite v1**
-  реализован на `rusqlite` (bundled) и `rusqlite_migration`; **ONNX Runtime**
-  и **ffmpeg** пока планируются для пайплайна транскрипции.
+  реализован на `rusqlite` (bundled) и `rusqlite_migration`. Импорт
+  аудио/видео использует системные **`ffmpeg`/`ffprobe`** и приводит запись к
+  mono/16 kHz PCM WAV. **ONNX Runtime** пока планируется для диаризации и
+  эмбеддингов.
 - Всё проектируется для локальной работы; облачных зависимостей в ядре нет.
-  База создаётся при старте в app-data каталоге платформы и не попадает в git
-  или экспорт.
+  База и нормализованное аудио создаются в app-data каталоге платформы и не
+  попадают в git или экспорт.
 
 Подробнее: [PROJECT.md](PROJECT.md) и
 [docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md).
@@ -95,6 +98,8 @@ MeetingMemory проектируется вокруг другого контр�
 
 - **Node.js 24** (см. `.nvmrc`; `engines.node` требует `>=24`).
 - **Rust stable** с `rustfmt` и `clippy` (см. `rust-toolchain.toml`).
+- **`ffmpeg` и `ffprobe`** в `PATH` для импорта аудио/видео. Для
+  распространения используйте LGPL-сборку; приложение пока не бандлит ffmpeg.
 - **Системные зависимости Tauri 2** для вашей платформы:
   <https://v2.tauri.app/start/prerequisites/>.
 
@@ -103,13 +108,15 @@ MeetingMemory проектируется вокруг другого контр�
 ```bash
 sudo apt update
 sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
-  libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+  libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev ffmpeg
 ```
 
 Для Fedora и Arch установите эквивалентные пакеты разработки WebKitGTK 4.1,
-GTK, OpenSSL и AppIndicator для вашего релиза. Набор пакетов в Linux зависит
-от дистрибутива; источник истины — страница предварительных требований
-Tauri.
+GTK, OpenSSL, AppIndicator и ffmpeg для вашего релиза. Набор пакетов в Linux
+зависит от дистрибутива; источник истины — страница предварительных
+требований Tauri. На Windows и macOS установите ffmpeg через пакетный
+менеджер (`winget`, `brew` или готовую сборку) и убедитесь, что `ffmpeg` и
+`ffprobe` доступны в `PATH`.
 
 ### Запуск приложения
 
@@ -156,7 +163,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 ```
 
 Rust-тесты используют in-memory SQLite и только синтетические данные
-`Person A/B/C`.
+`Person A/B/C`. Тесты импорта генерируют короткий синтетический WAV и
+требуют `ffmpeg`/`ffprobe`; без них интеграционные тесты пропускаются.
 
 Проверка сборки Linux без установочных пакетов:
 
@@ -169,7 +177,7 @@ npm run tauri build -- --no-bundle
 ```text
 src/                 React UI, компоненты, i18n, zustand store
 src/core/            Граница чистого TypeScript (пока заглушки)
-src-tauri/           Оболочка Tauri/Rust, SQLite-миграции и репозитории
+src-tauri/           Оболочка Tauri/Rust, SQLite, репозитории, импорт аудио
 docs/                Спецификация идентичности, ADR, JSON Schema, ассеты
 docs/assets/         Скриншоты для README
 tasks/               Описания задач и результаты

@@ -1,7 +1,9 @@
+pub mod audio;
 pub mod db;
 
 use tauri::Manager;
 
+use crate::audio::AudioImporter;
 use crate::db::Database;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -11,6 +13,7 @@ pub fn run() {
             let data_dir = app.path().app_data_dir()?;
             let database = Database::open(data_dir.join("meetingmemory.sqlite3"))?;
             app.manage(database);
+            app.manage(AudioImporter::new(data_dir));
             Ok(())
         })
         .run(tauri::generate_context!())

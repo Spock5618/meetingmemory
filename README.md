@@ -14,9 +14,10 @@ product value is the local speaker registry and matching layer behind it.
 
 > **Status: early scaffold (pre-release).** There is no usable transcription or
 > diarization and no published release yet. The application shell, the local
-> SQLite v1 schema with repositories, the speaker-identity design, and the
-> CI/documentation foundation are in place. The roadmap is in
-> [PROJECT.md](PROJECT.md); work items are tracked in [`tasks/`](tasks/).
+> SQLite v1 schema with repositories, the Rust audio import/normalization
+> module, the speaker-identity design, and the CI/documentation foundation are
+> in place. The roadmap is in [PROJECT.md](PROJECT.md); work items are tracked
+> in [`tasks/`](tasks/).
 
 ## The idea: stable speaker identities
 
@@ -80,11 +81,12 @@ meeting data, names, or audio are shown.*
 - **Tailwind CSS 4** and **shadcn/ui** components.
 - **zustand** for client state and **react-i18next** for Russian/English UI.
 - **Rust** for heavy local work. The local **SQLite v1** layer is implemented
-  with `rusqlite` (bundled) and `rusqlite_migration`; **ONNX Runtime** and
-  **ffmpeg** are still planned for the transcription pipeline.
+  with `rusqlite` (bundled) and `rusqlite_migration`. Audio/video import uses
+  the system **`ffmpeg`/`ffprobe`** to normalize recordings to mono/16 kHz
+  PCM WAV. **ONNX Runtime** is still planned for diarization and embeddings.
 - Everything is designed to run locally; there are no cloud dependencies in
-  the core. The database is created in the platform app-data directory on
-  startup; it is never committed or exported.
+  the core. The database and normalized audio are created in the platform
+  app-data directory and are never committed or exported.
 
 More detail: [PROJECT.md](PROJECT.md) and
 [docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md).
@@ -95,6 +97,8 @@ More detail: [PROJECT.md](PROJECT.md) and
 
 - **Node.js 24** (see `.nvmrc`; `engines.node` requires `>=24`).
 - **Rust stable** with `rustfmt` and `clippy` (see `rust-toolchain.toml`).
+- **`ffmpeg` and `ffprobe`** on `PATH` for audio/video import. Use an LGPL
+  build when redistributing; the app does not bundle ffmpeg yet.
 - **Tauri 2 system dependencies** for your platform:
   <https://v2.tauri.app/start/prerequisites/>.
 
@@ -103,12 +107,15 @@ On Debian/Ubuntu:
 ```bash
 sudo apt update
 sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
-  libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+  libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev ffmpeg
 ```
 
-On Fedora or Arch, install the equivalent WebKitGTK 4.1, GTK, OpenSSL, and
-AppIndicator development packages for your release. Linux desktop packages
-vary by distribution; the Tauri prerequisites page is the source of truth.
+On Fedora or Arch, install the equivalent WebKitGTK 4.1, GTK, OpenSSL,
+AppIndicator development packages, and ffmpeg for your release. Linux desktop
+packages vary by distribution; the Tauri prerequisites page is the source of
+truth. On Windows and macOS, install ffmpeg with your package manager (for
+example `winget`, `brew`, or a release build) and make sure both `ffmpeg` and
+`ffprobe` are on `PATH`.
 
 ### Run the application
 
@@ -155,6 +162,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 ```
 
 The Rust tests use in-memory SQLite and synthetic `Person A/B/C` data only.
+Audio import tests generate a short synthetic WAV and require `ffmpeg` and
+`ffprobe`; without them those integration tests are skipped.
 
 A Linux build check without installers:
 
@@ -167,7 +176,7 @@ npm run tauri build -- --no-bundle
 ```text
 src/                 React UI, components, i18n, zustand store
 src/core/            Pure TypeScript core boundary (placeholders for now)
-src-tauri/           Tauri/Rust shell, SQLite migrations and repositories
+src-tauri/           Tauri/Rust shell, SQLite migrations, repositories, audio import
 docs/                Identity specification, ADRs, JSON Schemas, assets
 docs/assets/         Screenshots used by the README
 tasks/               Task descriptions and results

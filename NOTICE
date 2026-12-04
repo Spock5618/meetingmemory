@@ -50,12 +50,12 @@ trained on the VoxCeleb dataset.
 
 The current application build uses Tauri, React, SQLite (public domain, bundled
 through `rusqlite`), and other MIT/Apache-2.0 licensed libraries listed in
-`THIRD_PARTY_LICENSES.md`. Planned components that are **not bundled yet**
-include:
+`THIRD_PARTY_LICENSES.md`. Audio import invokes the user's system `ffmpeg` and
+`ffprobe` (LGPL-2.1-or-later; not bundled or redistributed by this repository).
+Planned components that are **not bundled yet** include:
 
 - pyannote/segmentation-3.0 (MIT);
 - CAM++ and ERes2NetV2 speaker-embedding models (Apache-2.0);
-- sherpa-onnx (Apache-2.0) and ONNX Runtime (MIT);
-- ffmpeg, LGPL-2.1-or-later build only.
+- sherpa-onnx (Apache-2.0) and ONNX Runtime (MIT).
 
 See `THIRD_PARTY_LICENSES.md` for versions, sources, and license links.

@@ -110,7 +110,8 @@ audio
 - **Tailwind + shadcn/ui**, **zustand**, **react-i18next** (RU + EN).
 - **SQLite** через `rusqlite` (feature `bundled`) в Rust; миграции —
   `rusqlite_migration`. Доступ к БД остаётся в Rust, WebView не получает SQL.
-- **Rust** — тяжёлые локальные вычисления: ONNX-инференс, аудио, ffmpeg.
+- **Rust** — тяжёлые локальные вычисления: ONNX-инференс, аудио, импорт
+  через системные `ffmpeg`/`ffprobe` (LGPL-сборка; упаковка — TASK-022).
 - **ONNX Runtime** — диаризация и эмбеддинги (кандидат; финал — после TASK-001).
 
 ### Слои
@@ -139,6 +140,12 @@ UI (React)
 встроены в бинарник, номер схемы — `PRAGMA user_version`. Для v1 этого
 достаточно: UI пока не обращается к БД, а тяжёлая очередь появится в TASK-013.
 SQL, кодек эмбеддингов и ID-аллокатор не утекают во frontend.
+
+Импорт записи (TASK-008) вынесен в Rust-модуль `audio`. Он запускает системные
+`ffprobe`/`ffmpeg` без shell, проверяет наличие аудиодорожки и длительность,
+нормализует звук в mono/16 kHz/16-bit PCM WAV и атомарно сохраняет его в
+`app_data_dir/audio/<meeting_id>.wav`. Исходный файл не копируется и не
+удаляется; Tauri-команд и UI для импорта пока нет.
 
 ### Пайплайн
 
@@ -270,6 +277,22 @@ LLM.
 
 ## 6. Ключевые алгоритмы
 
+### Импорт и нормализация (TASK-008)
+
+- `ffprobe` читает длительность, формат и аудиодорожку исходного файла;
+  файлы без аудио и с невалидной длительностью отклоняются.
+- `ffmpeg` приводит запись к mono/16 kHz/`pcm_s16le` WAV:
+  `-vn -ac 1 -ar 16000 -c:a pcm_s16le -f wav`.
+- Выход пишется в `<meeting_id>.wav.part`, проверяется повторным `ffprobe`
+  и атомарно переименовывается в `audio/<meeting_id>.wav`.
+  Существующий файл не перезаписывается.
+- Ошибки инструментов не содержат абсолютных путей; source/target
+  заменяются на `<path>`.
+- Импорт не выбирает ASR, не диаризует и не пишет в БД: он возвращает
+  `ImportedAudio` с путём, длительностью и исходным форматом/кодеком.
+- Для v1 используются системные `ffmpeg`/`ffprobe` из PATH. Бандлинг
+  LGPL-сборки и подпись — TASK-021/TASK-022.
+
 ### Диаризация (локально)
 
 Кандидаты (финал — TASK-001):
@@ -380,6 +403,13 @@ ASR, диаризация, матчинг, UI, Tauri-команды, импор�
 задачу не входили. SQLite распространяется как public domain; лицензии Rust-
 зависимостей отражены в `THIRD_PARTY_LICENSES.md`.
 
+TASK-008 (2026-12-04) добавил локальный импорт: `ffprobe`-метаданные,
+нормализацию `ffmpeg` в mono/16 kHz/`pcm_s16le` WAV, атомарную запись в
+app data `audio/`, проверку выхода и тесты на синтетическом WAV. Используются
+системные `ffmpeg`/`ffprobe`, а не встроенная библиотека; установка ffmpeg
+добавлена в Linux CI. Бандлинг LGPL-сборки и подпись остаются TASK-021/022.
+UI, Tauri-команды, ASR, диаризация, очередь и retention не входили.
+
 ### Лицензионные нюансы
 
 - AGPL-3.0.
@@ -397,7 +427,8 @@ ASR, диаризация, матчинг, UI, Tauri-команды, импор�
   pull request и вручную, с `permissions: contents: read` и без секретов.
 - frontend: lint + typecheck + unit-тесты + `i18n:check` + production-сборка.
 - Rust: `cargo fmt --check` + `cargo clippy -D warnings` + `cargo check` +
-  `cargo test` (с TASK-007 — тесты SQLite-слоя).
+  `cargo test` (с TASK-007 — тесты SQLite-слоя, с TASK-008 — импорт на
+  синтетическом WAV). Linux CI устанавливает `ffmpeg`.
 - Linux: `tauri build --no-bundle` (проверка линковки, без установочных
   пакетов); Windows/macOS: кросс-платформенный `cargo check` (macOS —
   `macos-15-intel`; arm64-раннеры GitHub были недоступны по capacity, arm64 —
@@ -455,6 +486,9 @@ ASR, диаризация, матчинг, UI, Tauri-команды, импор�
 | TASK-012 | IMPL: выравнивание слов по turn'ам | реплики |
 | TASK-013 | IMPL: очередь задач, прогресс, ретраи | устойчивость |
 | TASK-014 | IMPL: retention аудио + cleanup | настройка |
+
+TASK-007 и TASK-008 выполнены: SQLite-слой и Rust-импорт с нормализацией
+готовы, следующий шаг — TASK-009 (ASR-адаптер).
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
@@ -596,3 +630,4 @@ ASR, диаризация, матчинг, UI, Tauri-команды, импор�
 | 2026-12-04 | TASK-004: скаффолд Tauri 2 + React 19 + TS 5.9 + Vite 8 + Tailwind 4 + shadcn/ui + zustand + i18next; окно `MeetingMemory` запускается на Linux x64 |
 | 2026-12-04 | TASK-006: OSS-упаковка — AGPL-3.0-only LICENSE, NOTICE/THIRD_PARTY_LICENSES, README EN/RU, CONTRIBUTING/DCO, SECURITY, COC 2.1, CHANGELOG, шаблоны; лицензионный аудит и DCO-проверка — позже |
 | 2026-12-04 | TASK-007: SQLite v1 через `rusqlite` (bundled) + `rusqlite_migration`; доступ к БД только из Rust, `tauri-plugin-sql` отклонён; append-only история, BLOB-эмбеддинги, ID-аллокатор, `cargo test` в CI |
+| 2026-12-04 | TASK-008: импорт через системные `ffmpeg`/`ffprobe`, mono 16 kHz `pcm_s16le` WAV в app data `audio/`, атомарная запись и проверка ffprobe; UI/команды/ASR не входили |

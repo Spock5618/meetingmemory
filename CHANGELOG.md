@@ -35,6 +35,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `spk_`/`vp_`/`ms_` ID allocator, and database initialisation in Tauri setup
   under the platform app-data directory.
 - Rust database tests and a `cargo test` step in CI.
+- Local audio/video import through system `ffprobe`/`ffmpeg`: audio stream and
+  duration checks, normalisation to mono 16 kHz `pcm_s16le` WAV, atomic writes
+  under the platform app-data directory, sanitized tool errors, and synthetic
+  WAV tests.
+- `AudioImporter` in Tauri managed state and ffmpeg installation in the Linux
+  CI job.
 
 ### Changed
 
