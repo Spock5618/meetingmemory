@@ -1,0 +1,352 @@
+use rusqlite::{Connection, OptionalExtension, Row};
+
+use super::codec::{
+    encode_embedding, encode_json, row_embedding, row_enum, row_json, row_optional_enum,
+    validate_local_label,
+};
+use super::error::{DbError, DbResult};
+use super::history::HistoryRepo;
+use super::ids::{self, IdEntity};
+use super::models::{
+    Candidate, LinkSource, MeetingSpeaker, SpeakerLinkEvent, SpeakerLinkEventDraft, SpeakerStatus,
+    TimeRange,
+};
+
+/// Input for creating a meeting-local speaker cluster.
+#[derive(Debug, Clone, PartialEq)]
+pub struct NewMeetingSpeaker {
+    pub meeting_id: String,
+    pub local_label: String,
+    pub turns: Vec<TimeRange>,
+    pub speech_ms: i64,
+    pub embedding: Vec<f32>,
+    pub model: String,
+    pub model_version: String,
+    pub quality: f64,
+    pub created_at: String,
+}
+
+/// The fields a matching or user decision may change on a cluster.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpeakerLinkUpdate {
+    pub profile_id: Option<String>,
+    pub person_id: Option<String>,
+    pub confidence: Option<f64>,
+    pub runner_up: Option<f64>,
+    pub margin: Option<f64>,
+    pub candidates: Vec<Candidate>,
+    pub status: SpeakerStatus,
+    pub link_source: Option<LinkSource>,
+    pub updated_at: String,
+}
+
+/// Reader and writer for `meeting_speakers`.
+pub struct MeetingSpeakersRepo;
+
+impl MeetingSpeakersRepo {
+    pub fn create(conn: &mut Connection, new: &NewMeetingSpeaker) -> DbResult<MeetingSpeaker> {
+        let dim = validate_cluster(new)?;
+        let tx = conn.transaction()?;
+        let id = ids::allocate(&tx, IdEntity::MeetingSpeaker)?;
+        tx.execute(
+            "INSERT INTO meeting_speakers
+                (id, meeting_id, local_label, turns_json, speech_ms, embedding, dim, model,
+                 model_version, quality, candidates_json, status, superseded_by_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, '[]', 'unknown', '[]', ?11)",
+            rusqlite::params![
+                id,
+                new.meeting_id,
+                new.local_label,
+                encode_json(&new.turns)?,
+                new.speech_ms,
+                encode_embedding(&new.embedding)?,
+                dim,
+                new.model,
+                new.model_version,
+                new.quality,
+                new.created_at,
+            ],
+        )?;
+        let cluster = get(&tx, &id)?.ok_or_else(|| DbError::not_found("meeting speaker", &id))?;
+        tx.commit()?;
+        Ok(cluster)
+    }
+
+    pub fn get(conn: &Connection, id: &str) -> DbResult<Option<MeetingSpeaker>> {
+        get(conn, id)
+    }
+
+    pub fn list_by_meeting(conn: &Connection, meeting_id: &str) -> DbResult<Vec<MeetingSpeaker>> {
+        let mut statement = conn.prepare(
+            "SELECT id, meeting_id, local_label, turns_json, speech_ms, embedding, dim, model,
+                    model_version, quality, profile_id, person_id, confidence, runner_up,
+                    margin, candidates_json, status, link_source, superseded_by_json,
+                    created_at, updated_at
+             FROM meeting_speakers WHERE meeting_id = ?1 ORDER BY id",
+        )?;
+        let rows = statement.query_map([meeting_id], cluster_from_row)?;
+        let mut clusters = Vec::new();
+        for row in rows {
+            clusters.push(row?);
+        }
+        Ok(clusters)
+    }
+
+    /// Update a link and append its history event in one transaction.
+    pub fn update_link(
+        conn: &mut Connection,
+        id: &str,
+        update: &SpeakerLinkUpdate,
+        event: &SpeakerLinkEventDraft,
+    ) -> DbResult<SpeakerLinkEvent> {
+        validate_link_update(update)?;
+        validate_event_target(event, id)?;
+        let tx = conn.transaction()?;
+        let changed = tx.execute(
+            "UPDATE meeting_speakers
+             SET profile_id = ?1, person_id = ?2, confidence = ?3, runner_up = ?4, margin = ?5,
+                 candidates_json = ?6, status = ?7, link_source = ?8, updated_at = ?9
+             WHERE id = ?10",
+            rusqlite::params![
+                update.profile_id,
+                update.person_id,
+                update.confidence,
+                update.runner_up,
+                update.margin,
+                encode_json(&update.candidates)?,
+                update.status.as_str(),
+                update.link_source.map(LinkSource::as_str),
+                update.updated_at,
+                id,
+            ],
+        )?;
+        if changed == 0 {
+            return Err(DbError::not_found("meeting speaker", id));
+        }
+        let appended = HistoryRepo::append(&tx, event)?;
+        tx.commit()?;
+        Ok(appended)
+    }
+
+    /// Replace a cluster with one or more new clusters during merge/split.
+    pub fn set_superseded(
+        conn: &mut Connection,
+        id: &str,
+        superseded_by: &[String],
+        updated_at: &str,
+        event: &SpeakerLinkEventDraft,
+    ) -> DbResult<SpeakerLinkEvent> {
+        if superseded_by.is_empty() {
+            return Err(DbError::invalid(
+                "superseded cluster requires at least one replacement ID",
+            ));
+        }
+        validate_event_target(event, id)?;
+        let tx = conn.transaction()?;
+        let changed = tx.execute(
+            "UPDATE meeting_speakers
+             SET profile_id = NULL, person_id = NULL, confidence = NULL, runner_up = NULL,
+                 margin = NULL, candidates_json = '[]', status = 'superseded',
+                 link_source = NULL, superseded_by_json = ?1, updated_at = ?2
+             WHERE id = ?3",
+            rusqlite::params![encode_json(superseded_by)?, updated_at, id],
+        )?;
+        if changed == 0 {
+            return Err(DbError::not_found("meeting speaker", id));
+        }
+        let appended = HistoryRepo::append(&tx, event)?;
+        tx.commit()?;
+        Ok(appended)
+    }
+}
+
+fn validate_cluster(new: &NewMeetingSpeaker) -> DbResult<i64> {
+    validate_local_label(&new.local_label)?;
+    if new.turns.is_empty() {
+        return Err(DbError::invalid("a cluster requires at least one turn"));
+    }
+    let mut previous_start = -1;
+    for turn in &new.turns {
+        if turn.start_ms < 0 || turn.end_ms <= turn.start_ms {
+            return Err(DbError::invalid(
+                "turn ranges must satisfy 0 <= start < end",
+            ));
+        }
+        if turn.start_ms < previous_start {
+            return Err(DbError::invalid("turns must be sorted by start_ms"));
+        }
+        previous_start = turn.start_ms;
+    }
+    let dim = i64::try_from(new.embedding.len())
+        .map_err(|_| DbError::invalid("embedding length does not fit in i64"))?;
+    if !(1..=4096).contains(&dim) {
+        return Err(DbError::invalid(
+            "embedding dimension must be between 1 and 4096",
+        ));
+    }
+    if new.speech_ms < 0 {
+        return Err(DbError::invalid("speech_ms must be non-negative"));
+    }
+    if new.model.trim().is_empty() || new.model_version.trim().is_empty() {
+        return Err(DbError::invalid("model and model_version are required"));
+    }
+    if !(0.0..=1.0).contains(&new.quality) {
+        return Err(DbError::invalid("quality must be between 0.0 and 1.0"));
+    }
+    Ok(dim)
+}
+
+fn validate_link_update(update: &SpeakerLinkUpdate) -> DbResult<()> {
+    let linked = matches!(
+        update.status,
+        SpeakerStatus::Auto | SpeakerStatus::Confirmed | SpeakerStatus::New
+    );
+    if linked && update.person_id.is_none() {
+        return Err(DbError::invalid("linked cluster status requires person_id"));
+    }
+    if !linked && (update.person_id.is_some() || update.profile_id.is_some()) {
+        return Err(DbError::invalid(
+            "unlinked cluster status must not reference a person or profile",
+        ));
+    }
+    if update.status == SpeakerStatus::Auto && update.profile_id.is_none() {
+        return Err(DbError::invalid("auto cluster requires profile_id"));
+    }
+    let source_required = matches!(
+        update.status,
+        SpeakerStatus::Auto
+            | SpeakerStatus::Confirmed
+            | SpeakerStatus::New
+            | SpeakerStatus::Rejected
+    );
+    if source_required != update.link_source.is_some() {
+        return Err(DbError::invalid(
+            "link_source does not match the cluster status",
+        ));
+    }
+    for score in [update.confidence, update.runner_up, update.margin]
+        .into_iter()
+        .flatten()
+    {
+        if !(0.0..=1.0).contains(&score) {
+            return Err(DbError::invalid("link scores must be between 0.0 and 1.0"));
+        }
+    }
+    if update.updated_at.trim().is_empty() {
+        return Err(DbError::invalid("updated_at is required"));
+    }
+    Ok(())
+}
+
+fn validate_event_target(event: &SpeakerLinkEventDraft, id: &str) -> DbResult<()> {
+    if event.meeting_speaker_id.as_deref() != Some(id) {
+        return Err(DbError::invalid(
+            "history event must reference the cluster being updated",
+        ));
+    }
+    Ok(())
+}
+
+fn get(conn: &Connection, id: &str) -> DbResult<Option<MeetingSpeaker>> {
+    Ok(conn
+        .query_row(
+            "SELECT id, meeting_id, local_label, turns_json, speech_ms, embedding, dim, model,
+                    model_version, quality, profile_id, person_id, confidence, runner_up,
+                    margin, candidates_json, status, link_source, superseded_by_json,
+                    created_at, updated_at
+             FROM meeting_speakers WHERE id = ?1",
+            [id],
+            cluster_from_row,
+        )
+        .optional()?)
+}
+
+fn cluster_from_row(row: &Row<'_>) -> rusqlite::Result<MeetingSpeaker> {
+    let dim: i64 = row.get(6)?;
+    Ok(MeetingSpeaker {
+        id: row.get(0)?,
+        meeting_id: row.get(1)?,
+        local_label: row.get(2)?,
+        turns: row_json(row, 3)?,
+        speech_ms: row.get(4)?,
+        embedding: row_embedding(row, 5, dim)?,
+        dim,
+        model: row.get(7)?,
+        model_version: row.get(8)?,
+        quality: row.get(9)?,
+        profile_id: row.get(10)?,
+        person_id: row.get(11)?,
+        confidence: row.get(12)?,
+        runner_up: row.get(13)?,
+        margin: row.get(14)?,
+        candidates: row_json(row, 15)?,
+        status: row_enum(row, 16)?,
+        link_source: row_optional_enum(row, 17)?,
+        superseded_by: row_json(row, 18)?,
+        created_at: row.get(19)?,
+        updated_at: row.get(20)?,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cluster() -> NewMeetingSpeaker {
+        NewMeetingSpeaker {
+            meeting_id: "meeting_01".to_string(),
+            local_label: "SPK_00".to_string(),
+            turns: vec![TimeRange {
+                start_ms: 0,
+                end_ms: 1_000,
+            }],
+            speech_ms: 1_000,
+            embedding: vec![1.0, 0.0],
+            model: "synthetic".to_string(),
+            model_version: "1".to_string(),
+            quality: 0.9,
+            created_at: "2026-12-04T00:00:00Z".to_string(),
+        }
+    }
+
+    #[test]
+    fn cluster_input_is_validated() {
+        assert!(validate_cluster(&cluster()).is_ok());
+
+        let mut bad = cluster();
+        bad.turns.clear();
+        assert!(validate_cluster(&bad).is_err());
+
+        let mut bad = cluster();
+        bad.local_label = "bad label".to_string();
+        assert!(validate_cluster(&bad).is_err());
+
+        let mut bad = cluster();
+        bad.embedding.clear();
+        assert!(validate_cluster(&bad).is_err());
+    }
+
+    #[test]
+    fn link_update_is_validated() {
+        let update = SpeakerLinkUpdate {
+            profile_id: Some("vp_0001".to_string()),
+            person_id: Some("spk_0001".to_string()),
+            confidence: Some(0.9),
+            runner_up: None,
+            margin: None,
+            candidates: Vec::new(),
+            status: SpeakerStatus::Auto,
+            link_source: Some(LinkSource::Auto),
+            updated_at: "2026-12-04T00:00:00Z".to_string(),
+        };
+        assert!(validate_link_update(&update).is_ok());
+
+        let mut bad = update.clone();
+        bad.link_source = None;
+        assert!(validate_link_update(&bad).is_err());
+
+        let mut bad = update;
+        bad.status = SpeakerStatus::NeedsReview;
+        assert!(validate_link_update(&bad).is_err());
+    }
+}

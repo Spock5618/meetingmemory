@@ -1,6 +1,18 @@
+pub mod db;
+
+use tauri::Manager;
+
+use crate::db::Database;
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .setup(|app| {
+            let data_dir = app.path().app_data_dir()?;
+            let database = Database::open(data_dir.join("meetingmemory.sqlite3"))?;
+            app.manage(database);
+            Ok(())
+        })
         .run(tauri::generate_context!())
         .expect("error while running MeetingMemory");
 }

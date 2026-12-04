@@ -131,6 +131,33 @@ jobs(...)                           -- как в PROJECT.md
 - **Сегментные эмбеддинги в v1 не хранятся.** Хранится только центроид
   кластера и центроид профиля. Это осознанное решение; последствия — §7.2.
 
+### 2.1 Реализация SQLite (TASK-007)
+
+Фактическая схема v1 создаётся миграцией
+`src-tauri/migrations/0001_init.sql`; `PRAGMA user_version` хранит её номер.
+Уточнения к блоку выше:
+
+- `settings(key, value_json)` хранит каждое значение как JSON-текст;
+  идентичность читается/пишется типизированно, `active_model` — отдельный
+  ключ и может отсутствовать до TASK-010/TASK-011.
+- `id_sequences(entity, next_value)` содержит `person`, `voice_profile`,
+  `meeting_speaker`; счётчики только растут, ID не переиспользуются.
+- `jobs` дополнительно хранит `created_at`/`updated_at`; `segments.id` —
+  автоинкрементный локальный ключ.
+- `meetings.status` ограничен набором `imported` / `processing` / `ready` /
+  `failed`; `voice_profiles.status` — `active` / `stale` / `rejected`;
+  `meeting_speakers.status` — §6.
+- `CHECK`-ограничения проверяют форматы ID (`spk_`, `vp_`, `ms_`), локальных
+  меток, JSON-массивов, диапазонов `start_ms/end_ms`, `quality`, `progress`,
+  `attempts`, согласованность `status`/`link_source` и длину
+  `embedding = dim * 4` (little-endian `f32`).
+- `speaker_link_history` — append-only: триггеры `BEFORE UPDATE`/`BEFORE
+  DELETE` вызывают `RAISE(ABORT)`. Ссылки в истории логические, без
+  каскадных FK, чтобы аудит переживал удаление людей/кластеров.
+- Удаление встречи каскадно удаляет её кластеры, сегменты и jobs; удаление
+  человека каскадно удаляет профили, а ссылки кластеров на человека/профиль
+  становятся `NULL`.
+
 ---
 
 ## 3. Как считается эмбеддинг кластера

@@ -28,11 +28,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Synthetic start-screen screenshot in `docs/assets/start-screen.png`.
 - Repository, homepage, and issue-tracker metadata in `package.json` and
   `Cargo.toml`.
+- Local SQLite v1 storage: bundled `rusqlite` and `rusqlite_migration`,
+  schema for meetings, people, voice profiles, meeting speakers, append-only
+  link history, segments, jobs, settings, and ID sequences.
+- Typed Rust repositories, little-endian `f32` embedding codec, monotonic
+  `spk_`/`vp_`/`ms_` ID allocator, and database initialisation in Tauri setup
+  under the platform app-data directory.
+- Rust database tests and a `cargo test` step in CI.
 
 ### Changed
 
 - Repository documentation now links the product plan, identity design, JSON
   Schemas, contribution rules, security policy, and third-party attribution.
+- SQLite is accessed only from Rust; the earlier `tauri-plugin-sql` plan was
+  replaced by `rusqlite`.
 
 ### Security
 

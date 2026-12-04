@@ -60,10 +60,11 @@ Run the relevant checks before pushing. The frontend set is identical to CI:
 | `cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check` | Rust formatting |
 | `cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings` | Rust lints as errors |
 | `cargo check --manifest-path src-tauri/Cargo.toml --all-targets` | Rust compilation |
+| `cargo test --manifest-path src-tauri/Cargo.toml --all-targets` | Rust and SQLite tests |
 | `npm run tauri build -- --no-bundle` | Linux Tauri build check |
 
 `npm run ci` is the minimum for frontend changes. Rust changes also require the
-`cargo fmt`, `clippy`, and `check` commands above.
+`cargo fmt`, `clippy`, `check`, and `test` commands above.
 
 ## Pull request rules
 
@@ -77,7 +78,8 @@ Run the relevant checks before pushing. The frontend set is identical to CI:
   `src/i18n/locales/en.json`; run `npm run i18n:check`.
 - Keep `src/core/` free of Tauri, React, database, and network imports. It is
   the pure TypeScript boundary for schemas, alignment, identity, and rendering.
-- Rust code must pass `cargo fmt --check` and `clippy -D warnings`.
+- Rust code must pass `cargo fmt --check`, `clippy -D warnings`, and
+  `cargo test`.
 - Do not add cloud dependencies to the core. Local-first behavior is a product
   requirement; ASR providers remain replaceable and optional.
 - Do not commit secrets, `.env` files, real audio/video, transcripts,

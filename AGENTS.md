@@ -78,12 +78,14 @@ npm run tauri dev       # запуск окна MeetingMemory
 cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 ```
 
 CI — `.github/workflows/ci.yml` (GitHub Actions): запускается на push в
-`main`, на pull request и вручную. Job'ы `frontend`, `rust-lint`,
-`tauri-build` (Linux, `--no-bundle`) и `platform-check` (Windows/macOS,
-`cargo check`). Права workflow — только `contents: read`, секретов нет.
+`main`, на pull request и вручную. Job'ы `frontend`, `rust-lint`
+(fmt/clippy/check/test), `tauri-build` (Linux, `--no-bundle`) и
+`platform-check` (Windows/macOS, `cargo check`). Права workflow — только
+`contents: read`, секретов нет.
 Локальный frontend-набор совпадает с CI: `npm run ci`.
 
 Для Linux нужны системные зависимости Tauri 2 (`libwebkit2gtk-4.1-dev`,
@@ -92,7 +94,10 @@ CI — `.github/workflows/ci.yml` (GitHub Actions): запускается на 
 
 ## Текущая задача
 
-TASK-007 — IMPL: SQLite-схема, миграции, репозитории — TODO. Задание —
+TASK-008 — IMPL: импорт + ffmpeg + нормализация — TODO. Следующая задача
+после TASK-007; отдельный файл задания будет добавлен перед началом.
+
+TASK-007 — IMPL: SQLite-схема, миграции, репозитории — DONE. Задание —
 `tasks/TASK-007-sqlite-schema.md`.
 
 TASK-006 — DOCS: OSS-упаковка (LICENSE AGPL-3.0, NOTICE,

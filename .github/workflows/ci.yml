@@ -47,7 +47,7 @@ jobs:
         run: npm run build
 
   rust-lint:
-    name: Rust (fmt, clippy, check)
+    name: Rust (fmt, clippy, check, test)
     runs-on: ubuntu-22.04
     timeout-minutes: 30
     steps:
@@ -78,6 +78,9 @@ jobs:
 
       - name: Cargo check
         run: cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+
+      - name: Cargo test
+        run: cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 
   tauri-build:
     name: Tauri build (Linux, no bundle)

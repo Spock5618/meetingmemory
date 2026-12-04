@@ -108,7 +108,8 @@ audio
 - **Tauri 2** — оболочка, файлы, keychain, автообновление.
 - **React 19 + TypeScript + Vite** — UI.
 - **Tailwind + shadcn/ui**, **zustand**, **react-i18next** (RU + EN).
-- **SQLite** через `tauri-plugin-sql`.
+- **SQLite** через `rusqlite` (feature `bundled`) в Rust; миграции —
+  `rusqlite_migration`. Доступ к БД остаётся в Rust, WebView не получает SQL.
 - **Rust** — тяжёлые локальные вычисления: ONNX-инференс, аудио, ffmpeg.
 - **ONNX Runtime** — диаризация и эмбеддинги (кандидат; финал — после TASK-001).
 
@@ -132,6 +133,12 @@ UI (React)
 ```
 
 Правило: бизнес-логика — в `core`, без импортов Tauri. Тяжёлое — в Rust.
+
+Локальная БД открывается в Tauri `setup` в `app_data_dir`/`meetingmemory.sqlite3`.
+Одно соединение `rusqlite::Connection` живёт в `std::sync::Mutex`; миграции
+встроены в бинарник, номер схемы — `PRAGMA user_version`. Для v1 этого
+достаточно: UI пока не обращается к БД, а тяжёлая очередь появится в TASK-013.
+SQL, кодек эмбеддингов и ID-аллокатор не утекают во frontend.
 
 ### Пайплайн
 
@@ -187,10 +194,16 @@ speaker_link_history(id, at, action, actor, meeting_speaker_id,
                      person_id, payload_json)
 segments(id, meeting_id, start_ms, end_ms, local_label, text, words_json)
 analyses(id, meeting_id, ...)          -- v0.2
-jobs(id, meeting_id, type, status, progress, error, attempts, next_retry_at)
-settings(key, value)
+jobs(id, meeting_id, type, status, progress, error, attempts,
+     next_retry_at, created_at, updated_at)
+settings(key, value_json)
+id_sequences(entity, next_value)
 ```
 
+Схема создаётся миграцией `src-tauri/migrations/0001_init.sql`; `settings`
+хранит каждое значение как JSON-текст, `id_sequences` — монотонные счётчики
+`person`/`voice_profile`/`meeting_speaker` (`spk_`, `vp_`, `ms_`). Время в
+репозиториях не читается: `created_at`/`updated_at`/`at` передаёт вызывающий.
 Точные поля, статусы и инварианты — `docs/speaker-identity.md` §2, §6.
 Сегментные эмбеддинги в v1 не хранятся: только центроид кластера и профиля.
 
@@ -360,6 +373,13 @@ CONTRIBUTING с DCO, SECURITY, CODE_OF_CONDUCT, CHANGELOG, issue/PR-шаблон
 лицензионный аудит (`cargo deny`, npm-лицензии) и проверка DCO — отдельные
 задачи после TASK-006.
 
+TASK-007 (2026-12-04) добавил локальный слой хранения: `rusqlite` (bundled) и
+`rusqlite_migration`, схему v1, типизированные репозитории, кодек
+эмбеддингов, аллокатор `spk_`/`vp_`/`ms_` и инициализацию БД в Tauri `setup`.
+ASR, диаризация, матчинг, UI, Tauri-команды, импорт/экспорт и retention в
+задачу не входили. SQLite распространяется как public domain; лицензии Rust-
+зависимостей отражены в `THIRD_PARTY_LICENSES.md`.
+
 ### Лицензионные нюансы
 
 - AGPL-3.0.
@@ -376,7 +396,8 @@ CONTRIBUTING с DCO, SECURITY, CODE_OF_CONDUCT, CHANGELOG, issue/PR-шаблон
 - TASK-005: GitHub Actions (`.github/workflows/ci.yml`) на push в `main`,
   pull request и вручную, с `permissions: contents: read` и без секретов.
 - frontend: lint + typecheck + unit-тесты + `i18n:check` + production-сборка.
-- Rust: `cargo fmt --check` + `cargo clippy -D warnings` + `cargo check`.
+- Rust: `cargo fmt --check` + `cargo clippy -D warnings` + `cargo check` +
+  `cargo test` (с TASK-007 — тесты SQLite-слоя).
 - Linux: `tauri build --no-bundle` (проверка линковки, без установочных
   пакетов); Windows/macOS: кросс-платформенный `cargo check` (macOS —
   `macos-15-intel`; arm64-раннеры GitHub были недоступны по capacity, arm64 —
@@ -574,3 +595,4 @@ CONTRIBUTING с DCO, SECURITY, CODE_OF_CONDUCT, CHANGELOG, issue/PR-шаблон
 | 2026-12-04 | Имя изменено на `MeetingMemory`: repo `Spock5618/meetingmemory`, npm `meetingmemory`, `.dev`/`.app` свободны; `.com` занят парковкой. Домен в v0.1 не покупаем — публикация в GitHub (TASK-003b) |
 | 2026-12-04 | TASK-004: скаффолд Tauri 2 + React 19 + TS 5.9 + Vite 8 + Tailwind 4 + shadcn/ui + zustand + i18next; окно `MeetingMemory` запускается на Linux x64 |
 | 2026-12-04 | TASK-006: OSS-упаковка — AGPL-3.0-only LICENSE, NOTICE/THIRD_PARTY_LICENSES, README EN/RU, CONTRIBUTING/DCO, SECURITY, COC 2.1, CHANGELOG, шаблоны; лицензионный аудит и DCO-проверка — позже |
+| 2026-12-04 | TASK-007: SQLite v1 через `rusqlite` (bundled) + `rusqlite_migration`; доступ к БД только из Rust, `tauri-plugin-sql` отклонён; append-only история, BLOB-эмбеддинги, ID-аллокатор, `cargo test` в CI |

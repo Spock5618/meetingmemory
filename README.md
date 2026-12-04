@@ -12,11 +12,11 @@ structured transcripts where the same person keeps the same speaker ID across
 every recording. Transcription is treated as a replaceable commodity; the
 product value is the local speaker registry and matching layer behind it.
 
-> **Status: early scaffold (pre-release).** There is no usable transcription,
-> diarization, database, or published release yet. This repository currently
-> contains the application shell, the speaker-identity design, and the
-> CI/documentation foundation. The roadmap is in [PROJECT.md](PROJECT.md); work
-> items are tracked in [`tasks/`](tasks/).
+> **Status: early scaffold (pre-release).** There is no usable transcription or
+> diarization and no published release yet. The application shell, the local
+> SQLite v1 schema with repositories, the speaker-identity design, and the
+> CI/documentation foundation are in place. The roadmap is in
+> [PROJECT.md](PROJECT.md); work items are tracked in [`tasks/`](tasks/).
 
 ## The idea: stable speaker identities
 
@@ -79,10 +79,12 @@ meeting data, names, or audio are shown.*
 - **Tauri 2** desktop shell, **React 19**, **TypeScript**, **Vite**.
 - **Tailwind CSS 4** and **shadcn/ui** components.
 - **zustand** for client state and **react-i18next** for Russian/English UI.
-- **Rust** for heavy local work, with **SQLite**, **ONNX Runtime**, and
-  **ffmpeg** planned for the transcription pipeline.
+- **Rust** for heavy local work. The local **SQLite v1** layer is implemented
+  with `rusqlite` (bundled) and `rusqlite_migration`; **ONNX Runtime** and
+  **ffmpeg** are still planned for the transcription pipeline.
 - Everything is designed to run locally; there are no cloud dependencies in
-  the core.
+  the core. The database is created in the platform app-data directory on
+  startup; it is never committed or exported.
 
 More detail: [PROJECT.md](PROJECT.md) and
 [docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md).
@@ -149,7 +151,10 @@ Rust checks:
 cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 ```
+
+The Rust tests use in-memory SQLite and synthetic `Person A/B/C` data only.
 
 A Linux build check without installers:
 
@@ -162,7 +167,7 @@ npm run tauri build -- --no-bundle
 ```text
 src/                 React UI, components, i18n, zustand store
 src/core/            Pure TypeScript core boundary (placeholders for now)
-src-tauri/           Tauri/Rust application shell
+src-tauri/           Tauri/Rust shell, SQLite migrations and repositories
 docs/                Identity specification, ADRs, JSON Schemas, assets
 docs/assets/         Screenshots used by the README
 tasks/               Task descriptions and results

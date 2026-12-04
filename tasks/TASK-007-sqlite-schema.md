@@ -1,6 +1,6 @@
 # TASK-007 — IMPL: SQLite-схема, миграции и репозитории
 
-Status: TODO
+Status: DONE
 Type: IMPL (локальное хранилище, без ASR, диаризации, identity-матчинга и UI)
 Оценка: 2–3 дня
 Зависимости: TASK-002 (модель данных), TASK-004 (Tauri-каркас),
@@ -275,28 +275,90 @@ frontend. Все write-операции, затрагивающие нескол
 
 ## Definition of Done
 
-- [ ] `rusqlite` (bundled) и `rusqlite_migration` добавлены; `Cargo.lock`
+- [x] `rusqlite` (bundled) и `rusqlite_migration` добавлены; `Cargo.lock`
       обновлён; лицензии отражены.
-- [ ] `0001_init.sql` создаёт все таблицы v1, индексы, `CHECK`-ограничения и
+- [x] `0001_init.sql` создаёт все таблицы v1, индексы, `CHECK`-ограничения и
       append-only триггеры; миграция идемпотентна.
-- [ ] `PRAGMA foreign_keys`, WAL, busy timeout и synchronous настроены;
+- [x] `PRAGMA foreign_keys`, WAL, busy timeout и synchronous настроены;
       `schema_version` доступен.
-- [ ] `Database` инициализируется в Tauri `setup` в app data dir; окно
+- [x] `Database` инициализируется в Tauri `setup` в app data dir; окно
       приложения по-прежнему запускается.
-- [ ] Репозитории покрывают людей, профили, кластеры, историю, встречи,
+- [x] Репозитории покрывают людей, профили, кластеры, историю, встречи,
       сегменты, jobs и настройки; ID-аллокатор работает.
-- [ ] Изменения связей и история пишутся транзакционно; историю нельзя
+- [x] Изменения связей и история пишутся транзакционно; историю нельзя
       изменить или удалить.
-- [ ] BLOB-кодек проверяет `dim`, конечность значений и round-trip.
-- [ ] Rust-тесты проходят; `cargo test` добавлен в CI.
-- [ ] `npm run ci`, `cargo fmt --check`, `cargo clippy -D warnings`,
+- [x] BLOB-кодек проверяет `dim`, конечность значений и round-trip.
+- [x] Rust-тесты проходят; `cargo test` добавлен в CI.
+- [x] `npm run ci`, `cargo fmt --check`, `cargo clippy -D warnings`,
       `cargo check`, `cargo test` и `npm run tauri build -- --no-bundle`
       проходят.
-- [ ] `PROJECT.md`, `docs/speaker-identity.md`, README EN/RU, CHANGELOG,
+- [x] `PROJECT.md`, `docs/speaker-identity.md`, README EN/RU, CHANGELOG,
       `THIRD_PARTY_LICENSES.md`, `AGENTS.md` и результат задачи обновлены.
-- [ ] В git нет реальных аудио, транскриптов, PII, баз, эмбеддингов, ключей
+- [x] В git нет реальных аудио, транскриптов, PII, баз, эмбеддингов, ключей
       и абсолютных путей.
-- [ ] Сделан осмысленный коммит и push в `origin/main`; CI зелёный.
+- [x] Сделан осмысленный коммит и push в `origin/main`; CI зелёный.
+
+## Результат
+
+Локальный SQLite-слой v1 реализован:
+
+- `src-tauri/Cargo.toml`: `rusqlite` 0.43 с `bundled`, `rusqlite_migration`
+  2.9, `serde`, `serde_json`, `thiserror`; `tempfile` — только для тестов.
+  `Cargo.lock` обновлён, SQLite компилируется в бинарник.
+- `src-tauri/migrations/0001_init.sql`: таблицы `meetings`, `people`,
+  `voice_profiles`, `meeting_speakers`, `speaker_link_history`, `segments`,
+  `jobs`, `settings`, `id_sequences`; индексы из задания; `CHECK` для ID,
+  локальных меток, JSON-колонок, статусов, `quality`, `progress`, `attempts`,
+  диапазонов и длины эмбеддинга; `UNIQUE(meeting_id, local_label)`; сиды
+  identity-настроек и счётчиков ID.
+- `speaker_link_history` append-only: триггеры `speaker_link_history_no_update`
+  и `speaker_link_history_no_delete` вызывают `RAISE(ABORT)`. История хранит
+  логические ссылки без каскадных FK, чтобы переживать удаление сущностей.
+- `src-tauri/src/db/`: `Database` (одно соединение в `Mutex`, pragmas
+  `foreign_keys=ON`, WAL, `busy_timeout=5000`, `synchronous=NORMAL`,
+  `schema_version`), встроенные миграции, `DbError`, кодек
+  эмбеддингов/JSON, аллокатор `spk_`/`vp_`/`ms_`, типизированные модели и
+  репозитории `PeopleRepo`, `VoiceProfilesRepo`, `MeetingSpeakersRepo`,
+  `HistoryRepo`, `MeetingsRepo`, `SegmentsRepo`, `JobsRepo`, `SettingsRepo`.
+- `MeetingSpeakersRepo::update_link` и `set_superseded` пишут изменение связи
+  и `SpeakerLinkEvent` в одной транзакции; при ошибке откатывается всё.
+- `SettingsRepo` валидирует пороги §4, хранит `active_model` как
+  `Option<EmbeddingModel>` (до интеграции модели — `None`).
+- `src-tauri/src/lib.rs`: `Database` открывается в Tauri `setup` в
+  `app_data_dir()/meetingmemory.sqlite3`, каталог создаётся, состояние
+  передаётся через `app.manage`; Tauri-команд и frontend-изменений нет.
+- Тесты: 27 Rust-тестов (миграции идемпотентны, все таблицы и
+  `user_version=1`, FK включены и нарушение отклоняется, монотонные ID,
+  BLOB round-trip/`dim`/NaN, CRUD людей/профилей, транзакционная связь +
+  история, запрет UPDATE/DELETE истории, дефолты и валидация настроек,
+  каскады встречи, повторное открытие файловой БД, синтетические
+  `Person A/B/C`).
+- `.github/workflows/ci.yml`: в `rust-lint` добавлен
+  `cargo test --manifest-path src-tauri/Cargo.toml --all-targets`.
+- Документы синхронизированы: `PROJECT.md` §4/§5/§8 и журнал решений,
+  `docs/speaker-identity.md` §2.1, README EN/RU, CHANGELOG,
+  `THIRD_PARTY_LICENSES.md`, `NOTICE`, `AGENTS.md`.
+
+Проверено локально на Linux x64:
+
+- `npm run ci` — lint, typecheck, 2 frontend-теста, i18n и production-сборка
+  проходят;
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo check --all-targets`, `cargo test --all-targets` — проходят
+  (27 тестов);
+- `npm run tauri build -- --no-bundle` — release-сборка проходит;
+- собранное приложение запущено с временным `XDG_DATA_HOME`: окно
+  открывается, файл `meetingmemory.sqlite3` создаётся в app data dir,
+  `PRAGMA user_version = 1`, все таблицы, оба триггера, 10 настроек и три
+  счётчика на месте; путь нигде не логируется и в git не попадает;
+- проверки `git grep`/`git ls-files` не находят секретов, ключей, аудио,
+  моделей, баз и абсолютных путей. На машине нет установленных
+  `-dev`-пакетов Tauri, поэтому cargo-проверки выполнены с временным
+  `pkg-config` sysroot из Ubuntu-пакетов в `/tmp`; система не изменялась.
+
+ASR, диаризация, вычисление эмбеддингов, матчинг, merge/split/unmatch, UI,
+Tauri-команды, импорт/экспорт, retention, очередь с воркерами, `tauri-plugin-sql`
+и миграция моделей в задачу не входили.
 
 ## Проверка
 

@@ -13,11 +13,11 @@ MeetingMemory — десктоп-приложение, которое превр
 компонент, а ценность продукта — локальный реестр голосов и слой
 сопоставления.
 
-> **Статус: ранний каркас (pre-release).** Рабочей транскрипции,
-> диаризации, базы данных и опубликованного релиза пока нет. В репозитории
-> сейчас есть оболочка приложения, проектирование идентичности спикеров и
-> фундамент CI/документации. План — в [PROJECT.md](PROJECT.md), задачи — в
-> [`tasks/`](tasks/).
+> **Статус: ранний каркас (pre-release).** Рабочей транскрипции, диаризации
+> и опубликованного релиза пока нет. В репозитории уже есть оболочка
+> приложения, локальная SQLite-схема v1 с репозиториями, проектирование
+> идентичности спикеров и фундамент CI/документации. План — в
+> [PROJECT.md](PROJECT.md), задачи — в [`tasks/`](tasks/).
 
 ## Идея: устойчивые личности спикеров
 
@@ -79,9 +79,12 @@ MeetingMemory проектируется вокруг другого контр�
 - **Tailwind CSS 4** и компоненты **shadcn/ui**.
 - **zustand** для состояния клиента и **react-i18next** для интерфейса
   RU/EN.
-- **Rust** для тяжёлых локальных вычислений; **SQLite**, **ONNX Runtime** и
-  **ffmpeg** планируются для пайплайна транскрипции.
+- **Rust** для тяжёлых локальных вычислений. Локальный слой **SQLite v1**
+  реализован на `rusqlite` (bundled) и `rusqlite_migration`; **ONNX Runtime**
+  и **ffmpeg** пока планируются для пайплайна транскрипции.
 - Всё проектируется для локальной работы; облачных зависимостей в ядре нет.
+  База создаётся при старте в app-data каталоге платформы и не попадает в git
+  или экспорт.
 
 Подробнее: [PROJECT.md](PROJECT.md) и
 [docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md).
@@ -149,7 +152,11 @@ npm run build
 cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 ```
+
+Rust-тесты используют in-memory SQLite и только синтетические данные
+`Person A/B/C`.
 
 Проверка сборки Linux без установочных пакетов:
 
@@ -162,7 +169,7 @@ npm run tauri build -- --no-bundle
 ```text
 src/                 React UI, компоненты, i18n, zustand store
 src/core/            Граница чистого TypeScript (пока заглушки)
-src-tauri/           Оболочка приложения Tauri/Rust
+src-tauri/           Оболочка Tauri/Rust, SQLite-миграции и репозитории
 docs/                Спецификация идентичности, ADR, JSON Schema, ассеты
 docs/assets/         Скриншоты для README
 tasks/               Описания задач и результаты

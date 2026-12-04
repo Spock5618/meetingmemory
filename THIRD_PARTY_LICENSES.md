@@ -31,7 +31,7 @@ Versions are taken from `package-lock.json` on 2026-12-04.
 | `@radix-ui/react-slot` | 1.5.0 | MIT | Slot primitive used by shadcn/ui | <https://github.com/radix-ui/primitives> |
 | `tailwindcss` | 4.3.5 | MIT | CSS build tooling; compiled CSS ships with the app | <https://github.com/tailwindlabs/tailwindcss> |
 
-## Current Rust dependencies (Tauri ecosystem)
+## Current Rust dependencies
 
 Versions are from `src-tauri/Cargo.lock` on 2026-12-04. Tauri and its official
 crates are dual-licensed under MIT OR Apache-2.0. This table lists
@@ -50,6 +50,11 @@ toolchain and are not redistributed by this repository.
 | `tao` | 0.38.0 | MIT OR Apache-2.0 | Cross-platform windowing | <https://github.com/tauri-apps/tao> |
 | `serde` | 1.0.229 | MIT OR Apache-2.0 | Serialization | <https://serde.rs/> |
 | `serde_json` | 1.0.154 | MIT OR Apache-2.0 | JSON serialization | <https://serde.rs/> |
+| `rusqlite` | 0.43.0 | MIT | Local SQLite access layer | <https://github.com/rusqlite/rusqlite> |
+| `rusqlite_migration` | 2.9.0 | Apache-2.0 | Embedded schema migrations via `PRAGMA user_version` | <https://github.com/cljoly/rusqlite_migration> |
+| `libsqlite3-sys` | 0.40.0 | MIT | Bundled SQLite bindings used by `rusqlite` | <https://github.com/rusqlite/rusqlite> |
+| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | Typed database error definitions | <https://github.com/dtolnay/thiserror> |
+| SQLite | bundled via `libsqlite3-sys` | Public Domain | Local database engine compiled into the app | <https://www.sqlite.org/copyright.html> |
 | `tokio` | 1.54.1 | MIT | Async runtime used by Tauri | <https://github.com/tokio-rs/tokio> |
 | `webkit2gtk` | 3.1.0 | MIT | Rust bindings to WebKitGTK (Linux) | <https://github.com/tauri-apps/webkit2gtk-rs> |
 | `gtk` | 0.19.0 | MIT | Rust bindings to GTK (Linux) | <https://github.com/gtk-rs/gtk3-rs> |
@@ -73,9 +78,10 @@ terms required by those system libraries.
 
 The repository also uses build-time and test-only tools that are not part of
 the shipped application runtime, including Vite (MIT), TypeScript
-(Apache-2.0), ESLint (MIT), Vitest (MIT), `@vitejs/plugin-react` (MIT), and
-the Tauri CLI (`@tauri-apps/cli`, MIT OR Apache-2.0). Their license metadata is
-recorded in `package-lock.json`.
+(Apache-2.0), ESLint (MIT), Vitest (MIT), `@vitejs/plugin-react` (MIT), the
+Tauri CLI (`@tauri-apps/cli`, MIT OR Apache-2.0), and `tempfile` (MIT OR
+Apache-2.0) for Rust database tests. Their license metadata is recorded in
+`package-lock.json` and `src-tauri/Cargo.lock`.
 
 ## Planned models and audio stack (not bundled yet)
 
@@ -94,7 +100,6 @@ integrated.
 | sherpa-onnx | 2.0.3 (spike); planned runtime | Apache-2.0 | C/C++ ONNX inference components and model tooling | <https://github.com/k2-fsa/sherpa-onnx> |
 | ONNX Runtime | planned runtime | MIT | Local ONNX inference for segmentation and embeddings | <https://github.com/microsoft/onnxruntime> |
 | ffmpeg | LGPL build only | LGPL-2.1-or-later | Audio/video import and normalisation to mono 16 kHz WAV | <https://ffmpeg.org/legal.html>, source: <https://ffmpeg.org/download.html> |
-| SQLite | planned local database | Public Domain | Local meetings, people, voice profiles, and speaker links | <https://www.sqlite.org/copyright.html> |
 | pyannote.audio | 4.0.7 (spike/baseline only) | MIT | Reference baseline during the TASK-001 spike; not shipped | <https://github.com/pyannote/pyannote-audio> |
 
 ### WeSpeaker / VoxCeleb attribution

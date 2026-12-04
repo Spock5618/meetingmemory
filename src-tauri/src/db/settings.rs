@@ -1,0 +1,173 @@
+use rusqlite::{Connection, OptionalExtension};
+use serde::de::DeserializeOwned;
+
+use super::codec::{decode_json, encode_json};
+use super::error::{DbError, DbResult};
+use super::models::{EmbeddingModel, IdentitySettings};
+
+const ACTIVE_MODEL_KEY: &str = "active_model";
+
+/// Reader and writer for the `settings` key/value table.
+pub struct SettingsRepo;
+
+impl SettingsRepo {
+    /// Read identity thresholds. Missing keys fall back to the documented
+    /// defaults; malformed values are rejected instead of silently ignored.
+    pub fn identity_settings(conn: &Connection) -> DbResult<IdentitySettings> {
+        let defaults = IdentitySettings::default();
+        let settings = IdentitySettings {
+            score_auto: read_setting(conn, "score_auto")?.unwrap_or(defaults.score_auto),
+            margin_auto: read_setting(conn, "margin_auto")?.unwrap_or(defaults.margin_auto),
+            score_review: read_setting(conn, "score_review")?.unwrap_or(defaults.score_review),
+            min_speech_auto_ms: read_setting(conn, "min_speech_auto_ms")?
+                .unwrap_or(defaults.min_speech_auto_ms),
+            min_speech_profile_ms: read_setting(conn, "min_speech_profile_ms")?
+                .unwrap_or(defaults.min_speech_profile_ms),
+            min_speech_match_ms: read_setting(conn, "min_speech_match_ms")?
+                .unwrap_or(defaults.min_speech_match_ms),
+            quality_profile_min: read_setting(conn, "quality_profile_min")?
+                .unwrap_or(defaults.quality_profile_min),
+            quality_auto_min: read_setting(conn, "quality_auto_min")?
+                .unwrap_or(defaults.quality_auto_min),
+            max_profiles_per_person: read_setting(conn, "max_profiles_per_person")?
+                .unwrap_or(defaults.max_profiles_per_person),
+            top_candidates: read_setting(conn, "top_candidates")?
+                .unwrap_or(defaults.top_candidates),
+        };
+        settings.validate()?;
+        Ok(settings)
+    }
+
+    /// Validate and persist all identity thresholds in one transaction.
+    pub fn set_identity_settings(
+        conn: &mut Connection,
+        settings: &IdentitySettings,
+    ) -> DbResult<()> {
+        settings.validate()?;
+        let tx = conn.transaction()?;
+        write_setting(&tx, "score_auto", &settings.score_auto)?;
+        write_setting(&tx, "margin_auto", &settings.margin_auto)?;
+        write_setting(&tx, "score_review", &settings.score_review)?;
+        write_setting(&tx, "min_speech_auto_ms", &settings.min_speech_auto_ms)?;
+        write_setting(
+            &tx,
+            "min_speech_profile_ms",
+            &settings.min_speech_profile_ms,
+        )?;
+        write_setting(&tx, "min_speech_match_ms", &settings.min_speech_match_ms)?;
+        write_setting(&tx, "quality_profile_min", &settings.quality_profile_min)?;
+        write_setting(&tx, "quality_auto_min", &settings.quality_auto_min)?;
+        write_setting(
+            &tx,
+            "max_profiles_per_person",
+            &settings.max_profiles_per_person,
+        )?;
+        write_setting(&tx, "top_candidates", &settings.top_candidates)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Active embedding model, or `None` until the model layer is integrated.
+    pub fn active_model(conn: &Connection) -> DbResult<Option<EmbeddingModel>> {
+        let Some(value) = read_setting::<serde_json::Value>(conn, ACTIVE_MODEL_KEY)? else {
+            return Ok(None);
+        };
+        if value.is_null() {
+            return Ok(None);
+        }
+        let model: EmbeddingModel = serde_json::from_value(value)?;
+        validate_model(&model)?;
+        Ok(Some(model))
+    }
+
+    pub fn set_active_model(conn: &mut Connection, model: Option<&EmbeddingModel>) -> DbResult<()> {
+        let tx = conn.transaction()?;
+        match model {
+            Some(model) => {
+                validate_model(model)?;
+                write_setting(&tx, ACTIVE_MODEL_KEY, model)?;
+            }
+            None => {
+                tx.execute(
+                    "INSERT INTO settings (key, value_json) VALUES (?1, 'null')
+                     ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+                    [ACTIVE_MODEL_KEY],
+                )?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+fn validate_model(model: &EmbeddingModel) -> DbResult<()> {
+    if model.model.trim().is_empty() || model.version.trim().is_empty() {
+        return Err(DbError::invalid("embedding model and version are required"));
+    }
+    if !(1..=4096).contains(&model.dim) {
+        return Err(DbError::invalid(
+            "embedding model dimension must be between 1 and 4096",
+        ));
+    }
+    Ok(())
+}
+
+fn read_setting<T: DeserializeOwned>(conn: &Connection, key: &str) -> DbResult<Option<T>> {
+    let value: Option<String> = conn
+        .query_row(
+            "SELECT value_json FROM settings WHERE key = ?1",
+            [key],
+            |row| row.get(0),
+        )
+        .optional()?;
+    value
+        .map(|json| decode_json(&json))
+        .transpose()
+        .map_err(|error| DbError::invalid(format!("invalid setting '{key}': {error}")))
+}
+
+fn write_setting<T: serde::Serialize + ?Sized>(
+    conn: &Connection,
+    key: &str,
+    value: &T,
+) -> DbResult<()> {
+    conn.execute(
+        "INSERT INTO settings (key, value_json) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+        rusqlite::params![key, encode_json(value)?],
+    )?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn active_model_is_validated() {
+        assert!(
+            validate_model(&EmbeddingModel {
+                model: "synthetic".to_string(),
+                version: "1".to_string(),
+                dim: 256,
+            })
+            .is_ok()
+        );
+        assert!(
+            validate_model(&EmbeddingModel {
+                model: String::new(),
+                version: "1".to_string(),
+                dim: 256,
+            })
+            .is_err()
+        );
+        assert!(
+            validate_model(&EmbeddingModel {
+                model: "synthetic".to_string(),
+                version: "1".to_string(),
+                dim: 0,
+            })
+            .is_err()
+        );
+    }
+}
