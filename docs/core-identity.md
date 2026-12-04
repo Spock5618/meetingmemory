@@ -13,6 +13,17 @@
 Типы ниже — документация, а не продуктовый код. Они повторяют структуры
 `registry.schema.json`; при генерации zod-схем имена полей не меняются.
 
+> **Реализация v1 (TASK-011):** `matchCluster` реализован на Rust в
+> `src-tauri/src/identity/matching.rs`, регистрация — в
+> `src-tauri/src/identity/registry.rs`. Документ остаётся
+> языко-независимым контрактом; Rust-эквиваленты:
+> `MatchDecision`/`MatchReason`/`MatchResult`/`Candidate` (имена причин —
+> `ClusterTooShort` … `ClusterModelMismatch`), а `register_diarization`
+> применяет решение в одной транзакции. Причина отклонения от чистого TS —
+> `docs/adr/0002-identity-in-rust.md`. `mergeClusters`/`splitCluster`/
+> `unmatch`/`mergePeople` пока не реализованы (TASK-018); `src/core/identity`
+> остаётся заглушкой.
+
 ---
 
 ## 1. Типы

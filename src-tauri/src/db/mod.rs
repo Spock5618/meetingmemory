@@ -486,6 +486,89 @@ mod tests {
     }
 
     #[test]
+    fn create_in_uses_the_callers_transaction() {
+        let db = Database::open_in_memory().expect("open");
+        db.with_conn(|conn| {
+            MeetingsRepo::create(conn, &meeting())?;
+            let tx = conn.transaction()?;
+            let person = PeopleRepo::create_in(&tx, &person("Person A"))?;
+            let profile = VoiceProfilesRepo::create_in(&tx, &profile(&person.id))?;
+            assert_eq!(person.id, "spk_0001");
+            assert_eq!(profile.id, "vp_0001");
+            tx.rollback()?;
+
+            assert!(PeopleRepo::list(conn, true)?.is_empty());
+            assert!(VoiceProfilesRepo::list_all(conn)?.is_empty());
+            assert!(VoiceProfilesRepo::get(conn, &profile.id)?.is_none());
+            Ok(())
+        })
+        .expect("create_in");
+    }
+
+    #[test]
+    fn list_all_includes_stale_and_rejected_profiles() {
+        let db = Database::open_in_memory().expect("open");
+        db.with_conn(|conn| {
+            MeetingsRepo::create(conn, &meeting())?;
+            let owner = PeopleRepo::create(conn, &person("Person A"))?;
+            let active = VoiceProfilesRepo::create(conn, &profile(&owner.id))?;
+            let stale = VoiceProfilesRepo::create(conn, &profile(&owner.id))?;
+            let rejected = VoiceProfilesRepo::create(conn, &profile(&owner.id))?;
+            VoiceProfilesRepo::set_status(conn, &stale.id, ProfileStatus::Stale, None)?;
+            VoiceProfilesRepo::set_status(conn, &rejected.id, ProfileStatus::Rejected, Some(AT))?;
+
+            let all = VoiceProfilesRepo::list_all(conn)?;
+            let ids: Vec<&str> = all.iter().map(|entry| entry.id.as_str()).collect();
+            assert_eq!(ids, vec!["vp_0001", "vp_0002", "vp_0003"]);
+            assert_eq!(all[0].status, ProfileStatus::Active);
+            assert_eq!(all[1].status, ProfileStatus::Stale);
+            assert_eq!(all[2].status, ProfileStatus::Rejected);
+            assert_eq!(
+                VoiceProfilesRepo::list_active_by_model(conn, MODEL, VERSION, 2)?.len(),
+                1
+            );
+            assert_eq!(active.status, ProfileStatus::Active);
+            Ok(())
+        })
+        .expect("list_all");
+    }
+
+    #[test]
+    fn has_clusters_reflects_registration() {
+        let db = Database::open_in_memory().expect("open");
+        db.with_conn(|conn| {
+            MeetingsRepo::create(conn, &meeting())?;
+            assert!(!MeetingSpeakersRepo::has_clusters(conn, "meeting_01")?);
+            MeetingSpeakersRepo::create(conn, &cluster())?;
+            assert!(MeetingSpeakersRepo::has_clusters(conn, "meeting_01")?);
+            assert!(!MeetingSpeakersRepo::has_clusters(conn, "meeting_02")?);
+            Ok(())
+        })
+        .expect("has_clusters");
+    }
+
+    #[test]
+    fn redacted_debug_does_not_print_embeddings() {
+        let db = Database::open_in_memory().expect("open");
+        db.with_conn(|conn| {
+            MeetingsRepo::create(conn, &meeting())?;
+            let owner = PeopleRepo::create(conn, &person("Person A"))?;
+            let profile = VoiceProfilesRepo::create(conn, &profile(&owner.id))?;
+            let cluster = MeetingSpeakersRepo::create(conn, &cluster())?;
+
+            let profile_debug = format!("{profile:?}");
+            let cluster_debug = format!("{cluster:?}");
+            for debug in [profile_debug, cluster_debug] {
+                assert!(debug.contains("[redacted; dim=2]"));
+                assert!(!debug.contains("1.0"));
+                assert!(!debug.contains("0.0"));
+            }
+            Ok(())
+        })
+        .expect("redacted debug");
+    }
+
+    #[test]
     fn file_database_survives_reopen() {
         let directory = tempfile::tempdir().expect("tempdir");
         let path = directory.path().join("meetingmemory.sqlite3");

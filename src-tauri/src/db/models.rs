@@ -134,7 +134,10 @@ pub struct Person {
 }
 
 /// A voice fingerprint belonging to one person. The ID is `vp_XXXX`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+///
+/// `Debug` redacts the embedding: it is biometric data and must not leak into
+/// logs through incidental formatting.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct VoiceProfile {
     pub id: String,
     pub person_id: String,
@@ -151,8 +154,30 @@ pub struct VoiceProfile {
     pub rejected_at: Option<String>,
 }
 
+impl std::fmt::Debug for VoiceProfile {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("VoiceProfile")
+            .field("id", &self.id)
+            .field("person_id", &self.person_id)
+            .field("embedding", &format_args!("[redacted; dim={}]", self.dim))
+            .field("dim", &self.dim)
+            .field("model", &self.model)
+            .field("model_version", &self.model_version)
+            .field("source_meeting_id", &self.source_meeting_id)
+            .field("speech_ms", &self.speech_ms)
+            .field("samples", &self.samples)
+            .field("quality", &self.quality)
+            .field("status", &self.status)
+            .field("created_at", &self.created_at)
+            .field("rejected_at", &self.rejected_at)
+            .finish()
+    }
+}
+
 /// A diarization cluster inside one meeting. The ID is `ms_XXXX`.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+///
+/// `Debug` redacts the embedding for the same reason as `VoiceProfile`.
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct MeetingSpeaker {
     pub id: String,
     pub meeting_id: String,
@@ -175,6 +200,34 @@ pub struct MeetingSpeaker {
     pub superseded_by: Vec<String>,
     pub created_at: String,
     pub updated_at: Option<String>,
+}
+
+impl std::fmt::Debug for MeetingSpeaker {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("MeetingSpeaker")
+            .field("id", &self.id)
+            .field("meeting_id", &self.meeting_id)
+            .field("local_label", &self.local_label)
+            .field("turns", &self.turns)
+            .field("speech_ms", &self.speech_ms)
+            .field("embedding", &format_args!("[redacted; dim={}]", self.dim))
+            .field("dim", &self.dim)
+            .field("model", &self.model)
+            .field("model_version", &self.model_version)
+            .field("quality", &self.quality)
+            .field("profile_id", &self.profile_id)
+            .field("person_id", &self.person_id)
+            .field("confidence", &self.confidence)
+            .field("runner_up", &self.runner_up)
+            .field("margin", &self.margin)
+            .field("candidates", &self.candidates)
+            .field("status", &self.status)
+            .field("link_source", &self.link_source)
+            .field("superseded_by", &self.superseded_by)
+            .field("created_at", &self.created_at)
+            .field("updated_at", &self.updated_at)
+            .finish()
+    }
 }
 
 /// An imported recording with its metadata.

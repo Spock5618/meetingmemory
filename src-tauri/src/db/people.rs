@@ -20,10 +20,18 @@ pub struct PeopleRepo;
 
 impl PeopleRepo {
     pub fn create(conn: &mut Connection, new: &NewPerson) -> DbResult<Person> {
-        validate_aliases(&new.aliases)?;
         let tx = conn.transaction()?;
-        let id = ids::allocate(&tx, IdEntity::Person)?;
-        tx.execute(
+        let person = Self::create_in(&tx, new)?;
+        tx.commit()?;
+        Ok(person)
+    }
+
+    /// Insert a person without opening a transaction. The caller owns the
+    /// transaction and may roll back the whole registration on any failure.
+    pub fn create_in(conn: &Connection, new: &NewPerson) -> DbResult<Person> {
+        validate_aliases(&new.aliases)?;
+        let id = ids::allocate(conn, IdEntity::Person)?;
+        conn.execute(
             "INSERT INTO people
                 (id, display_name, aliases_json, notes, color, created_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
@@ -36,9 +44,7 @@ impl PeopleRepo {
                 new.created_at,
             ],
         )?;
-        let person = get(&tx, &id)?.ok_or_else(|| DbError::not_found("person", &id))?;
-        tx.commit()?;
-        Ok(person)
+        get(conn, &id)?.ok_or_else(|| DbError::not_found("person", &id))
     }
 
     pub fn get(conn: &Connection, id: &str) -> DbResult<Option<Person>> {

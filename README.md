@@ -16,9 +16,9 @@ product value is the local speaker registry and matching layer behind it.
 > transcript UI, or published release yet. The application shell, the local
 > SQLite v1 schema with repositories, the Rust audio import/normalization
 > module, the OpenAI-compatible ASR adapter, the local ONNX diarization
-> module, the speaker-identity design, and the CI/documentation foundation
-> are in place. The roadmap is in [PROJECT.md](PROJECT.md); work items are
-> tracked in [`tasks/`](tasks/).
+> module, the Rust speaker registry/matching layer, the speaker-identity
+> design, and the CI/documentation foundation are in place. The roadmap is in
+> [PROJECT.md](PROJECT.md); work items are tracked in [`tasks/`](tasks/).
 
 ## The idea: stable speaker identities
 
@@ -40,10 +40,13 @@ recording
                           └─ JSON / Markdown export
 ```
 
-Diarization and speaker embeddings run locally at the Rust module level; the
-registry and matching layer are the next step. The ASR provider remains
-replaceable, so changing it does not lose the speaker history. See
-[`docs/adr/0001-speaker-stack.md`](docs/adr/0001-speaker-stack.md) and
+Diarization and speaker embeddings run locally at the Rust module level. The
+Rust identity module now registers diarization clusters in SQLite and matches
+centroids against the local voice registry, producing stable `spk_XXXX` IDs in
+one transaction; Tauri commands and UI are not wired yet. The ASR provider
+remains replaceable, so changing it does not lose the speaker history. See
+[`docs/adr/0001-speaker-stack.md`](docs/adr/0001-speaker-stack.md),
+[`docs/adr/0002-identity-in-rust.md`](docs/adr/0002-identity-in-rust.md), and
 [`docs/speaker-identity.md`](docs/speaker-identity.md) for the design and
 measured trade-offs.
 
@@ -89,13 +92,16 @@ meeting data, names, or audio are shown.*
   `reqwest` and `rustls`/ring and is disabled unless explicitly configured.
   **ONNX Runtime** (`ort`, loaded dynamically) runs pyannote segmentation and
   WeSpeaker embeddings for diarization; models and the runtime library are
-  supplied locally for now and are not bundled yet.
+  supplied locally for now and are not bundled yet. The **Rust identity
+  module** computes cosine matches against SQLite voice profiles and writes
+  clusters, people, profiles, and history in one transaction.
 - Everything is designed to run locally; there are no cloud dependencies in
   the core. The database and normalized audio are created in the platform
   app-data directory and are never committed or exported.
 
-More detail: [PROJECT.md](PROJECT.md) and
-[docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md).
+More detail: [PROJECT.md](PROJECT.md),
+[docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md), and
+[docs/adr/0002-identity-in-rust.md](docs/adr/0002-identity-in-rust.md).
 
 ## Getting started
 
@@ -178,8 +184,10 @@ npm run tauri dev
 
 All model paths are local; nothing is downloaded. Models and ONNX Runtime are
 not bundled yet, and audio is never sent anywhere by this module. The output is
-a typed `Diarization` (turns plus cluster centroids and quality); writing it to
-SQLite and matching against the voice registry is the next task.
+a typed `Diarization` (turns plus cluster centroids and quality). The Rust
+identity module can register that result in SQLite and match it against the
+voice registry, but no Tauri command or UI exposes it yet; wiring the pipeline
+and queue is a later task.
 
 ### Checks
 
@@ -224,7 +232,8 @@ npm run tauri build -- --no-bundle
 ```text
 src/                 React UI, components, i18n, zustand store
 src/core/            Pure TypeScript core boundary (placeholders for now)
-src-tauri/           Tauri/Rust shell, SQLite, audio import, ASR adapter
+src-tauri/           Tauri/Rust shell, SQLite, audio import, ASR, diarization,
+                     identity/matching
 docs/                Identity specification, ADRs, JSON Schemas, assets
 docs/assets/         Screenshots used by the README
 tasks/               Task descriptions and results
@@ -238,10 +247,12 @@ spike/               Throwaway spike code; never imported by the product
 - [PROJECT.md](PROJECT.md) — product plan, architecture, privacy, roadmap.
 - [docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md) — local
   diarization and embedding stack, including license review.
+- [docs/adr/0002-identity-in-rust.md](docs/adr/0002-identity-in-rust.md) —
+  why matching and registry registration live in Rust.
 - [docs/speaker-identity.md](docs/speaker-identity.md) — speaker identity
   model, thresholds, merge/split rules.
-- [docs/core-identity.md](docs/core-identity.md) — pure TypeScript identity
-  contract.
+- [docs/core-identity.md](docs/core-identity.md) — language-neutral identity
+  contract (implemented in Rust; `src/core/identity` is a placeholder).
 - [docs/schemas/README.md](docs/schemas/README.md) — transcript and registry
   JSON Schemas with synthetic examples.
 - [tasks/](tasks/) — implementation tasks and their status.

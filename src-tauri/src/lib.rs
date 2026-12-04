@@ -2,6 +2,7 @@ pub mod asr;
 pub mod audio;
 pub mod db;
 pub mod diarize;
+pub mod identity;
 
 use tauri::Manager;
 

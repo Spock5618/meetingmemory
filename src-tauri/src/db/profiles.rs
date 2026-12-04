@@ -26,10 +26,17 @@ pub struct VoiceProfilesRepo;
 
 impl VoiceProfilesRepo {
     pub fn create(conn: &mut Connection, new: &NewVoiceProfile) -> DbResult<VoiceProfile> {
-        let dim = validate_profile(new)?;
         let tx = conn.transaction()?;
-        let id = ids::allocate(&tx, IdEntity::VoiceProfile)?;
-        tx.execute(
+        let profile = Self::create_in(&tx, new)?;
+        tx.commit()?;
+        Ok(profile)
+    }
+
+    /// Insert a profile without opening a transaction.
+    pub fn create_in(conn: &Connection, new: &NewVoiceProfile) -> DbResult<VoiceProfile> {
+        let dim = validate_profile(new)?;
+        let id = ids::allocate(conn, IdEntity::VoiceProfile)?;
+        conn.execute(
             "INSERT INTO voice_profiles
                 (id, person_id, embedding, dim, model, model_version, source_meeting_id,
                  speech_ms, samples, quality, status, created_at, rejected_at)
@@ -50,9 +57,7 @@ impl VoiceProfilesRepo {
                 new.rejected_at,
             ],
         )?;
-        let profile = get(&tx, &id)?.ok_or_else(|| DbError::not_found("voice profile", &id))?;
-        tx.commit()?;
-        Ok(profile)
+        get(conn, &id)?.ok_or_else(|| DbError::not_found("voice profile", &id))
     }
 
     pub fn get(conn: &Connection, id: &str) -> DbResult<Option<VoiceProfile>> {
@@ -66,6 +71,23 @@ impl VoiceProfilesRepo {
              FROM voice_profiles WHERE person_id = ?1 ORDER BY id",
         )?;
         let rows = statement.query_map([person_id], profile_from_row)?;
+        let mut profiles = Vec::new();
+        for row in rows {
+            profiles.push(row?);
+        }
+        Ok(profiles)
+    }
+
+    /// Every profile, including `stale` and `rejected` ones, ordered by ID.
+    /// Matching needs the full registry to detect stale profiles and to keep
+    /// the decision deterministic.
+    pub fn list_all(conn: &Connection) -> DbResult<Vec<VoiceProfile>> {
+        let mut statement = conn.prepare(
+            "SELECT id, person_id, embedding, dim, model, model_version, source_meeting_id,
+                    speech_ms, samples, quality, status, created_at, rejected_at
+             FROM voice_profiles ORDER BY id",
+        )?;
+        let rows = statement.query_map([], profile_from_row)?;
         let mut profiles = Vec::new();
         for row in rows {
             profiles.push(row?);

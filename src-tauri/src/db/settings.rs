@@ -82,20 +82,26 @@ impl SettingsRepo {
 
     pub fn set_active_model(conn: &mut Connection, model: Option<&EmbeddingModel>) -> DbResult<()> {
         let tx = conn.transaction()?;
+        Self::set_active_model_in(&tx, model)?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Write `active_model` inside a caller-owned transaction.
+    pub fn set_active_model_in(conn: &Connection, model: Option<&EmbeddingModel>) -> DbResult<()> {
         match model {
             Some(model) => {
                 validate_model(model)?;
-                write_setting(&tx, ACTIVE_MODEL_KEY, model)?;
+                write_setting(conn, ACTIVE_MODEL_KEY, model)?;
             }
             None => {
-                tx.execute(
+                conn.execute(
                     "INSERT INTO settings (key, value_json) VALUES (?1, 'null')
                      ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
                     [ACTIVE_MODEL_KEY],
                 )?;
             }
         }
-        tx.commit()?;
         Ok(())
     }
 }

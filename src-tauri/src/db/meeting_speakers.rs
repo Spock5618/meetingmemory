@@ -45,10 +45,17 @@ pub struct MeetingSpeakersRepo;
 
 impl MeetingSpeakersRepo {
     pub fn create(conn: &mut Connection, new: &NewMeetingSpeaker) -> DbResult<MeetingSpeaker> {
-        let dim = validate_cluster(new)?;
         let tx = conn.transaction()?;
-        let id = ids::allocate(&tx, IdEntity::MeetingSpeaker)?;
-        tx.execute(
+        let cluster = Self::create_in(&tx, new)?;
+        tx.commit()?;
+        Ok(cluster)
+    }
+
+    /// Insert a cluster without opening a transaction.
+    pub fn create_in(conn: &Connection, new: &NewMeetingSpeaker) -> DbResult<MeetingSpeaker> {
+        let dim = validate_cluster(new)?;
+        let id = ids::allocate(conn, IdEntity::MeetingSpeaker)?;
+        conn.execute(
             "INSERT INTO meeting_speakers
                 (id, meeting_id, local_label, turns_json, speech_ms, embedding, dim, model,
                  model_version, quality, candidates_json, status, superseded_by_json, created_at)
@@ -67,9 +74,7 @@ impl MeetingSpeakersRepo {
                 new.created_at,
             ],
         )?;
-        let cluster = get(&tx, &id)?.ok_or_else(|| DbError::not_found("meeting speaker", &id))?;
-        tx.commit()?;
-        Ok(cluster)
+        get(conn, &id)?.ok_or_else(|| DbError::not_found("meeting speaker", &id))
     }
 
     pub fn get(conn: &Connection, id: &str) -> DbResult<Option<MeetingSpeaker>> {
@@ -92,6 +97,15 @@ impl MeetingSpeakersRepo {
         Ok(clusters)
     }
 
+    /// Whether a meeting already has any registered cluster.
+    pub fn has_clusters(conn: &Connection, meeting_id: &str) -> DbResult<bool> {
+        Ok(conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM meeting_speakers WHERE meeting_id = ?1)",
+            [meeting_id],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Update a link and append its history event in one transaction.
     pub fn update_link(
         conn: &mut Connection,
@@ -99,10 +113,27 @@ impl MeetingSpeakersRepo {
         update: &SpeakerLinkUpdate,
         event: &SpeakerLinkEventDraft,
     ) -> DbResult<SpeakerLinkEvent> {
-        validate_link_update(update)?;
-        validate_event_target(event, id)?;
         let tx = conn.transaction()?;
-        let changed = tx.execute(
+        let appended = Self::update_link_in(&tx, id, update, Some(event))?
+            .ok_or_else(|| DbError::invalid("link update did not produce a history event"))?;
+        tx.commit()?;
+        Ok(appended)
+    }
+
+    /// Update a link without opening a transaction. `event` is appended inside
+    /// the caller's transaction when present; `needs_review` and `unknown`
+    /// decisions intentionally write no history.
+    pub fn update_link_in(
+        conn: &Connection,
+        id: &str,
+        update: &SpeakerLinkUpdate,
+        event: Option<&SpeakerLinkEventDraft>,
+    ) -> DbResult<Option<SpeakerLinkEvent>> {
+        validate_link_update(update)?;
+        if let Some(event) = event {
+            validate_event_target(event, id)?;
+        }
+        let changed = conn.execute(
             "UPDATE meeting_speakers
              SET profile_id = ?1, person_id = ?2, confidence = ?3, runner_up = ?4, margin = ?5,
                  candidates_json = ?6, status = ?7, link_source = ?8, updated_at = ?9
@@ -123,9 +154,9 @@ impl MeetingSpeakersRepo {
         if changed == 0 {
             return Err(DbError::not_found("meeting speaker", id));
         }
-        let appended = HistoryRepo::append(&tx, event)?;
-        tx.commit()?;
-        Ok(appended)
+        event
+            .map(|event| HistoryRepo::append(conn, event))
+            .transpose()
     }
 
     /// Replace a cluster with one or more new clusters during merge/split.

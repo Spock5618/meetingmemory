@@ -125,9 +125,9 @@ pub fn cluster_spans(
         *acc.entry(*label).or_insert(0_usize) += 1;
         acc
     });
-    for (label, count) in counts {
-        if let Some(total) = qualities.get_mut(&label) {
-            *total /= count as f64;
+    for (label, count) in &counts {
+        if let Some(total) = qualities.get_mut(label) {
+            *total /= *count as f64;
         }
     }
 
@@ -157,6 +157,7 @@ pub fn cluster_spans(
         speech_ms: i64,
         embedding: Vec<f32>,
         quality: f64,
+        samples: i64,
     }
 
     let mut known_entries: Vec<Entry> = Vec::new();
@@ -170,8 +171,8 @@ pub fn cluster_spans(
             .iter()
             .map(|range| range.end_ms - range.start_ms)
             .sum();
-        let (embedding, quality) = if *label == UNKNOWN_CLUSTER {
-            (unknown_centroid.clone(), 0.0)
+        let (embedding, quality, samples) = if *label == UNKNOWN_CLUSTER {
+            (unknown_centroid.clone(), 0.0, unknown.len() as i64)
         } else {
             (
                 centroids
@@ -179,6 +180,7 @@ pub fn cluster_spans(
                     .cloned()
                     .unwrap_or_else(|| vec![0.0; dim]),
                 qualities.get(label).copied().unwrap_or(0.0),
+                counts.get(label).copied().unwrap_or(0) as i64,
             )
         };
         let entry = Entry {
@@ -187,6 +189,7 @@ pub fn cluster_spans(
             speech_ms,
             embedding,
             quality,
+            samples,
         };
         if *label == UNKNOWN_CLUSTER {
             unknown_entry = Some(entry);
@@ -216,6 +219,7 @@ pub fn cluster_spans(
             embedding: entry.embedding,
             dim,
             quality: entry.quality,
+            samples: entry.samples,
         });
     }
     if let Some(entry) = unknown_entry {
@@ -226,6 +230,7 @@ pub fn cluster_spans(
             embedding: entry.embedding,
             dim,
             quality: 0.0,
+            samples: entry.samples,
         });
     }
 

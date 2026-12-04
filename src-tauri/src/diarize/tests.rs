@@ -171,6 +171,9 @@ fn clustering_builds_deterministic_labels_and_an_unknown_bucket() {
     assert_eq!(clusters[1].speech_ms, 4_000);
     assert!(clusters[0].quality > 0.99);
     assert_eq!(clusters[2].quality, 0.0);
+    assert_eq!(clusters[0].samples, 2);
+    assert_eq!(clusters[1].samples, 2);
+    assert_eq!(clusters[2].samples, 0);
     assert_eq!(turns.len(), 5);
     assert_eq!(turns[4].local_label, "SPK_UNKNOWN");
 }
@@ -203,6 +206,7 @@ fn cluster_debug_redacts_embeddings() {
         embedding: vec![0.123_456, 0.654_321],
         dim: 2,
         quality: 0.9,
+        samples: 3,
     };
     let debug = format!("{cluster:?}");
     assert!(debug.contains("redacted"));

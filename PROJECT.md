@@ -165,6 +165,17 @@ Tauri-команд и UI для ASR пока нет.
 центроиды и `quality` кластеров. В БД, identity, UI и очередь он не пишет;
 без env-конфигурации `Option<Diarizer>` в state остаётся `None`.
 
+Сопоставление (TASK-011) вынесено в Rust-модуль `identity`
+(`src-tauri/src/identity/`). `register_diarization` проверяет встречу и
+`Diarization`, пишет кластеры в `meeting_speakers`, матчит центроиды против
+`voice_profiles` по `docs/core-identity.md` §3.2 и создаёт/возвращает
+`spk_XXXX`. Кластеры, люди, профили и история пишутся одной транзакцией;
+`active_model` выставляется при первой регистрации. Профиль, созданный для
+кластера, сразу участвует в матчинге следующих кластеров той же встречи.
+Tauri-команд, state и UI модуль не добавляет; ошибка повторной регистрации —
+`MeetingAlreadyRegistered`. Причины реализации в Rust, а не в
+`src/core/identity`, — `docs/adr/0002-identity-in-rust.md`.
+
 ### Пайплайн
 
 1. **Импорт** — ffmpeg приводит к mono/16 kHz WAV.
@@ -231,6 +242,9 @@ id_sequences(entity, next_value)
 репозиториях не читается: `created_at`/`updated_at`/`at` передаёт вызывающий.
 Точные поля, статусы и инварианты — `docs/speaker-identity.md` §2, §6.
 Сегментные эмбеддинги в v1 не хранятся: только центроид кластера и профиля.
+С TASK-011 `settings.active_model` инициализируется при первой регистрации
+диаризации, а `voice_profiles.samples` получает число эксклюзивных сегментов
+центроида, не число turn'ов.
 
 ### `transcript.json` (v1)
 
@@ -384,6 +398,24 @@ LLM.
   встречи считаются новой моделью; `spk_XXXX` сохраняются. Пока есть `stale`,
   авто-создание нового человека отключено.
 - Сегментные эмбеддинги в v1 не хранятся; split требует исходное аудио.
+
+Реализовано в TASK-011 (`src-tauri/src/identity/`):
+
+- `math::cosine`/`l2_normalize`/`round6` валидируют конечность, длину и
+  ненулевую норму; ошибки не содержат векторов.
+- `matching::match_cluster` воспроизводит порядок проверок
+  `docs/core-identity.md` §3.2, считает `person_score`/`runner_up`/`margin`,
+  отдаёт до `top_candidates` разных людей и детерминированно сортирует их.
+- `registry::register_diarization` пишет `meeting_speakers`, `people`,
+  `voice_profiles` и `speaker_link_history` одной транзакцией. `active_model`
+  выставляется при первой регистрации; при непустом реестре без
+  `active_model` возвращается `ActiveModelMissing`.
+- Новый профиль сразу попадает в живой реестр текущего прогона: следующий
+  кластер той же встречи может сматчиться на него.
+- `SPK_UNKNOWN` с нулевым центроидом не сравнивается и остаётся
+  `unknown`/`needs_review` без профиля.
+- Merge/split/unmatch/merge people, Tauri-команды, UI и очередь не входят;
+  `src/core/identity` остаётся заглушкой (ADR 0002).
 
 Полные правила — `docs/speaker-identity.md` §4–8.
 
@@ -570,9 +602,9 @@ UI, команды и очередь не входили.
 | TASK-013 | IMPL: очередь задач, прогресс, ретраи | устойчивость |
 | TASK-014 | IMPL: retention аудио + cleanup | настройка |
 
-TASK-007–TASK-010 выполнены: SQLite-слой, Rust-импорт с нормализацией,
-ASR-адаптер и локальная диаризация готовы; следующий шаг — TASK-011
-(эмбеддинги в реестр и матчинг `spk_XXXX`).
+TASK-007–TASK-011 выполнены: SQLite-слой, Rust-импорт с нормализацией,
+ASR-адаптер, локальная диаризация и Rust-матчинг с регистрацией `spk_XXXX`
+готовы; следующий шаг — TASK-012 (выравнивание слов по turn'ам).
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
@@ -720,3 +752,4 @@ ASR-адаптер и локальная диаризация готовы; сл
 | 2026-12-04 | TASK-008: импорт через системные `ffmpeg`/`ffprobe`, mono 16 kHz `pcm_s16le` WAV в app data `audio/`, атомарная запись и проверка ffprobe; UI/команды/ASR не входили |
 | 2026-12-04 | TASK-009: ASR-адаптер на `reqwest` + `rustls`/ring к OpenAI-совместимому endpoint; env-конфигурация, `https`/loopback-политика, fallback на сегменты, без записи в БД/UI/команд; БД и импорт не менялись |
 | 2026-12-04 | TASK-010: локальная диаризация на `ort` (`load-dynamic`, `ORT_DYLIB_PATH`) + pyannote segmentation-3.0 + WeSpeaker + `kaldi-fbank` + AHC; env-пути моделей, `SPK_00…`/`SPK_UNKNOWN`, без записи в БД/матчинга/UI/команд; модели и ORT не бандлятся |
+| 2026-12-04 | TASK-011: матчинг и регистрация `spk_XXXX` — Rust-модуль `identity` (ADR 0002), порядок проверок `core-identity` §3.2, живой реестр в рамках встречи, `active_model` при первой регистрации, `samples` из сегментов центроида, одна транзакция на встречу, `*_in`-репозитории, redacted `Debug`; Tauri-команды/UI/очередь не входили |

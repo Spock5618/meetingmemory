@@ -23,6 +23,7 @@ pub use config::{
 };
 pub use error::{DiarizeError, DiarizeResult};
 
+pub use self::cluster::UNKNOWN_LABEL;
 use self::cluster::cluster_spans;
 use self::embed::{Embedder, OnnxEmbedder};
 use self::segment::{OnnxSegmenter, collect_activity, extract_segments};
@@ -47,6 +48,10 @@ pub struct Cluster {
     pub dim: usize,
     /// Mean cosine between exclusive segment embeddings and the centroid.
     pub quality: f64,
+    /// Number of exclusive segments that entered the centroid. For
+    /// `SPK_UNKNOWN` this is the number of fallback segments, which is not the
+    /// same as the number of turns.
+    pub samples: i64,
 }
 
 impl fmt::Debug for Cluster {
@@ -58,6 +63,7 @@ impl fmt::Debug for Cluster {
             .field("embedding", &format_args!("[redacted; dim={}]", self.dim))
             .field("dim", &self.dim)
             .field("quality", &self.quality)
+            .field("samples", &self.samples)
             .finish()
     }
 }

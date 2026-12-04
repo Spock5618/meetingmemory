@@ -60,6 +60,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `MEETINGMEMORY_DIARIZATION_THREADS`; `Option<Diarizer>` is created in Tauri
   setup only when both model paths are set. Models and ONNX Runtime are
   supplied locally and are not bundled yet.
+- Rust identity layer: `match_cluster` reproduces the decision order from
+  `docs/core-identity.md` §3.2, including score/review/auto thresholds,
+  margin, quality and duration gates, model-triple compatibility, stale
+  profiles, deterministic top-N candidates, and a live registry within one
+  meeting.
+- `register_diarization` writes meeting speaker clusters, people, voice
+  profiles, and append-only link history in one SQLite transaction, creates
+  `spk_XXXX`/`vp_XXXX` on a new person, initialises `active_model` on the
+  first registration, and rejects duplicate meeting registration.
+- `*_in` repository variants for people, voice profiles, and meeting speakers,
+  `VoiceProfilesRepo::list_all`, `MeetingSpeakersRepo::has_clusters`, and
+  redacted `Debug` for `VoiceProfile`/`MeetingSpeaker` so embeddings never
+  reach logs.
+- `diarize::Cluster.samples` records the number of exclusive centroid
+  segments (fallback segments for `SPK_UNKNOWN`) instead of the turn count.
+- ADR 0002 records why identity and matching live in Rust; identity docs,
+  README EN/RU, and the project plan describe the new registration stage.
 
 ### Changed
 
