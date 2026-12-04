@@ -53,6 +53,14 @@ toolchain and are not redistributed by this repository.
 | `rusqlite` | 0.43.0 | MIT | Local SQLite access layer | <https://github.com/rusqlite/rusqlite> |
 | `rusqlite_migration` | 2.9.0 | Apache-2.0 | Embedded schema migrations via `PRAGMA user_version` | <https://github.com/cljoly/rusqlite_migration> |
 | `libsqlite3-sys` | 0.40.0 | MIT | Bundled SQLite bindings used by `rusqlite` | <https://github.com/rusqlite/rusqlite> |
+| `hound` | 3.5.1 | Apache-2.0 | WAV decoding for the diarization pipeline | <https://github.com/ruuda/hound> |
+| `kaldi-fbank` | 0.3.0 | Apache-2.0 | Pure-Rust Kaldi-compatible fbank features for speaker embeddings | <https://github.com/ryaningli/kaldi-fbank> |
+| `realfft` | 3.5.1 | MIT | Real FFT used by `kaldi-fbank` | <https://github.com/HEnquist/realfft> |
+| `rustfft` | 6.4.1 | MIT OR Apache-2.0 | FFT implementation used by `realfft` | <https://github.com/ejmahler/RustFFT> |
+| `ort` | 2.0.0-rc.15 | MIT OR Apache-2.0 | Safe Rust bindings for ONNX Runtime | <https://github.com/pykeio/ort> |
+| `ort-sys` | 2.0.0-rc.15 | MIT OR Apache-2.0 | Raw ONNX Runtime bindings; the runtime is loaded dynamically | <https://github.com/pykeio/ort> |
+| `libloading` | 0.9.1 | ISC | Dynamic loading of the ONNX Runtime shared library | <https://github.com/nagisa/rust_libloading> |
+| `ndarray` | 0.17.2 | MIT OR Apache-2.0 | Tensor construction for ONNX inputs/outputs | <https://github.com/rust-ndarray/ndarray> |
 | `thiserror` | 2.0.21 | MIT OR Apache-2.0 | Typed error definitions | <https://github.com/dtolnay/thiserror> |
 | `reqwest` | 0.13.5 | MIT OR Apache-2.0 | HTTP client for the OpenAI-compatible ASR endpoint | <https://github.com/seanmonstar/reqwest> |
 | `rustls` | 0.23.48 | Apache-2.0 OR ISC OR MIT | TLS implementation used by the ASR client | <https://github.com/rustls/rustls> |
@@ -107,12 +115,13 @@ source offer.
 |---|---|---|---|---|
 | ffmpeg / ffprobe | system installation; LGPL build only | LGPL-2.1-or-later | Probe media metadata and normalise audio to mono 16 kHz PCM WAV | <https://ffmpeg.org/legal.html>, source: <https://ffmpeg.org/download.html> |
 
-## Planned models and audio stack (not bundled yet)
+## Diarization models and ONNX Runtime (not bundled yet)
 
-**None of the components in this section are part of the current build.**
-They document the intended local pipeline from
-`docs/adr/0001-speaker-stack.md` so that attribution is ready when they are
-integrated.
+**None of the components in this section are redistributed by this
+repository.** They document the local pipeline from
+`docs/adr/0001-speaker-stack.md`; TASK-010 uses the first two models and ONNX
+Runtime when the user points the application at local files. Bundling, model
+checksums, and onboarding are TASK-020/TASK-022.
 
 | Component | Version / source | License | Planned use | Upstream / license link |
 |---|---|---|---|---|
@@ -121,8 +130,8 @@ integrated.
 | WeSpeaker code | upstream project | Apache-2.0 | Training/export tooling for the embedding model | <https://github.com/wenet-e2e/wespeaker> |
 | CAM++ (`speech_campplus_sv_en_voxceleb_16k`) | ModelScope | Apache-2.0 | Optional alternative speaker embeddings | <https://www.modelscope.cn/models/iic/speech_campplus_sv_en_voxceleb_16k> |
 | ERes2NetV2 (`speech_eres2netv2_sv_zh-cn_16k-common`) | ModelScope | Apache-2.0 | Optional alternative speaker embeddings | <https://www.modelscope.cn/models/iic/speech_eres2netv2_sv_zh-cn_16k-common> |
-| sherpa-onnx | 2.0.3 (spike); planned runtime | Apache-2.0 | C/C++ ONNX inference components and model tooling | <https://github.com/k2-fsa/sherpa-onnx> |
-| ONNX Runtime | planned runtime | MIT | Local ONNX inference for segmentation and embeddings | <https://github.com/microsoft/onnxruntime> |
+| sherpa-onnx | 2.0.3 (spike only) | Apache-2.0 | Reference CLI during the TASK-001 spike; not shipped | <https://github.com/k2-fsa/sherpa-onnx> |
+| ONNX Runtime | supplied locally; loaded dynamically | MIT | Local inference for segmentation and embeddings | <https://github.com/microsoft/onnxruntime> |
 | pyannote.audio | 4.0.7 (spike/baseline only) | MIT | Reference baseline during the TASK-001 spike; not shipped | <https://github.com/pyannote/pyannote-audio> |
 
 ### WeSpeaker / VoxCeleb attribution

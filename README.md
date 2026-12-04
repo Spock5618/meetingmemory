@@ -13,11 +13,12 @@ every recording. Transcription is treated as a replaceable commodity; the
 product value is the local speaker registry and matching layer behind it.
 
 > **Status: early scaffold (pre-release).** There is no usable transcription,
-> diarization, or published release yet. The application shell, the local
+> transcript UI, or published release yet. The application shell, the local
 > SQLite v1 schema with repositories, the Rust audio import/normalization
-> module, the OpenAI-compatible ASR adapter, the speaker-identity design, and
-> the CI/documentation foundation are in place. The roadmap is in
-> [PROJECT.md](PROJECT.md); work items are tracked in [`tasks/`](tasks/).
+> module, the OpenAI-compatible ASR adapter, the local ONNX diarization
+> module, the speaker-identity design, and the CI/documentation foundation
+> are in place. The roadmap is in [PROJECT.md](PROJECT.md); work items are
+> tracked in [`tasks/`](tasks/).
 
 ## The idea: stable speaker identities
 
@@ -39,10 +40,11 @@ recording
                           └─ JSON / Markdown export
 ```
 
-Diarization and speaker embeddings are planned to run locally. The ASR
-provider remains replaceable, so changing it does not lose the speaker
-history. See [`docs/adr/0001-speaker-stack.md`](docs/adr/0001-speaker-stack.md)
-and [`docs/speaker-identity.md`](docs/speaker-identity.md) for the design and
+Diarization and speaker embeddings run locally at the Rust module level; the
+registry and matching layer are the next step. The ASR provider remains
+replaceable, so changing it does not lose the speaker history. See
+[`docs/adr/0001-speaker-stack.md`](docs/adr/0001-speaker-stack.md) and
+[`docs/speaker-identity.md`](docs/speaker-identity.md) for the design and
 measured trade-offs.
 
 ## What v0.1 plans to include
@@ -85,7 +87,9 @@ meeting data, names, or audio are shown.*
   the system **`ffmpeg`/`ffprobe`** to normalize recordings to mono/16 kHz
   PCM WAV. The **ASR adapter** talks to an OpenAI-compatible endpoint with
   `reqwest` and `rustls`/ring and is disabled unless explicitly configured.
-  **ONNX Runtime** is still planned for diarization and embeddings.
+  **ONNX Runtime** (`ort`, loaded dynamically) runs pyannote segmentation and
+  WeSpeaker embeddings for diarization; models and the runtime library are
+  supplied locally for now and are not bundled yet.
 - Everything is designed to run locally; there are no cloud dependencies in
   the core. The database and normalized audio are created in the platform
   app-data directory and are never committed or exported.
@@ -101,6 +105,9 @@ More detail: [PROJECT.md](PROJECT.md) and
 - **Rust stable** with `rustfmt` and `clippy` (see `rust-toolchain.toml`).
 - **`ffmpeg` and `ffprobe`** on `PATH` for audio/video import. Use an LGPL
   build when redistributing; the app does not bundle ffmpeg yet.
+- **Optional for local diarization:** ONNX Runtime shared library and the two
+  ONNX model files (pyannote segmentation-3.0 and WeSpeaker ResNet34-LM).
+  They are not bundled yet; see the section below.
 - **Tauri 2 system dependencies** for your platform:
   <https://v2.tauri.app/start/prerequisites/>.
 
@@ -154,6 +161,25 @@ Plain `http` is accepted only for loopback addresses; remote endpoints must
 use `https`. No provider or endpoint is selected by default, and no audio is
 sent without this configuration. The API key is not persisted yet; OS keychain
 storage is a later task.
+
+### Optional local diarization
+
+The Rust diarization module is implemented, but it has no Tauri command or UI
+yet and stays disabled unless both model paths are set. ONNX Runtime is loaded
+dynamically from `ORT_DYLIB_PATH`, so the build itself never downloads it.
+
+```bash
+export ORT_DYLIB_PATH=/path/to/libonnxruntime.so        # .dylib on macOS, .dll on Windows
+export MEETINGMEMORY_DIARIZATION_SEGMENTATION_MODEL=/path/to/pyannote-segmentation-3.0.onnx
+export MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL=/path/to/wespeaker-resnet34-lm.onnx
+# optional: MEETINGMEMORY_DIARIZATION_THREADS=4
+npm run tauri dev
+```
+
+All model paths are local; nothing is downloaded. Models and ONNX Runtime are
+not bundled yet, and audio is never sent anywhere by this module. The output is
+a typed `Diarization` (turns plus cluster centroids and quality); writing it to
+SQLite and matching against the voice registry is the next task.
 
 ### Checks
 

@@ -49,6 +49,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   configured, and no provider is selected by default.
 - `reqwest` with `rustls`/ring for HTTPS; the API key is held in memory and is
   never written to SQLite, logs, or errors.
+- Local ONNX diarization: pyannote segmentation-3.0 and WeSpeaker ResNet34-LM
+  through `ort` with dynamic ONNX Runtime loading, a pure-Rust kaldi-fbank
+  front-end, over-cluster AHC with cosine/average linkage, deterministic
+  `SPK_00…`/`SPK_UNKNOWN` labels, cluster centroids, `speech_ms`, and
+  `quality`.
+- Diarization configuration through
+  `MEETINGMEMORY_DIARIZATION_SEGMENTATION_MODEL`,
+  `MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL`, and
+  `MEETINGMEMORY_DIARIZATION_THREADS`; `Option<Diarizer>` is created in Tauri
+  setup only when both model paths are set. Models and ONNX Runtime are
+  supplied locally and are not bundled yet.
 
 ### Changed
 

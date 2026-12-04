@@ -1,12 +1,14 @@
 pub mod asr;
 pub mod audio;
 pub mod db;
+pub mod diarize;
 
 use tauri::Manager;
 
 use crate::asr::{AsrClient, AsrConfig};
 use crate::audio::AudioImporter;
 use crate::db::Database;
+use crate::diarize::{DiarizeConfig, Diarizer};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -18,6 +20,8 @@ pub fn run() {
             app.manage(AudioImporter::new(data_dir));
             let asr = AsrConfig::from_env()?.map(AsrClient::new).transpose()?;
             app.manage(asr);
+            let diarizer = DiarizeConfig::from_env()?.map(Diarizer::new).transpose()?;
+            app.manage(diarizer);
             Ok(())
         })
         .run(tauri::generate_context!())

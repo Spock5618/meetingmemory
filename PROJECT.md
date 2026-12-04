@@ -156,6 +156,15 @@ OpenAI-совместимому `/audio/transcriptions`, принимает `ver
 только в памяти, `http` разрешён лишь для loopback, редиректы отключены.
 Tauri-команд и UI для ASR пока нет.
 
+Диаризация (TASK-010) вынесена в Rust-модуль `diarize`. Он загружает
+`pyannote/segmentation-3.0` и WeSpeaker ResNet34-LM в ONNX Runtime через
+крейт `ort` с `load-dynamic`: библиотека ONNX Runtime берётся из
+`ORT_DYLIB_PATH`, модели — из `MEETINGMEMORY_DIARIZATION_*`, ничего не
+скачивается. Модуль считает kaldi-fbank на чистом Rust, кластеризует
+эксклюзивные сегменты AHC (cosine, average linkage), возвращает turn'ы,
+центроиды и `quality` кластеров. В БД, identity, UI и очередь он не пишет;
+без env-конфигурации `Option<Diarizer>` в state остаётся `None`.
+
 ### Пайплайн
 
 1. **Импорт** — ffmpeg приводит к mono/16 kHz WAV.
@@ -327,13 +336,38 @@ LLM.
 
 ### Диаризация (локально)
 
-Кандидаты (финал — TASK-001):
+Реализовано в TASK-010 (`src-tauri/src/diarize/`):
+
+- Сегментация: `pyannote/segmentation-3.0` → ONNX, окно 10 с, шаг 1 с,
+  7-классовый powerset (до 3 локальных спикеров в окне).
+- Эмбеддинги: WeSpeaker ResNet34-LM VoxCeleb, ONNX, 256-мерный; front-end —
+  kaldi-fbank на чистом Rust (80 mel, 25/10 мс, Hamming, `dither=0`,
+  `snip_edges`, CMN), сверен с torchaudio эталоном.
+- Кластеризация: намеренный **over-cluster**: AHC, cosine, average linkage,
+  порог расстояния 0.5. Кластеры ≥ 30 с речи считаются основными; короткие
+  не сливаются автоматически (см. §8 ADR).
+- Сегменты с перекрытием > 20 % или короче 0.8 с не участвуют в центроиде;
+  они приклеиваются к ближайшему центроиду при cos ≥ 0.5, иначе попадают в
+  `SPK_UNKNOWN`.
+- `quality` кластера — mean cos эксклюзивных сегментов к центроиду; при их
+  отсутствии 0. Сегментные эмбеддинги не возвращаются и не хранятся.
+- Метки детерминированы: основные кластеры сортируются по первому turn'у и
+  получают `SPK_00`, `SPK_01`, …; `SPK_UNKNOWN` — последний.
+- ONNX Runtime загружается динамически (`ort`, `load-dynamic`,
+  `ORT_DYLIB_PATH`); модели задаются путями
+  `MEETINGMEMORY_DIARIZATION_SEGMENTATION_MODEL` и
+  `MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL`. Ничего не скачивается и не
+  бандлится: упаковка — TASK-020/TASK-022.
+- Модуль не пишет в БД, не матчит профили и не выравнивает слова; это
+  TASK-011/TASK-012.
+
+Кандидаты из spike (для истории):
 
 - **sherpa-onnx** — C++/ONNX, Apache-2.0, есть готовые модели.
 - **pyannote.audio** через Python sidecar — качественно, но тяжёлая упаковка.
-- **ONNX своими руками** — сегментация + WeSpeaker/3D-Speaker эмбеддинги +
-  кластеризация.
-- **Облачная диаризация + локальные эмбеддинги** — fallback.
+- **ONNX своими руками** — выбранный вариант: сегментация + WeSpeaker +
+  собственная кластеризация.
+- **Облачная диаризация + локальные эмбеддинги** — fallback, не для MVP.
 
 ### Сопоставление голосов
 
@@ -450,6 +484,15 @@ multipart-запрос к OpenAI-совместимому `/audio/transcriptions
 очередь и keychain не входили. `aws-lc-rs` не используется: выбран ring,
 чтобы не тянуть тяжёлую C-сборку на все платформы.
 
+TASK-010 (2026-12-04) добавил локальную диаризацию: `ort` 2.0 rc с
+`load-dynamic`, pyannote segmentation-3.0, WeSpeaker ResNet34-LM,
+kaldi-fbank на чистом Rust, over-cluster AHC и детерминированные
+`SPK_00…`/`SPK_UNKNOWN`. Модуль возвращает turn'ы, центроиды, `dim`,
+`speech_ms` и `quality`, но не пишет в БД и не матчит профили.
+`Option<Diarizer>` создаётся в `setup` только при заданных путях моделей;
+ONNX Runtime берётся из `ORT_DYLIB_PATH`. Бандлинг моделей/ORT, identity,
+UI, команды и очередь не входили.
+
 ### Лицензионные нюансы
 
 - AGPL-3.0.
@@ -527,9 +570,9 @@ multipart-запрос к OpenAI-совместимому `/audio/transcriptions
 | TASK-013 | IMPL: очередь задач, прогресс, ретраи | устойчивость |
 | TASK-014 | IMPL: retention аудио + cleanup | настройка |
 
-TASK-007, TASK-008 и TASK-009 выполнены: SQLite-слой, Rust-импорт с
-нормализацией и ASR-адаптер готовы, следующий шаг — TASK-010 (локальная
-диаризация).
+TASK-007–TASK-010 выполнены: SQLite-слой, Rust-импорт с нормализацией,
+ASR-адаптер и локальная диаризация готовы; следующий шаг — TASK-011
+(эмбеддинги в реестр и матчинг `spk_XXXX`).
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
@@ -610,7 +653,8 @@ TASK-007, TASK-008 и TASK-009 выполнены: SQLite-слой, Rust-имп�
    базовые модели (pyannote-segmentation-3.0 + WeSpeaker ResNet34-LM, ~32.5 МБ)
    бандлятся в инсталлятор — офлайн-первый-запуск важнее размера. Альтернативные
    модели (CAM++, ERes2NetV2) скачиваются по запросу с проверкой SHA-256 и
-   показом лицензии. Оба варианта легальны (ADR 0001 §9).
+   показом лицензии. Оба варианта легальны (ADR 0001 §9). В TASK-010 модели
+   ещё не бандлятся: модуль читает их по env-путям; упаковка — TASK-020/022.
 3. **Минимальное железо.** Нужен ли режим «CPU only» как первый класс или GPU
    желателен?
 4. **Порог уверенности:** закрыт для v1: `score ≥ 0.80`, `margin ≥ 0.10`,
@@ -675,3 +719,4 @@ TASK-007, TASK-008 и TASK-009 выполнены: SQLite-слой, Rust-имп�
 | 2026-12-04 | TASK-007: SQLite v1 через `rusqlite` (bundled) + `rusqlite_migration`; доступ к БД только из Rust, `tauri-plugin-sql` отклонён; append-only история, BLOB-эмбеддинги, ID-аллокатор, `cargo test` в CI |
 | 2026-12-04 | TASK-008: импорт через системные `ffmpeg`/`ffprobe`, mono 16 kHz `pcm_s16le` WAV в app data `audio/`, атомарная запись и проверка ffprobe; UI/команды/ASR не входили |
 | 2026-12-04 | TASK-009: ASR-адаптер на `reqwest` + `rustls`/ring к OpenAI-совместимому endpoint; env-конфигурация, `https`/loopback-политика, fallback на сегменты, без записи в БД/UI/команд; БД и импорт не менялись |
+| 2026-12-04 | TASK-010: локальная диаризация на `ort` (`load-dynamic`, `ORT_DYLIB_PATH`) + pyannote segmentation-3.0 + WeSpeaker + `kaldi-fbank` + AHC; env-пути моделей, `SPK_00…`/`SPK_UNKNOWN`, без записи в БД/матчинга/UI/команд; модели и ORT не бандлятся |

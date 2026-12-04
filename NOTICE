@@ -16,15 +16,15 @@ license text is also included in the `LICENSE` file.
 
 ## Third-party components
 
-MeetingMemory is built with third-party software and, in future releases, is
-planned to include locally executed machine-learning models. The complete
-starting inventory is in `THIRD_PARTY_LICENSES.md`. Components listed there as
+MeetingMemory is built with third-party software and uses locally executed
+machine-learning models when the user provides them. The complete starting
+inventory is in `THIRD_PARTY_LICENSES.md`. Components listed there as
 "not bundled yet" or "planned" are not part of the current application build.
 
 ### WeSpeaker ResNet34-LM (VoxCeleb) — CC BY 4.0 attribution
 
-The planned default speaker-embedding model is **WeSpeaker ResNet34-LM**,
-trained on the VoxCeleb dataset.
+The default speaker-embedding model, when local diarization is configured, is
+**WeSpeaker ResNet34-LM**, trained on the VoxCeleb dataset.
 
 - Model: WeSpeaker ResNet34-LM (speaker embedding, 256-dimensional output)
 - Model source and model card:
@@ -50,13 +50,14 @@ trained on the VoxCeleb dataset.
 
 The current application build uses Tauri, React, SQLite (public domain, bundled
 through `rusqlite`), the `reqwest` HTTP client with `rustls` and `ring`
-(MIT/Apache-2.0/ISC), and other libraries listed in
-`THIRD_PARTY_LICENSES.md`. Audio import invokes the user's system `ffmpeg` and
-`ffprobe` (LGPL-2.1-or-later; not bundled or redistributed by this repository).
-Planned components that are **not bundled yet** include:
+(MIT/Apache-2.0/ISC), ONNX Runtime loaded dynamically through `ort`
+(MIT/Apache-2.0), and other libraries listed in `THIRD_PARTY_LICENSES.md`.
+Audio import invokes the user's system `ffmpeg` and `ffprobe`
+(LGPL-2.1-or-later; not bundled or redistributed by this repository).
+Components that are **not bundled yet** include:
 
 - pyannote/segmentation-3.0 (MIT);
 - CAM++ and ERes2NetV2 speaker-embedding models (Apache-2.0);
-- sherpa-onnx (Apache-2.0) and ONNX Runtime (MIT).
+- sherpa-onnx (Apache-2.0; spike only) and ONNX Runtime (MIT).
 
 See `THIRD_PARTY_LICENSES.md` for versions, sources, and license links.

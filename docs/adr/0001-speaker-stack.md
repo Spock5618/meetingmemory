@@ -356,6 +356,13 @@ TASK-002 (design) — DONE: `docs/speaker-identity.md` v1,
 профиля и `needs_review` зафиксирована: < 120 с — только подтверждение,
 авто-матч требует ≥ 120 с и quality ≥ 0.60.
 
+TASK-010 (Rust-пайплайн) — DONE на Linux x64: `src-tauri/src/diarize/`
+повторяет ONNX-стек, kaldi-fbank сверен с torchaudio (golden-тест,
+расхождение < 1e-3). На коротких фикстурах разбиение совпало со spike на
+99.8 % (fix-a) и 99.7 % (fix-b) кадров; основные кластеры те же по
+количеству. Debug-сборка на 10-минутной фикстуре: RTF 0.044, пик RSS
+≈ 193 МиБ. Release/Windows/macOS замеры — после появления сборки.
+
 - Spot-check 24 клипов (`spike/annotate_server.py`) — по желанию; имена уже
   заданы вручную на enrollment, автопроверка по реестру дала 24/24.
 
