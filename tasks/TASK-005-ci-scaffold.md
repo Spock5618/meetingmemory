@@ -269,6 +269,12 @@ on:
 матрица переведена на поддерживаемый `macos-15`; job не маскировался через
 `continue-on-error`.
 
+При первом прогоне `macos-15` GitHub не выдал runner:
+`The job was not acquired by Runner of type hosted even after multiple
+attempts` (capacity constraints для macOS arm64). Это инфраструктурный
+блокер GitHub, а не ошибка workflow; после фиксации выполняется повторный
+прогон.
+
 Проверено локально на Linux x64:
 
 - `npm ci --dry-run`, `npm run lint` и `npm run ci` — проходят;
