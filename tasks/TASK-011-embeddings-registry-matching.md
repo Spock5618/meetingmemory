@@ -463,13 +463,13 @@ TASK-011 выполнен 2026-12-04.
 - `git diff --check` — без ошибок.
 - В git нет аудио, моделей, эмбеддингов, PII, БД, ключей и абсолютных путей.
 
-Commit: `<pending>`
+Commit: `bdf0d1d775bd1edda545aaca5a3f0eaeb6302d70`
 
 ## Состояние (handoff)
 
 ```text
 Этап: 5 (документы, проверки, результат)
-Коммит: <pending>
+Коммит: bdf0d1d775bd1edda545aaca5a3f0eaeb6302d70
 Сделано: identity/matching/registry, *_in-репозитории, samples, redacted
   Debug, ADR 0002 и обновлённые документы.
 Проверено: npm run ci; cargo fmt/clippy/check/test; tauri build --no-bundle.
