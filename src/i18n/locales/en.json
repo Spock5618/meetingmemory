@@ -1,0 +1,17 @@
+{
+  "app": {
+    "title": "MeetingMemory",
+    "subtitle": "Meeting transcripts that remember speakers"
+  },
+  "language": {
+    "label": "Language",
+    "ru": "Русский",
+    "en": "English"
+  },
+  "actions": {
+    "getStarted": "Get started"
+  },
+  "footer": {
+    "localOnly": "All data stays on your device"
+  }
+}

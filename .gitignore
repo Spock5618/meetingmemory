@@ -1,6 +1,7 @@
 node_modules/
 target/
 dist/
+*.tsbuildinfo
 spike/out/
 spike/models/
 spike/bin/

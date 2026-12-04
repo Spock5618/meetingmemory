@@ -64,13 +64,26 @@ git ls-files | grep -E '\.(wav|mp3|m4a|mp4|mov|webm|onnx|sqlite|db|pem|key)$'
 
 ## Команды
 
-Пока нет: проект на стадии spike. Появятся после скаффолда.
+```bash
+npm ci                  # установка по lockfile
+npm run dev             # Vite dev-сервер (порт 1420)
+npm run build           # typecheck + production-сборка frontend
+npm run typecheck       # tsc --noEmit
+npm run test            # Vitest
+npm run i18n:check      # сверка ключей RU/EN
+npm run tauri dev       # запуск окна MeetingMemory
+cargo check --manifest-path src-tauri/Cargo.toml
+```
+
+Для Linux нужны системные зависимости Tauri 2 (`libwebkit2gtk-4.1-dev`,
+`libgtk-3-dev`, `libsoup-3.0-dev`, `librsvg2-dev` и т.д.). Тесты frontend
+работают без Tauri.
 
 ## Текущая задача
 
-TASK-004 — TODO: скаффолд Tauri 2 + React 19 + TS + Vite + Tailwind +
-shadcn/ui + zustand + react-i18next. Полное задание и prompt для нового чата —
-`tasks/TASK-004-scaffold-tauri-react.md`.
+TASK-005 — IMPL: CI-каркас (lint + typecheck + unit-тесты, `cargo fmt` /
+`cargo clippy`, сборки). TASK-004 (скаффолд Tauri 2 + React 19 + TS + Vite +
+Tailwind + shadcn/ui + zustand + react-i18next) — DONE.
 
 TASK-001 (spike), TASK-001b (фикстуры), TASK-002 (design v1), TASK-003
 (первичная проверка имени) и TASK-003b (переименование в `MeetingMemory`) —

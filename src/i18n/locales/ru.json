@@ -1,0 +1,17 @@
+{
+  "app": {
+    "title": "MeetingMemory",
+    "subtitle": "Транскрипты встреч, которые помнят спикеров"
+  },
+  "language": {
+    "label": "Язык",
+    "ru": "Русский",
+    "en": "English"
+  },
+  "actions": {
+    "getStarted": "Начать"
+  },
+  "footer": {
+    "localOnly": "Все данные остаются на вашем устройстве"
+  }
+}

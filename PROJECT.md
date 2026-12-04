@@ -317,8 +317,15 @@ LLM.
 
 ```
 meetingmemory/
-  apps/desktop/          # Tauri + React
-  src/core/              # схемы, align, identity, render (чистый TS)
+  package.json           # один корневой npm-пакет, без монорепо
+  index.html
+  vite.config.ts
+  tsconfig.json
+  src/                   # React 19 + TypeScript
+    core/                # схемы, align, identity, render (чистый TS)
+    components/ui/       # shadcn/ui
+    i18n/                # RU + EN
+    stores/              # zustand
   src-tauri/             # Rust: ONNX, ffmpeg, SQLite, keychain
   docs/
     adr/
@@ -327,11 +334,13 @@ meetingmemory/
     schemas/              # JSON Schema + примеры
     privacy.md
   tasks/
+  scripts/                # служебные проверки (i18n)
+  spike/                  # spike-код, в продукт не переносится
   .github/
 ```
 
-Один пакет, без монорепо. Выделение в отдельные пакеты — только при появлении
-второго потребителя.
+Tauri-приложение лежит в корне репозитория: это упрощает Vite и shadcn/ui
+и соответствует решению «один пакет, без монорепо».
 
 ### Обязательные файлы
 
@@ -545,3 +554,4 @@ meetingmemory/
 | 2026-12-04 | Базовые модели бандлятся (~32.5 МБ); альтернативные — по запросу с SHA-256 |
 | 2026-12-04 | Имя `DecisionDeck` подтверждено: repo `Spock5618/decisiondeck`, npm `decisiondeck`, домены `.dev`/`.app`; `.com` и GitHub-handle `DecisionDeck` заняты (TASK-003; пересмотрено в TASK-003b) |
 | 2026-12-04 | Имя изменено на `MeetingMemory`: repo `Spock5618/meetingmemory`, npm `meetingmemory`, `.dev`/`.app` свободны; `.com` занят парковкой. Домен в v0.1 не покупаем — публикация в GitHub (TASK-003b) |
+| 2026-12-04 | TASK-004: скаффолд Tauri 2 + React 19 + TS 5.9 + Vite 8 + Tailwind 4 + shadcn/ui + zustand + i18next; окно `MeetingMemory` запускается на Linux x64 |

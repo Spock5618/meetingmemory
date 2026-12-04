@@ -1,6 +1,6 @@
 # TASK-004 — IMPL: скаффолд Tauri + React + TypeScript
 
-Status: TODO
+Status: DONE
 Type: IMPL (скаффолд приложения, без бизнес-логики)
 Оценка: 2–3 дня
 Зависимости: TASK-002 (design v1), TASK-003b (имя `MeetingMemory`)
@@ -178,20 +178,38 @@ Type: IMPL (скаффолд приложения, без бизнес-логи�
 
 ## Definition of Done
 
-- [ ] `npm ci` устанавливает зависимости с чистого состояния.
-- [ ] `npm run typecheck` проходит.
-- [ ] `npm run build` собирает frontend.
-- [ ] `npm run test` проходит.
-- [ ] `npm run i18n:check` проходит; RU/EN-ключи совпадают.
-- [ ] `cargo check --manifest-path src-tauri/Cargo.toml` проходит.
-- [ ] `npm run tauri dev` открывает окно `MeetingMemory` на Linux x64.
-- [ ] Переключение RU/EN меняет текст на экране.
-- [ ] В коде нет хардкода пользовательских строк.
-- [ ] В `src-tauri/capabilities/default.json` нет лишних прав.
-- [ ] `PROJECT.md` §8 обновлён под фактическую структуру.
-- [ ] `AGENTS.md` «Текущая задача» обновлён на следующую задачу.
-- [ ] В git нет `node_modules/`, `dist/`, `target/`, реальных данных и ключей.
+- [x] `npm ci` устанавливает зависимости с чистого состояния.
+- [x] `npm run typecheck` проходит.
+- [x] `npm run build` собирает frontend.
+- [x] `npm run test` проходит.
+- [x] `npm run i18n:check` проходит; RU/EN-ключи совпадают.
+- [x] `cargo check --manifest-path src-tauri/Cargo.toml` проходит.
+- [x] `npm run tauri dev` открывает окно `MeetingMemory` на Linux x64.
+- [x] Переключение RU/EN меняет текст на экране.
+- [x] В коде нет хардкода пользовательских строк.
+- [x] В `src-tauri/capabilities/default.json` нет лишних прав.
+- [x] `PROJECT.md` §8 обновлён под фактическую структуру.
+- [x] `AGENTS.md` «Текущая задача» обновлён на следующую задачу.
+- [x] В git нет `node_modules/`, `dist/`, `target/`, реальных данных и ключей.
 - [ ] Сделан осмысленный коммит (или несколько) и push в `origin/main`.
+
+## Результат
+
+Каркас собран в корне репозитория: npm + Vite 8 + React 19 + TypeScript 5.9 +
+Tauri 2.13, Tailwind CSS 4 + shadcn/ui `Button`, zustand, react-i18next (RU/EN).
+
+Проверено на Linux x64:
+
+- `npm ci`, `npm run typecheck`, `npm run build`, `npm run test` (2 теста),
+  `npm run i18n:check` (7 ключей), `cargo check` — проходят;
+- `npm run tauri dev` запускает окно с заголовком `MeetingMemory`
+  (окно найдено в X11, размер 1100×720 при масштабе 2);
+- стартовый экран и переключение RU/EN проверены скриншотом frontend и
+  тестом `src/App.test.tsx`;
+- `src-tauri/capabilities/default.json` содержит только `core:default`.
+
+Бизнес-логика, ASR, диаризация, SQLite, identity и экраны встреч в эту задачу
+не входили.
 
 ## Проверка
 
