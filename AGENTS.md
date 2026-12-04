@@ -93,7 +93,7 @@ CI — `.github/workflows/ci.yml` (GitHub Actions): запускается на 
 ## Текущая задача
 
 TASK-007 — IMPL: SQLite-схема, миграции, репозитории — TODO. Задание —
-`tasks/TASK-007` (файл будет создан по roadmap из `PROJECT.md` §9).
+`tasks/TASK-007-sqlite-schema.md`.
 
 TASK-006 — DOCS: OSS-упаковка (LICENSE AGPL-3.0, NOTICE,
 THIRD_PARTY_LICENSES, README EN/RU, CONTRIBUTING/DCO, SECURITY,
