@@ -49,7 +49,8 @@ trained on the VoxCeleb dataset.
 ### Other third-party software
 
 The current application build uses Tauri, React, SQLite (public domain, bundled
-through `rusqlite`), and other MIT/Apache-2.0 licensed libraries listed in
+through `rusqlite`), the `reqwest` HTTP client with `rustls` and `ring`
+(MIT/Apache-2.0/ISC), and other libraries listed in
 `THIRD_PARTY_LICENSES.md`. Audio import invokes the user's system `ffmpeg` and
 `ffprobe` (LGPL-2.1-or-later; not bundled or redistributed by this repository).
 Planned components that are **not bundled yet** include:

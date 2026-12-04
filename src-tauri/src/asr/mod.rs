@@ -1,0 +1,47 @@
+mod client;
+mod config;
+mod error;
+mod wire;
+
+#[cfg(test)]
+mod tests;
+
+pub use client::AsrClient;
+pub use config::{AsrConfig, ENV_API_KEY, ENV_LANGUAGE, ENV_MODEL, ENV_PROVIDER, ENV_URL};
+pub use error::{AsrError, AsrResult};
+
+use serde::{Deserialize, Serialize};
+
+use crate::db::models::Word;
+
+/// Result of an ASR request. Persistence and speaker handling belong to the
+/// caller; the adapter only talks to an OpenAI-compatible endpoint.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Transcription {
+    pub text: String,
+    pub language: Option<String>,
+    pub duration_ms: Option<i64>,
+    pub words: Vec<Word>,
+    pub segments: Vec<AsrSegment>,
+    pub provider: String,
+    pub model: String,
+    pub word_timestamps: bool,
+}
+
+/// A timed segment returned by the provider. Used as a fallback when word
+/// timestamps are unavailable; segment text is never split into fake words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AsrSegment {
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub text: String,
+}
+
+pub(crate) struct ParsedTranscription {
+    pub text: String,
+    pub language: Option<String>,
+    pub duration_ms: Option<i64>,
+    pub words: Vec<Word>,
+    pub segments: Vec<AsrSegment>,
+    pub word_timestamps: bool,
+}

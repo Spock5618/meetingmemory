@@ -1,8 +1,10 @@
+pub mod asr;
 pub mod audio;
 pub mod db;
 
 use tauri::Manager;
 
+use crate::asr::{AsrClient, AsrConfig};
 use crate::audio::AudioImporter;
 use crate::db::Database;
 
@@ -14,6 +16,8 @@ pub fn run() {
             let database = Database::open(data_dir.join("meetingmemory.sqlite3"))?;
             app.manage(database);
             app.manage(AudioImporter::new(data_dir));
+            let asr = AsrConfig::from_env()?.map(AsrClient::new).transpose()?;
+            app.manage(asr);
             Ok(())
         })
         .run(tauri::generate_context!())

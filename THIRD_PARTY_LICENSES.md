@@ -53,7 +53,18 @@ toolchain and are not redistributed by this repository.
 | `rusqlite` | 0.43.0 | MIT | Local SQLite access layer | <https://github.com/rusqlite/rusqlite> |
 | `rusqlite_migration` | 2.9.0 | Apache-2.0 | Embedded schema migrations via `PRAGMA user_version` | <https://github.com/cljoly/rusqlite_migration> |
 | `libsqlite3-sys` | 0.40.0 | MIT | Bundled SQLite bindings used by `rusqlite` | <https://github.com/rusqlite/rusqlite> |
-| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | Typed database error definitions | <https://github.com/dtolnay/thiserror> |
+| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | Typed error definitions | <https://github.com/dtolnay/thiserror> |
+| `reqwest` | 0.13.5 | MIT OR Apache-2.0 | HTTP client for the OpenAI-compatible ASR endpoint | <https://github.com/seanmonstar/reqwest> |
+| `rustls` | 0.23.48 | Apache-2.0 OR ISC OR MIT | TLS implementation used by the ASR client | <https://github.com/rustls/rustls> |
+| `ring` | 0.17.14 | Apache-2.0 AND ISC | Cryptographic provider for rustls | <https://github.com/briansmith/ring> |
+| `rustls-platform-verifier` | 0.7.1 | MIT OR Apache-2.0 | OS certificate verification for rustls | <https://github.com/rustls/rustls-platform-verifier> |
+| `rustls-webpki` | 0.103.17 | ISC | Certificate validation for rustls | <https://github.com/rustls/webpki> |
+| `hyper` | 1.13.0 | MIT | HTTP implementation used by reqwest | <https://github.com/hyperium/hyper> |
+| `hyper-rustls` | 0.27.10 | Apache-2.0 OR ISC OR MIT | Rustls integration for hyper | <https://github.com/rustls/hyper-rustls> |
+| `tokio-rustls` | 0.26.6 | MIT OR Apache-2.0 | Asynchronous rustls streams for tokio | <https://github.com/rustls/tokio-rustls> |
+| `url` | 2.5.9 | MIT OR Apache-2.0 | URL parsing and endpoint construction | <https://github.com/servo/rust-url> |
+| `mime` | 0.3.18 | MIT OR Apache-2.0 | Multipart content types | <https://github.com/hyperium/mime> |
+| `http-body-util` | 0.1.5 | MIT | HTTP body helpers used by reqwest | <https://github.com/hyperium/http-body> |
 | SQLite | bundled via `libsqlite3-sys` | Public Domain | Local database engine compiled into the app | <https://www.sqlite.org/copyright.html> |
 | `tokio` | 1.54.1 | MIT | Async runtime used by Tauri | <https://github.com/tokio-rs/tokio> |
 | `webkit2gtk` | 3.1.0 | MIT | Rust bindings to WebKitGTK (Linux) | <https://github.com/tauri-apps/webkit2gtk-rs> |
@@ -80,8 +91,10 @@ The repository also uses build-time and test-only tools that are not part of
 the shipped application runtime, including Vite (MIT), TypeScript
 (Apache-2.0), ESLint (MIT), Vitest (MIT), `@vitejs/plugin-react` (MIT), the
 Tauri CLI (`@tauri-apps/cli`, MIT OR Apache-2.0), and `tempfile` (MIT OR
-Apache-2.0) for Rust database and audio tests. Their license metadata is
-recorded in `package-lock.json` and `src-tauri/Cargo.lock`.
+Apache-2.0) for Rust database and audio tests. `tokio` (MIT) is a direct
+dev-dependency for the async ASR tests and is already part of the Tauri
+runtime. Their license metadata is recorded in `package-lock.json` and
+`src-tauri/Cargo.lock`.
 
 ## External runtime tools (not redistributed)
 

@@ -41,6 +41,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   WAV tests.
 - `AudioImporter` in Tauri managed state and ffmpeg installation in the Linux
   CI job.
+- OpenAI-compatible ASR adapter: multipart transcription requests, word and
+  segment timestamps, typed errors, upload/response limits, sanitized provider
+  diagnostics, and a loopback HTTP mock test suite.
+- ASR configuration through `MEETINGMEMORY_ASR_URL` and related environment
+  variables; the client is created in Tauri setup only when explicitly
+  configured, and no provider is selected by default.
+- `reqwest` with `rustls`/ring for HTTPS; the API key is held in memory and is
+  never written to SQLite, logs, or errors.
 
 ### Changed
 
@@ -48,6 +56,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Schemas, contribution rules, security policy, and third-party attribution.
 - SQLite is accessed only from Rust; the earlier `tauri-plugin-sql` plan was
   replaced by `rusqlite`.
+- ASR plain HTTP is limited to loopback endpoints; remote endpoints require
+  HTTPS, redirects are disabled, and only explicitly configured endpoints
+  receive audio.
 
 ### Security
 

@@ -12,12 +12,12 @@ structured transcripts where the same person keeps the same speaker ID across
 every recording. Transcription is treated as a replaceable commodity; the
 product value is the local speaker registry and matching layer behind it.
 
-> **Status: early scaffold (pre-release).** There is no usable transcription or
-> diarization and no published release yet. The application shell, the local
+> **Status: early scaffold (pre-release).** There is no usable transcription,
+> diarization, or published release yet. The application shell, the local
 > SQLite v1 schema with repositories, the Rust audio import/normalization
-> module, the speaker-identity design, and the CI/documentation foundation are
-> in place. The roadmap is in [PROJECT.md](PROJECT.md); work items are tracked
-> in [`tasks/`](tasks/).
+> module, the OpenAI-compatible ASR adapter, the speaker-identity design, and
+> the CI/documentation foundation are in place. The roadmap is in
+> [PROJECT.md](PROJECT.md); work items are tracked in [`tasks/`](tasks/).
 
 ## The idea: stable speaker identities
 
@@ -83,7 +83,9 @@ meeting data, names, or audio are shown.*
 - **Rust** for heavy local work. The local **SQLite v1** layer is implemented
   with `rusqlite` (bundled) and `rusqlite_migration`. Audio/video import uses
   the system **`ffmpeg`/`ffprobe`** to normalize recordings to mono/16 kHz
-  PCM WAV. **ONNX Runtime** is still planned for diarization and embeddings.
+  PCM WAV. The **ASR adapter** talks to an OpenAI-compatible endpoint with
+  `reqwest` and `rustls`/ring and is disabled unless explicitly configured.
+  **ONNX Runtime** is still planned for diarization and embeddings.
 - Everything is designed to run locally; there are no cloud dependencies in
   the core. The database and normalized audio are created in the platform
   app-data directory and are never committed or exported.
@@ -134,6 +136,25 @@ For frontend-only work:
 npm run dev
 ```
 
+### Optional ASR endpoint
+
+The Rust ASR adapter is implemented, but there is no UI for it yet. It stays
+disabled unless `MEETINGMEMORY_ASR_URL` is set. Example for a local
+OpenAI-compatible server:
+
+```bash
+export MEETINGMEMORY_ASR_URL=http://127.0.0.1:8000/v1
+export MEETINGMEMORY_ASR_MODEL=whisper-1
+# optional: MEETINGMEMORY_ASR_LANGUAGE=ru
+# optional: MEETINGMEMORY_ASR_API_KEY=...  (memory only; never SQLite or logs)
+npm run tauri dev
+```
+
+Plain `http` is accepted only for loopback addresses; remote endpoints must
+use `https`. No provider or endpoint is selected by default, and no audio is
+sent without this configuration. The API key is not persisted yet; OS keychain
+storage is a later task.
+
 ### Checks
 
 The same frontend checks run locally and in CI:
@@ -163,7 +184,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 
 The Rust tests use in-memory SQLite and synthetic `Person A/B/C` data only.
 Audio import tests generate a short synthetic WAV and require `ffmpeg` and
-`ffprobe`; without them those integration tests are skipped.
+`ffprobe`; without them those integration tests are skipped. ASR tests use a
+local loopback HTTP mock and never call an external service.
 
 A Linux build check without installers:
 
@@ -176,7 +198,7 @@ npm run tauri build -- --no-bundle
 ```text
 src/                 React UI, components, i18n, zustand store
 src/core/            Pure TypeScript core boundary (placeholders for now)
-src-tauri/           Tauri/Rust shell, SQLite migrations, repositories, audio import
+src-tauri/           Tauri/Rust shell, SQLite, audio import, ASR adapter
 docs/                Identity specification, ADRs, JSON Schemas, assets
 docs/assets/         Screenshots used by the README
 tasks/               Task descriptions and results

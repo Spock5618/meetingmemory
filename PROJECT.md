@@ -147,6 +147,15 @@ SQL, кодек эмбеддингов и ID-аллокатор не утека�
 `app_data_dir/audio/<meeting_id>.wav`. Исходный файл не копируется и не
 удаляется; Tauri-команд и UI для импорта пока нет.
 
+ASR-адаптер (TASK-009) вынесен в Rust-модуль `asr` и работает только при
+явной конфигурации через `MEETINGMEMORY_ASR_URL`; без неё приложение не
+создаёт клиент и не отправляет аудио. Клиент делает multipart-запрос к
+OpenAI-совместимому `/audio/transcriptions`, принимает `verbose_json` со
+словами или сегментами и возвращает `Transcription`. Он не пишет в БД:
+`segments.local_label` появляется только после диаризации. Ключ хранится
+только в памяти, `http` разрешён лишь для loopback, редиректы отключены.
+Tauri-команд и UI для ASR пока нет.
+
 ### Пайплайн
 
 1. **Импорт** — ffmpeg приводит к mono/16 kHz WAV.
@@ -293,6 +302,29 @@ LLM.
 - Для v1 используются системные `ffmpeg`/`ffprobe` из PATH. Бандлинг
   LGPL-сборки и подпись — TASK-021/TASK-022.
 
+### ASR-адаптер (TASK-009)
+
+- Endpoint задаётся переменными `MEETINGMEMORY_ASR_URL`,
+  `MEETINGMEMORY_ASR_MODEL`, опционально `_LANGUAGE`, `_API_KEY`,
+  `_PROVIDER`. Без URL клиент не создаётся; провайдер по умолчанию не
+  выбирается.
+- Запрос — multipart `POST <base>/audio/transcriptions` с
+  `response_format=verbose_json`, `timestamp_granularities[]=word` и
+  языком, если он известен. Файл отправляется потоково как `audio.wav`.
+- Если провайдер явно отверг параметр word timestamps (400/422), делается
+  одна повторная попытка без него. Ретраи и очередь — TASK-013.
+- Ответ без слов принимается: сегменты сохраняются как fallback,
+  `word_timestamps = false`; слова из сегментов не синтезируются.
+- Секунды конвертируются в миллисекунды, `end_ms` не меньше `start_ms`;
+  `probability` попадает в `Word.confidence`.
+- Ошибки не содержат endpoint и ключ: тело провайдера обрезается,
+  control-символы удаляются, чувствительные значения заменяются.
+- URL: `https` везде, кроме loopback; credentials/query/fragment
+  запрещены, редиректы отключены. Лимиты upload/response и таймауты
+  настраиваются.
+- Модуль не пишет в БД и не выравнивает слова по turn'ам; это
+  TASK-012/TASK-013.
+
 ### Диаризация (локально)
 
 Кандидаты (финал — TASK-001):
@@ -410,6 +442,14 @@ app data `audio/`, проверку выхода и тесты на синтет
 добавлена в Linux CI. Бандлинг LGPL-сборки и подпись остаются TASK-021/022.
 UI, Tauri-команды, ASR, диаризация, очередь и retention не входили.
 
+TASK-009 (2026-12-04) добавил ASR-адаптер: `reqwest` с `rustls`/ring,
+multipart-запрос к OpenAI-совместимому `/audio/transcriptions`, парсинг
+`verbose_json` (words/segments), типизированные ошибки, лимиты и
+санитайзер ключа/URL. `Option<AsrClient>` создаётся в Tauri `setup` только
+при заданном `MEETINGMEMORY_ASR_URL`; команды, UI, диаризация, запись в БД,
+очередь и keychain не входили. `aws-lc-rs` не используется: выбран ring,
+чтобы не тянуть тяжёлую C-сборку на все платформы.
+
 ### Лицензионные нюансы
 
 - AGPL-3.0.
@@ -487,8 +527,9 @@ UI, Tauri-команды, ASR, диаризация, очередь и retention
 | TASK-013 | IMPL: очередь задач, прогресс, ретраи | устойчивость |
 | TASK-014 | IMPL: retention аудио + cleanup | настройка |
 
-TASK-007 и TASK-008 выполнены: SQLite-слой и Rust-импорт с нормализацией
-готовы, следующий шаг — TASK-009 (ASR-адаптер).
+TASK-007, TASK-008 и TASK-009 выполнены: SQLite-слой, Rust-импорт с
+нормализацией и ASR-адаптер готовы, следующий шаг — TASK-010 (локальная
+диаризация).
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
@@ -598,6 +639,8 @@ TASK-007 и TASK-008 выполнены: SQLite-слой и Rust-импорт с
 - Записи и ручная разметка спикеров — уже есть в `meeting-worker`; новые
   встречи для калибровки понадобятся только после появления UI.
 - Тестовый локальный ASR-endpoint (Speaches / whisper.cpp / faster-whisper-server).
+  Адаптер готов; endpoint включается через `MEETINGMEMORY_ASR_URL` и
+  `MEETINGMEMORY_ASR_MODEL`.
 - Apple Developer Program — $99/год, если нужна нотаризация macOS.
 - Сертификат подписи Windows — опционально.
 
@@ -631,3 +674,4 @@ TASK-007 и TASK-008 выполнены: SQLite-слой и Rust-импорт с
 | 2026-12-04 | TASK-006: OSS-упаковка — AGPL-3.0-only LICENSE, NOTICE/THIRD_PARTY_LICENSES, README EN/RU, CONTRIBUTING/DCO, SECURITY, COC 2.1, CHANGELOG, шаблоны; лицензионный аудит и DCO-проверка — позже |
 | 2026-12-04 | TASK-007: SQLite v1 через `rusqlite` (bundled) + `rusqlite_migration`; доступ к БД только из Rust, `tauri-plugin-sql` отклонён; append-only история, BLOB-эмбеддинги, ID-аллокатор, `cargo test` в CI |
 | 2026-12-04 | TASK-008: импорт через системные `ffmpeg`/`ffprobe`, mono 16 kHz `pcm_s16le` WAV в app data `audio/`, атомарная запись и проверка ffprobe; UI/команды/ASR не входили |
+| 2026-12-04 | TASK-009: ASR-адаптер на `reqwest` + `rustls`/ring к OpenAI-совместимому endpoint; env-конфигурация, `https`/loopback-политика, fallback на сегменты, без записи в БД/UI/команд; БД и импорт не менялись |

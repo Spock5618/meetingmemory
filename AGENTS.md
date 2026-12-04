@@ -95,8 +95,12 @@ workflow — только `contents: read`, секретов нет.
 
 ## Текущая задача
 
-TASK-009 — IMPL: ASR-адаптер (OpenAI-compatible) — TODO. Следующая задача
-после TASK-008; отдельный файл задания будет добавлен перед началом.
+TASK-010 — IMPL: локальная диаризация (по итогам TASK-001) — TODO.
+Следующая задача после TASK-009; отдельный файл задания будет добавлен
+перед началом.
+
+TASK-009 — IMPL: ASR-адаптер (OpenAI-compatible) — DONE. Задание —
+`tasks/TASK-009-asr-adapter.md`.
 
 TASK-008 — IMPL: импорт + ffmpeg + нормализация — DONE. Задание —
 `tasks/TASK-008-audio-import-ffmpeg.md`.
