@@ -92,10 +92,13 @@ CI — `.github/workflows/ci.yml` (GitHub Actions): запускается на 
 
 ## Текущая задача
 
+TASK-006 — DOCS: OSS-упаковка (LICENSE, NOTICE, README EN/RU,
+CONTRIBUTING/DCO, SECURITY, CODE_OF_CONDUCT, шаблоны, CHANGELOG) — TODO.
+Задание — `tasks/TASK-006-oss-docs.md`.
+
 TASK-005 — IMPL: CI-каркас (ESLint, фиксация Node/Rust, GitHub Actions:
 `frontend`, `rust-lint`, `tauri-build`, `platform-check`) — DONE. Задание —
-`tasks/TASK-005-ci-scaffold.md`. Следующая — TASK-006 (документы для
-публикации репозитория).
+`tasks/TASK-005-ci-scaffold.md`.
 
 TASK-004 (скаффолд Tauri 2 + React 19 + TS + Vite +
 Tailwind + shadcn/ui + zustand + react-i18next) — DONE.
