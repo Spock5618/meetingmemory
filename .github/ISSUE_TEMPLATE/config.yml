@@ -1,0 +1,14 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/Spock5618/meetingmemory/security/advisories/new
+    about: Report vulnerabilities privately. Do not open a public issue for security problems.
+  - name: Contributing guide
+    url: https://github.com/Spock5618/meetingmemory/blob/main/CONTRIBUTING.md
+    about: Read the setup, checks, DCO, and pull request rules before contributing.
+  - name: Documentation
+    url: https://github.com/Spock5618/meetingmemory/tree/main/docs
+    about: Product design, ADRs, identity specification, and JSON Schemas.
+  - name: Product plan and roadmap
+    url: https://github.com/Spock5618/meetingmemory/blob/main/PROJECT.md
+    about: Scope, architecture, roadmap, and current non-goals.

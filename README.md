@@ -1,0 +1,213 @@
+# MeetingMemory
+
+[![CI](https://github.com/Spock5618/meetingmemory/actions/workflows/ci.yml/badge.svg)](https://github.com/Spock5618/meetingmemory/actions/workflows/ci.yml)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
+
+**Local-first meeting transcripts with persistent speaker identities.**
+
+[Русская версия](README.ru.md)
+
+MeetingMemory is a desktop application that turns meeting recordings into
+structured transcripts where the same person keeps the same speaker ID across
+every recording. Transcription is treated as a replaceable commodity; the
+product value is the local speaker registry and matching layer behind it.
+
+> **Status: early scaffold (pre-release).** There is no usable transcription,
+> diarization, database, or published release yet. This repository currently
+> contains the application shell, the speaker-identity design, and the
+> CI/documentation foundation. The roadmap is in [PROJECT.md](PROJECT.md); work
+> items are tracked in [`tasks/`](tasks/).
+
+## The idea: stable speaker identities
+
+Ordinary transcription tools label speakers per meeting: `SPEAKER_00`,
+`speaker_0`, `A`. Those labels do not survive the next recording, and they
+change when you switch ASR providers.
+
+MeetingMemory is designed around a different contract: one person receives one
+stable global ID, for example `spk_0007`, in every meeting. The planned local
+pipeline is:
+
+```text
+recording
+  ├─ ASR (OpenAI-compatible endpoint): text + word timestamps
+  └─ local diarization: who spoke when
+        └─ voice embedding per speaker cluster
+              └─ local voice registry → spk_0007
+                    └─ transcript aligned by speaker turns
+                          └─ JSON / Markdown export
+```
+
+Diarization and speaker embeddings are planned to run locally. The ASR
+provider remains replaceable, so changing it does not lose the speaker
+history. See [`docs/adr/0001-speaker-stack.md`](docs/adr/0001-speaker-stack.md)
+and [`docs/speaker-identity.md`](docs/speaker-identity.md) for the design and
+measured trade-offs.
+
+## What v0.1 plans to include
+
+- Import of common audio/video recordings.
+- ASR through an OpenAI-compatible endpoint (a local endpoint is the primary
+  target).
+- Local diarization and speaker embeddings.
+- Matching against a local voice registry, producing stable `spk_XXXX` IDs.
+- A review screen to listen to a speaker excerpt, assign a name, and merge or
+  split clusters.
+- JSON and Markdown transcript export designed as a contract for the user's
+  own agents.
+
+## What v0.1 will not include
+
+- Built-in summaries, decisions, or action-item analysis. Transcripts are
+  exported for the user's agent; analysis inside the app is a later,
+  optional feature.
+- Cloud storage, accounts, or telemetry.
+- Its own claim to be "the best ASR". The ASR provider is intentionally
+  replaceable.
+- Search, Notion/Confluence integrations, and glossary/hotword features
+  (planned for later versions, if at all).
+
+## Current screenshot
+
+![MeetingMemory start screen](docs/assets/start-screen.png)
+
+*Current scaffold: a static start screen with RU/EN language switching. No
+meeting data, names, or audio are shown.*
+
+## Technology
+
+- **Tauri 2** desktop shell, **React 19**, **TypeScript**, **Vite**.
+- **Tailwind CSS 4** and **shadcn/ui** components.
+- **zustand** for client state and **react-i18next** for Russian/English UI.
+- **Rust** for heavy local work, with **SQLite**, **ONNX Runtime**, and
+  **ffmpeg** planned for the transcription pipeline.
+- Everything is designed to run locally; there are no cloud dependencies in
+  the core.
+
+More detail: [PROJECT.md](PROJECT.md) and
+[docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md).
+
+## Getting started
+
+### Prerequisites
+
+- **Node.js 24** (see `.nvmrc`; `engines.node` requires `>=24`).
+- **Rust stable** with `rustfmt` and `clippy` (see `rust-toolchain.toml`).
+- **Tauri 2 system dependencies** for your platform:
+  <https://v2.tauri.app/start/prerequisites/>.
+
+On Debian/Ubuntu:
+
+```bash
+sudo apt update
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
+  libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+```
+
+On Fedora or Arch, install the equivalent WebKitGTK 4.1, GTK, OpenSSL, and
+AppIndicator development packages for your release. Linux desktop packages
+vary by distribution; the Tauri prerequisites page is the source of truth.
+
+### Run the application
+
+```bash
+npm ci
+npm run tauri dev
+```
+
+This opens the `MeetingMemory` window. The current screen is the scaffold: a
+title, subtitle, RU/EN switch, and a "Get started" button that does not lead to
+a workflow yet.
+
+For frontend-only work:
+
+```bash
+npm run dev
+```
+
+### Checks
+
+The same frontend checks run locally and in CI:
+
+```bash
+npm run ci
+```
+
+Individual checks:
+
+```bash
+npm run lint
+npm run typecheck
+npm run test
+npm run i18n:check
+npm run build
+```
+
+Rust checks:
+
+```bash
+cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+```
+
+A Linux build check without installers:
+
+```bash
+npm run tauri build -- --no-bundle
+```
+
+## Repository layout
+
+```text
+src/                 React UI, components, i18n, zustand store
+src/core/            Pure TypeScript core boundary (placeholders for now)
+src-tauri/           Tauri/Rust application shell
+docs/                Identity specification, ADRs, JSON Schemas, assets
+docs/assets/         Screenshots used by the README
+tasks/               Task descriptions and results
+scripts/             Repository checks (i18n)
+spike/               Throwaway spike code; never imported by the product
+.github/             CI and contribution templates
+```
+
+## Documentation
+
+- [PROJECT.md](PROJECT.md) — product plan, architecture, privacy, roadmap.
+- [docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md) — local
+  diarization and embedding stack, including license review.
+- [docs/speaker-identity.md](docs/speaker-identity.md) — speaker identity
+  model, thresholds, merge/split rules.
+- [docs/core-identity.md](docs/core-identity.md) — pure TypeScript identity
+  contract.
+- [docs/schemas/README.md](docs/schemas/README.md) — transcript and registry
+  JSON Schemas with synthetic examples.
+- [tasks/](tasks/) — implementation tasks and their status.
+
+## Contributing
+
+Contributions are welcome. Please read [CONTRIBUTING.md](CONTRIBUTING.md)
+before opening a pull request. The project uses the
+[Developer Certificate of Origin](https://developercertificate.org/) (DCO),
+not a CLA: sign commits with `git commit -s`.
+
+For security reports, do **not** open a public issue. Follow
+[SECURITY.md](SECURITY.md) and use GitHub's private vulnerability reporting.
+
+The project follows the [Contributor Covenant 2.1](CODE_OF_CONDUCT.md).
+
+## Privacy
+
+MeetingMemory is designed to keep recordings, transcripts, and voice
+embeddings on the user's device. No account, telemetry, or cloud backend is
+part of the core. See [PROJECT.md §7](PROJECT.md#7-безопасность-и-приватность)
+and [SECURITY.md](SECURITY.md) for the current policy and data-handling rules.
+
+## License
+
+MeetingMemory is licensed under **GNU Affero General Public License v3.0
+only**. See [LICENSE](LICENSE) for the canonical text. Third-party
+attribution is in [NOTICE](NOTICE) and
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+Copyright (C) 2026 MeetingMemory contributors.

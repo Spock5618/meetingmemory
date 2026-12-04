@@ -352,6 +352,14 @@ Tauri-приложение лежит в корне репозитория: эт
 - `.github/ISSUE_TEMPLATE/`, `PULL_REQUEST_TEMPLATE.md`, `CHANGELOG.md`.
 - `docs/adr/0001-speaker-stack.md` и далее.
 
+TASK-006 (2026-12-04) добавил обязательную OSS-упаковку: `LICENSE`
+(AGPL-3.0-only), `NOTICE`, `THIRD_PARTY_LICENSES.md`, README EN/RU,
+CONTRIBUTING с DCO, SECURITY, CODE_OF_CONDUCT, CHANGELOG, issue/PR-шаблоны и
+метаданные `repository`/`homepage`/`bugs`. Инвентаризация третьих сторон
+ручная: модели и ffmpeg помечены как ещё не встроенные. Автоматический
+лицензионный аудит (`cargo deny`, npm-лицензии) и проверка DCO — отдельные
+задачи после TASK-006.
+
 ### Лицензионные нюансы
 
 - AGPL-3.0.
@@ -378,6 +386,8 @@ Tauri-приложение лежит в корне репозитория: эт
   `macos-14`/`macos-13` сняты GitHub), установочные пакеты, подпись и
   `tauri-apps/tauri-action` — TASK-021/TASK-022, не TASK-005.
 - dependabot + CodeQL — после TASK-006.
+- Автоматическая проверка DCO, `cargo deny` и аудит npm-лицензий — после
+  TASK-006; сейчас DCO проверяется вручную по `Signed-off-by`.
 - Подпись updater обязательна; Apple notarization / Windows signing —
   опционально.
 
@@ -563,3 +573,4 @@ Tauri-приложение лежит в корне репозитория: эт
 | 2026-12-04 | Имя `DecisionDeck` подтверждено: repo `Spock5618/decisiondeck`, npm `decisiondeck`, домены `.dev`/`.app`; `.com` и GitHub-handle `DecisionDeck` заняты (TASK-003; пересмотрено в TASK-003b) |
 | 2026-12-04 | Имя изменено на `MeetingMemory`: repo `Spock5618/meetingmemory`, npm `meetingmemory`, `.dev`/`.app` свободны; `.com` занят парковкой. Домен в v0.1 не покупаем — публикация в GitHub (TASK-003b) |
 | 2026-12-04 | TASK-004: скаффолд Tauri 2 + React 19 + TS 5.9 + Vite 8 + Tailwind 4 + shadcn/ui + zustand + i18next; окно `MeetingMemory` запускается на Linux x64 |
+| 2026-12-04 | TASK-006: OSS-упаковка — AGPL-3.0-only LICENSE, NOTICE/THIRD_PARTY_LICENSES, README EN/RU, CONTRIBUTING/DCO, SECURITY, COC 2.1, CHANGELOG, шаблоны; лицензионный аудит и DCO-проверка — позже |

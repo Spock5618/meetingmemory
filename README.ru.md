@@ -1,0 +1,216 @@
+# MeetingMemory
+
+[![CI](https://github.com/Spock5618/meetingmemory/actions/workflows/ci.yml/badge.svg)](https://github.com/Spock5618/meetingmemory/actions/workflows/ci.yml)
+[![License: AGPL-3.0-only](https://img.shields.io/badge/license-AGPL--3.0--only-blue.svg)](LICENSE)
+
+**Локальные транскрипты встреч, которые помнят спикеров.**
+
+[English version](README.md)
+
+MeetingMemory — десктоп-приложение, которое превращает записи созвонов в
+структурированные транскрипты, где один и тот же человек сохраняет один и
+тот же ID спикера во всех записях. Транскрипция здесь — заменяемый
+компонент, а ценность продукта — локальный реестр голосов и слой
+сопоставления.
+
+> **Статус: ранний каркас (pre-release).** Рабочей транскрипции,
+> диаризации, базы данных и опубликованного релиза пока нет. В репозитории
+> сейчас есть оболочка приложения, проектирование идентичности спикеров и
+> фундамент CI/документации. План — в [PROJECT.md](PROJECT.md), задачи — в
+> [`tasks/`](tasks/).
+
+## Идея: устойчивые личности спикеров
+
+Обычные инструменты транскрипции размечают спикеров заново на каждой
+встрече: `SPEAKER_00`, `speaker_0`, `A`. Эти метки не переносятся на
+следующую запись и меняются при смене ASR-провайдера.
+
+MeetingMemory проектируется вокруг другого контракта: у человека есть один
+стабильный глобальный ID, например `spk_0007`, во всех встречах. Планируемый
+локальный пайплайн:
+
+```text
+запись
+  ├─ ASR (OpenAI-совместимый endpoint): текст + таймкоды слов
+  └─ локальная диаризация: кто когда говорил
+        └─ эмбеддинг голоса на каждый кластер спикера
+              └─ локальный реестр голосов → spk_0007
+                    └─ транскрипт, выровненный по репликам
+                          └─ экспорт JSON / Markdown
+```
+
+Диаризация и эмбеддинги спикеров планируются локальными. ASR-провайдер
+остаётся заменяемым, поэтому его смена не уничтожает историю спикеров.
+Проектирование и измеренные компромиссы — в
+[`docs/adr/0001-speaker-stack.md`](docs/adr/0001-speaker-stack.md) и
+[`docs/speaker-identity.md`](docs/speaker-identity.md).
+
+## Что планируется в v0.1
+
+- Импорт распространённых аудио- и видеозаписей.
+- ASR через OpenAI-совместимый endpoint (основная цель — локальный endpoint).
+- Локальная диаризация и эмбеддинги спикеров.
+- Сопоставление с локальным реестром голосов и стабильные ID `spk_XXXX`.
+- Экран проверки: прослушать вырезку, присвоить имя, слить или разделить
+  кластеры.
+- Экспорт транскрипта в JSON и Markdown как контракт для собственных агентов
+  пользователя.
+
+## Чего не будет в v0.1
+
+- Встроенных саммари, решений и задач. Транскрипты экспортируются для
+  агента пользователя; анализ внутри приложения — более поздняя
+  опциональная функция.
+- Облачного хранилища, аккаунтов и телеметрии.
+- Заявления «лучший ASR». Провайдер ASR намеренно заменяем.
+- Поиска, интеграций с Notion/Confluence, глоссария и hotwords — это
+  возможные будущие версии, а не текущее поведение.
+
+## Текущий скриншот
+
+![Стартовый экран MeetingMemory](docs/assets/start-screen.png)
+
+*Текущий каркас: статический стартовый экран с переключением RU/EN. На кадре
+нет данных встреч, имён и аудио.*
+
+## Технологии
+
+- **Tauri 2** — оболочка, **React 19**, **TypeScript**, **Vite**.
+- **Tailwind CSS 4** и компоненты **shadcn/ui**.
+- **zustand** для состояния клиента и **react-i18next** для интерфейса
+  RU/EN.
+- **Rust** для тяжёлых локальных вычислений; **SQLite**, **ONNX Runtime** и
+  **ffmpeg** планируются для пайплайна транскрипции.
+- Всё проектируется для локальной работы; облачных зависимостей в ядре нет.
+
+Подробнее: [PROJECT.md](PROJECT.md) и
+[docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md).
+
+## Начало работы
+
+### Требования
+
+- **Node.js 24** (см. `.nvmrc`; `engines.node` требует `>=24`).
+- **Rust stable** с `rustfmt` и `clippy` (см. `rust-toolchain.toml`).
+- **Системные зависимости Tauri 2** для вашей платформы:
+  <https://v2.tauri.app/start/prerequisites/>.
+
+Для Debian/Ubuntu:
+
+```bash
+sudo apt update
+sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
+  libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
+```
+
+Для Fedora и Arch установите эквивалентные пакеты разработки WebKitGTK 4.1,
+GTK, OpenSSL и AppIndicator для вашего релиза. Набор пакетов в Linux зависит
+от дистрибутива; источник истины — страница предварительных требований
+Tauri.
+
+### Запуск приложения
+
+```bash
+npm ci
+npm run tauri dev
+```
+
+Откроется окно `MeetingMemory`. Текущий экран — каркас: заголовок,
+подзаголовок, переключатель RU/EN и кнопка «Начать», которая пока не ведёт к
+сценарию работы со встречей.
+
+Только frontend:
+
+```bash
+npm run dev
+```
+
+### Проверки
+
+Те же frontend-проверки запускаются локально и в CI:
+
+```bash
+npm run ci
+```
+
+Отдельные проверки:
+
+```bash
+npm run lint
+npm run typecheck
+npm run test
+npm run i18n:check
+npm run build
+```
+
+Проверки Rust:
+
+```bash
+cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo check --manifest-path src-tauri/Cargo.toml --all-targets
+```
+
+Проверка сборки Linux без установочных пакетов:
+
+```bash
+npm run tauri build -- --no-bundle
+```
+
+## Структура репозитория
+
+```text
+src/                 React UI, компоненты, i18n, zustand store
+src/core/            Граница чистого TypeScript (пока заглушки)
+src-tauri/           Оболочка приложения Tauri/Rust
+docs/                Спецификация идентичности, ADR, JSON Schema, ассеты
+docs/assets/         Скриншоты для README
+tasks/               Описания задач и результаты
+scripts/             Служебные проверки (i18n)
+spike/               Одноразовый spike-код; в продукт не импортируется
+.github/             CI и шаблоны для контрибьюторов
+```
+
+## Документация
+
+- [PROJECT.md](PROJECT.md) — план продукта, архитектура, приватность,
+  roadmap.
+- [docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md) — стек
+  локальной диаризации и эмбеддингов, включая обзор лицензий.
+- [docs/speaker-identity.md](docs/speaker-identity.md) — модель личности
+  спикера, пороги, правила merge/split.
+- [docs/core-identity.md](docs/core-identity.md) — контракт чистого
+  TypeScript для identity.
+- [docs/schemas/README.md](docs/schemas/README.md) — JSON Schema транскрипта
+  и реестра с синтетическими примерами.
+- [tasks/](tasks/) — задачи реализации и их статус.
+
+## Участие
+
+Мы рады вкладу. Перед pull request прочитайте
+[CONTRIBUTING.md](CONTRIBUTING.md). Проект использует
+[Developer Certificate of Origin](https://developercertificate.org/) (DCO), а
+не CLA: подписывайте коммиты через `git commit -s`.
+
+Для сообщений об уязвимостях **не** открывайте публичный issue. Следуйте
+[SECURITY.md](SECURITY.md) и используйте приватный канал GitHub Security
+Advisories.
+
+Правила поведения — [Contributor Covenant 2.1](CODE_OF_CONDUCT.md).
+
+## Приватность
+
+MeetingMemory проектируется так, чтобы записи, транскрипты и голосовые
+эмбеддинги оставались на устройстве пользователя. Аккаунт, телеметрия и
+облачный backend не входят в ядро. Текущая политика и правила работы с
+данными — в [PROJECT.md §7](PROJECT.md#7-безопасность-и-приватность) и
+[SECURITY.md](SECURITY.md).
+
+## Лицензия
+
+MeetingMemory распространяется под **GNU Affero General Public License
+v3.0 only**. Канонический текст — [LICENSE](LICENSE). Атрибуция третьих
+сторон — в [NOTICE](NOTICE) и
+[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+
+Copyright (C) 2026 MeetingMemory contributors.

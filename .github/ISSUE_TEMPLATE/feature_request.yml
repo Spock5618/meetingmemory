@@ -1,0 +1,56 @@
+name: Feature request
+description: Propose a product or developer-experience improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the suggestion. Please describe the problem before the
+        solution, and be explicit about privacy implications.
+
+        Do not include real meeting data, speaker names, PII, secrets, or
+        links to private recordings.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user or contributor problem does this solve? Who is affected?
+      placeholder: "When I ... I cannot ..."
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: What should MeetingMemory do? Keep it scoped; this project favors small, reviewable changes.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Other approaches, workarounds, or reasons not to do this.
+    validations:
+      required: false
+  - type: textarea
+    id: privacy
+    attributes:
+      label: Privacy and security impact
+      description: Does this add network access, telemetry, new data storage, model downloads, or changes to local processing? If none, say so.
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context
+      description: Mockups, links to documentation, related tasks or issues, synthetic examples.
+    validations:
+      required: false
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Data safety confirmation
+      options:
+        - label: I did not include real audio, transcripts, names, PII, keys, databases, or embeddings in this request.
+          required: true

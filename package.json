@@ -5,6 +5,14 @@
   "type": "module",
   "description": "Local-first meeting transcripts with persistent speaker identities",
   "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Spock5618/meetingmemory.git"
+  },
+  "homepage": "https://github.com/Spock5618/meetingmemory#readme",
+  "bugs": {
+    "url": "https://github.com/Spock5618/meetingmemory/issues"
+  },
   "engines": {
     "node": ">=24"
   },

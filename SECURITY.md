@@ -1,0 +1,89 @@
+# Security Policy
+
+MeetingMemory is an early-stage, local-first desktop application. It handles
+sensitive material by design: meeting audio, transcripts, speaker names, and
+voice embeddings may all be present on a user's device.
+
+## Supported versions
+
+There is no stable release yet. Security fixes are applied to the `main`
+branch on a best-effort basis.
+
+| Version | Supported |
+|---|---|
+| `main` branch | Yes, best effort |
+| Pre-release tags / snapshots | No |
+| Published releases | None yet |
+
+Once a release exists, this table will be updated with the supported release
+lines. Until then, please reproduce issues against the latest `main`.
+
+## Reporting a vulnerability
+
+**Do not open a public GitHub issue for a suspected vulnerability.**
+
+Use GitHub's private vulnerability reporting for this repository:
+
+<https://github.com/Spock5618/meetingmemory/security/advisories/new>
+
+If private reporting is unavailable, contact the maintainer through their
+GitHub profile:
+
+<https://github.com/Spock5618>
+
+Please do not send security reports to a personal email address; none is
+published for this project.
+
+### What to include
+
+- The affected version, tag, or commit SHA (for example `main` at `85153c0`).
+- Operating system and architecture (Windows, macOS, Linux; x64/arm64).
+- A clear description of the issue and its security impact.
+- Reproduction steps or a minimal proof of concept.
+- Expected and actual behavior.
+- Sanitized logs or screenshots. Remove user names, paths, meeting titles,
+  speaker names, tokens, and any real audio/transcript content.
+
+If you need to share a proof-of-concept file, use a synthetic fixture
+(`Person A`, `Person B`, a made-up meeting) and attach it through the private
+advisory rather than a public issue.
+
+## What counts as sensitive
+
+Please treat the following as sensitive and never include them in a public
+issue, pull request, or test fixture:
+
+- **Meeting media:** recordings, audio/video excerpts, or links to them.
+- **Transcripts and people:** real transcripts, speaker names, aliases, email
+  addresses, phone numbers, or other personally identifiable information.
+- **Voice data:** speaker embeddings, voice profiles, biometric templates, or
+  model artifacts derived from real voices.
+- **Credentials:** API keys, tokens, passwords, SSH/TLS private keys,
+  certificates, keychain dumps, and `.env` files.
+- **Local databases:** SQLite files, journals, backups, and logs containing
+  meeting or speaker data.
+- **Local environment:** absolute paths that reveal a user name, IDE
+  configuration, or machine-specific details.
+- **Supply chain:** unexpected dependency updates, build-script execution,
+  model download URLs/checksums, and release/update artifacts.
+
+## Disclosure process
+
+- Reports are handled on a best-effort basis. There is no SLA and no bug
+  bounty.
+- We will try to acknowledge a report, investigate it, and coordinate a fix
+  and disclosure timeline with the reporter.
+- Please give us reasonable time to fix the issue before publishing details.
+- Credit can be given in the advisory or release notes if the reporter wants
+  it; we will not publish personal contact details without permission.
+
+## Scope notes
+
+- The project has no cloud backend, account system, or telemetry in the core.
+  A report about a third-party ASR endpoint or operating-system component
+  should go to that provider unless MeetingMemory's integration is at fault.
+- The current build is a scaffold and does not yet process real meetings. The
+  policy still applies to any future code, documentation, fixtures, and
+  packaging in this repository.
+- Dependency and model license/supply-chain review is tracked separately from
+  vulnerability handling; see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

@@ -1,6 +1,6 @@
 # TASK-006 — DOCS: OSS-упаковка и документация
 
-Status: TODO
+Status: DONE
 Type: DOCS (лицензии, README, политики, шаблоны, метаданные)
 Оценка: 1–2 дня
 Зависимости: TASK-005 (зелёный CI), TASK-003b (имя `MeetingMemory`)
@@ -220,30 +220,93 @@ Type: DOCS (лицензии, README, политики, шаблоны, мета
 
 ## Definition of Done
 
-- [ ] `LICENSE` содержит канонический AGPL-3.0; `package.json` и
+- [x] `LICENSE` содержит канонический AGPL-3.0; `package.json` и
       `Cargo.toml` согласованы с ним.
-- [ ] `NOTICE` и `THIRD_PARTY_LICENSES.md` добавлены; ключевые зависимости,
+- [x] `NOTICE` и `THIRD_PARTY_LICENSES.md` добавлены; ключевые зависимости,
       модели и ffmpeg перечислены; CC-BY-4.0 атрибуция WeSpeaker есть;
       плановые компоненты помечены как ещё не встроенные.
-- [ ] `README.md` и `README.ru.md` добавлены, структура совпадает; статус
+- [x] `README.md` и `README.ru.md` добавлены, структура совпадает; статус
       «каркас» указан явно; команды запуска и проверок актуальны.
-- [ ] Синтетический `docs/assets/start-screen.png` добавлен; реальных
+- [x] Синтетический `docs/assets/start-screen.png` добавлен; реальных
       данных, имён и путей в нём нет.
-- [ ] `CONTRIBUTING.md` описывает установку, проверки, стиль, PR и DCO
+- [x] `CONTRIBUTING.md` описывает установку, проверки, стиль, PR и DCO
       (`git commit -s`); CLA нет.
-- [ ] `SECURITY.md` описывает приватный канал, поддерживаемые версии и
+- [x] `SECURITY.md` описывает приватный канал, поддерживаемые версии и
       чувствительные данные; личного email нет.
-- [ ] `CODE_OF_CONDUCT.md` — Contributor Covenant 2.1 с рабочим контактом.
-- [ ] Добавлены `bug_report.yml`, `feature_request.yml`, `config.yml`,
+- [x] `CODE_OF_CONDUCT.md` — Contributor Covenant 2.1 с рабочим контактом.
+- [x] Добавлены `bug_report.yml`, `feature_request.yml`, `config.yml`,
       `PULL_REQUEST_TEMPLATE.md`; YAML валиден.
-- [ ] `CHANGELOG.md` в формате Keep a Changelog, без фиктивного релиза.
-- [ ] `package.json` содержит `repository`, `homepage`, `bugs`.
-- [ ] Все относительные ссылки в документации работают.
-- [ ] `npm run ci` проходит; документация не сломала сборку.
-- [ ] В git нет реальных аудио, транскриптов, PII, баз, эмбеддингов,
+- [x] `CHANGELOG.md` в формате Keep a Changelog, без фиктивного релиза.
+- [x] `package.json` содержит `repository`, `homepage`, `bugs`.
+- [x] Все относительные ссылки в документации работают.
+- [x] `npm run ci` проходит; документация не сломала сборку.
+- [x] В git нет реальных аудио, транскриптов, PII, баз, эмбеддингов,
       ключей и абсолютных путей.
-- [ ] `AGENTS.md` и `PROJECT.md` §8 обновлены.
-- [ ] Сделан осмысленный коммит и push в `origin/main`.
+- [x] `AGENTS.md` и `PROJECT.md` §8 обновлены.
+- [x] Сделан осмысленный коммит и push в `origin/main`.
+
+## Результат
+
+Добавлена OSS-упаковка и документация:
+
+- `LICENSE` — канонический GNU AGPL v3, скачанный с
+  `https://www.gnu.org/licenses/agpl-3.0.txt`; побайтно сверен с источником.
+  `package.json` и `src-tauri/Cargo.toml` содержат `AGPL-3.0-only`.
+- `NOTICE` — copyright проекта, FSF-уведомление и отдельная CC BY 4.0
+  атрибуция WeSpeaker ResNet34-LM / VoxCeleb (авторы, датасет, ссылки,
+  изменение формата на ONNX). Плановые компоненты помечены как ещё не
+  входящие в сборку.
+- `THIRD_PARTY_LICENSES.md` — таблицы текущих JS- и Rust-зависимостей
+  (версии из `package-lock.json` и `src-tauri/Cargo.lock`), системных
+  библиотек Linux, tooling и планируемых моделей/ffmpeg. Явно указано, что
+  инвентаризация ручная, а `cargo deny`/аудит npm-лицензий — отдельная
+  задача.
+- `README.md` (EN) и `README.ru.md` (RU) — одинаковая структура: идея
+  устойчивых `spk_XXXX`, явный статус «ранний каркас», планы v0.1 и
+  non-goals, стек, скриншот, prerequisites, запуск, проверки, структура
+  репозитория, ссылки на `docs/`, участие, безопасность и лицензия.
+- `docs/assets/start-screen.png` — синтетический снимок текущего стартового
+  экрана (1100×720, RU-локализация), полученный headless-браузером с
+  локального Vite. В кадре только заголовок, подзаголовок, переключатель
+  языка, кнопка-заглушка и строка о локальных данных; реальных имён, встреч,
+  аудио и путей нет.
+- `CONTRIBUTING.md` — prerequisites, установка, полный набор локальных
+  проверок, правила PR, DCO через `git commit -s` (без CLA), стиль и способ
+  предложить задачу. Зафиксировано, что автоматической проверки DCO пока
+  нет.
+- `SECURITY.md` — поддерживается только `main`, приватный канал GitHub
+  Security Advisories, состав отчёта, чувствительные данные, best effort без
+  SLA и bug bounty; личного email нет.
+- `CODE_OF_CONDUCT.md` — Contributor Covenant 2.1 с GitHub-контактом
+  мейнтейнера и ссылкой на GitHub Community Guidelines.
+- `.github/ISSUE_TEMPLATE/bug_report.yml`, `feature_request.yml`,
+  `config.yml` и `.github/PULL_REQUEST_TEMPLATE.md` — формы с
+  предупреждениями о реальных данных, private security link и чеклистом
+  DCO/проверок.
+- `CHANGELOG.md` — Keep a Changelog 1.1.0 и SemVer, только `Unreleased`, без
+  фиктивного релиза и даты.
+- `package.json` — `repository`, `homepage`, `bugs`;
+  `src-tauri/Cargo.toml` — `repository`.
+- Обновлены `AGENTS.md`, `PROJECT.md` §8 и журнал решений.
+
+Проверено локально на Linux x64:
+
+- `npm ci` и `npm run ci` — проходят (lint, typecheck, 2 теста, i18n,
+  production-сборка);
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo check --all-targets` — проходят;
+- `npm run tauri build -- --no-bundle` — проходит;
+- YAML issue-шаблонов разбирается без ошибок;
+- `LICENSE` совпадает с копией с gnu.org, относительные ссылки проверены,
+  `git diff --check` чист;
+- проверки `git grep`/`git ls-files` не находят секретов, ключей, аудио,
+  моделей и баз. На машине нет установленных `-dev`-пакетов Tauri, поэтому
+  cargo-проверки выполнены с временным `pkg-config` sysroot из
+  Ubuntu-пакетов; система не изменялась.
+
+Бизнес-логика, SQLite, ASR, диаризация, identity, релизные артефакты,
+подпись, автоматический DCO/CodeQL/Dependabot и лицензионный аудит в задачу
+не входили.
 
 ## Проверка
 

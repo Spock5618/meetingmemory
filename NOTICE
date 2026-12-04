@@ -1,0 +1,61 @@
+MeetingMemory
+Copyright (C) 2026 MeetingMemory contributors
+
+MeetingMemory is free software: you can redistribute it and/or modify it under
+the terms of the GNU Affero General Public License as published by the Free
+Software Foundation, version 3 only.
+
+MeetingMemory is distributed in the hope that it will be useful, but WITHOUT
+ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS
+FOR A PARTICULAR PURPOSE. See the GNU Affero General Public License for more
+details.
+
+You should have received a copy of the GNU Affero General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>. The canonical
+license text is also included in the `LICENSE` file.
+
+## Third-party components
+
+MeetingMemory is built with third-party software and, in future releases, is
+planned to include locally executed machine-learning models. The complete
+starting inventory is in `THIRD_PARTY_LICENSES.md`. Components listed there as
+"not bundled yet" or "planned" are not part of the current application build.
+
+### WeSpeaker ResNet34-LM (VoxCeleb) — CC BY 4.0 attribution
+
+The planned default speaker-embedding model is **WeSpeaker ResNet34-LM**,
+trained on the VoxCeleb dataset.
+
+- Model: WeSpeaker ResNet34-LM (speaker embedding, 256-dimensional output)
+- Model source and model card:
+  <https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM>
+- Upstream project: WeSpeaker, <https://github.com/wenet-e2e/wespeaker>
+- Dataset: VoxCeleb and VoxCeleb2, by Arsha Nagrani, Joon Son Chung, and
+  Andrew Zisserman. VoxCeleb: <https://www.robots.ox.ac.uk/~vgg/data/voxceleb/>
+- Dataset papers: A. Nagrani, J. S. Chung, A. Zisserman, "VoxCeleb: a
+  large-scale speaker identification dataset", Interspeech 2017;
+  J. S. Chung, A. Nagrani, A. Zisserman, "VoxCeleb2: Deep Speaker
+  Recognition", Interspeech 2018.
+- License: Creative Commons Attribution 4.0 International (CC BY 4.0),
+  <https://creativecommons.org/licenses/by/4.0/>. The model weights follow the
+  license of the dataset they were trained on.
+- Changes: MeetingMemory plans to use the model in ONNX form for local
+  inference. Any ONNX conversion performed for packaging is a format change
+  only; no retraining is planned. MeetingMemory does not redistribute or modify
+  the VoxCeleb dataset.
+- No endorsement by the model authors, WeSpeaker, or the VoxCeleb authors is
+  implied.
+
+### Other third-party software
+
+The current application build uses Tauri, React, and other MIT/Apache-2.0
+licensed libraries listed in `THIRD_PARTY_LICENSES.md`. Planned components
+that are **not bundled yet** include:
+
+- pyannote/segmentation-3.0 (MIT);
+- CAM++ and ERes2NetV2 speaker-embedding models (Apache-2.0);
+- sherpa-onnx (Apache-2.0) and ONNX Runtime (MIT);
+- ffmpeg, LGPL-2.1-or-later build only;
+- SQLite (public domain).
+
+See `THIRD_PARTY_LICENSES.md` for versions, sources, and license links.

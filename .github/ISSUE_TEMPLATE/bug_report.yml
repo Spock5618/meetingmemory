@@ -1,0 +1,79 @@
+name: Bug report
+description: Report a reproducible problem in MeetingMemory
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a problem.
+
+        **Do not attach real meeting audio/video, transcripts, speaker names,
+        personal data, API keys, databases, voice embeddings, or unsanitized
+        logs.** Use synthetic examples such as `Person A` and `Person B`.
+
+        If this is a security issue, stop here and use the private channel in
+        [SECURITY.md](https://github.com/Spock5618/meetingmemory/blob/main/SECURITY.md).
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: Release version, tag, or the `main` commit SHA you tested.
+      placeholder: "e.g. main at 85153c0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux (x64)
+        - Linux (arm64)
+        - Windows (x64)
+        - Windows (arm64)
+        - macOS (arm64)
+        - macOS (Intel)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Minimal, deterministic steps. Mention whether Tauri dev, a build, or the frontend-only dev server was used.
+      placeholder: |
+        1. Run ...
+        2. Open ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+      description: Include the error text, but sanitize paths, names, and tokens.
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs or screenshots
+      description: Optional. Remove user names, absolute paths, meeting titles, speaker names, keys, and real data before pasting.
+      render: shell
+    validations:
+      required: false
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Data safety confirmation
+      options:
+        - label: I removed real audio, transcripts, names, PII, keys, databases, and embeddings from this report.
+          required: true
+        - label: This is not a security vulnerability, or I have already used the private security channel.
+          required: true

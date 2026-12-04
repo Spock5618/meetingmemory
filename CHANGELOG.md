@@ -1,0 +1,41 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog 1.1.0](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Added
+
+- Initial Tauri 2 + React 19 + TypeScript + Vite desktop scaffold with a
+  start screen and RU/EN language switching.
+- Tailwind CSS 4, shadcn/ui `Button`, zustand store, and react-i18next
+  integration; no hardcoded user-facing strings.
+- Pure TypeScript `src/core/` boundary with placeholder modules for the
+  future identity and schema work.
+- ESLint flat config, Node/Rust toolchain pinning, and Vitest smoke tests.
+- GitHub Actions CI: frontend lint/typecheck/test/i18n/build, Rust
+  fmt/clippy/check, Linux Tauri build without bundle, and Windows/macOS
+  `cargo check`.
+- Open-source packaging: `LICENSE` (AGPL-3.0-only), `NOTICE`,
+  `THIRD_PARTY_LICENSES.md`, `README.md` and `README.ru.md`,
+  `CONTRIBUTING.md` with DCO, `SECURITY.md`, `CODE_OF_CONDUCT.md`, and this
+  changelog.
+- GitHub issue forms for bug reports and feature requests, plus a pull request
+  template.
+- Synthetic start-screen screenshot in `docs/assets/start-screen.png`.
+- Repository, homepage, and issue-tracker metadata in `package.json` and
+  `Cargo.toml`.
+
+### Changed
+
+- Repository documentation now links the product plan, identity design, JSON
+  Schemas, contribution rules, security policy, and third-party attribution.
+
+### Security
+
+- Documented private vulnerability reporting and sensitive-data handling in
+  `SECURITY.md`; no real recordings, transcripts, PII, keys, databases, or
+  voice embeddings are included in the repository.
