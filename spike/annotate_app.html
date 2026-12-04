@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MeetingMemory — проверка клипов</title>
+<style>
+  :root {
+    --bg: #0f1216; --card: #171c23; --muted: #8b98a8; --text: #e8eef6;
+    --accent: #4f9cf9; --ok: #34d399; --warn: #fbbf24; --bad: #f87171;
+    --line: #26303b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; padding: 28px 20px 60px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+  h1 { font-size: 20px; margin: 0; font-weight: 650; }
+  .counter { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .bar { height: 6px; background: #1d242d; border-radius: 99px; margin: 14px 0 22px; overflow: hidden; }
+  .bar > div { height: 100%; width: 0; background: var(--accent); border-radius: 99px; transition: width .2s; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 22px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px 14px; color: var(--muted); font-size: 13px; }
+  .badge { background: #202833; color: var(--text); border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+  .ref { margin: 18px 0 6px; font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  .ref b { display: block; font-size: 26px; letter-spacing: 0; text-transform: none; color: var(--text); margin-top: 2px; }
+  audio { width: 100%; margin: 14px 0 8px; }
+  .hints { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 6px 0 4px; }
+  .hints .label { color: var(--muted); font-size: 13px; }
+  .chip { border: 1px solid var(--line); background: #1b222b; color: var(--text); border-radius: 999px; padding: 4px 11px; cursor: pointer; font-size: 13px; }
+  .chip:hover { border-color: var(--accent); }
+  .chip .score { color: var(--muted); margin-left: 6px; font-variant-numeric: tabular-nums; }
+  .chip.top { border-color: #3b4a5c; }
+  .warn { color: var(--warn); font-size: 13px; margin-top: 8px; }
+  .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 18px 0 10px; }
+  button { font: inherit; border-radius: 12px; border: 1px solid var(--line); background: #1b222b; color: var(--text); padding: 12px 14px; cursor: pointer; text-align: left; }
+  button:hover { border-color: #3b4a5c; }
+  button:active { transform: translateY(1px); }
+  button .k { color: var(--muted); font-size: 12px; margin-right: 8px; }
+  .primary { grid-column: 1 / -1; background: #143d2c; border-color: #1f6f4f; color: #d9fbe9; font-weight: 600; }
+  .primary:hover { border-color: var(--ok); }
+  .row2 { display: flex; gap: 10px; margin-top: 10px; }
+  .row2 button { flex: 1; text-align: center; color: var(--muted); }
+  .notes { width: 100%; margin-top: 12px; background: #121820; color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; font: inherit; }
+  .notes:focus { outline: none; border-color: var(--accent); }
+  .hint-help { color: var(--muted); font-size: 12px; margin-top: 16px; }
+  .done { text-align: left; }
+  .done h2 { margin: 0 0 8px; font-size: 22px; }
+  .stats { display: flex; gap: 22px; margin: 16px 0 18px; }
+  .stat b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  .wrong { border-top: 1px solid var(--line); margin-top: 8px; padding-top: 14px; }
+  .wrong div { display: flex; gap: 10px; padding: 6px 0; color: var(--muted); }
+  .wrong b { color: var(--text); font-weight: 500; min-width: 130px; }
+  .link { background: none; border: none; color: var(--accent); padding: 0; cursor: pointer; }
+  .footer { margin-top: 18px; display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Проверка клипов</h1>
+    <div class="counter" id="counter">—</div>
+  </header>
+  <div class="bar"><div id="bar"></div></div>
+
+  <section class="card" id="card">
+    <div class="meta">
+      <span class="badge" id="meeting"></span>
+      <span id="times"></span>
+      <span id="clipname"></span>
+    </div>
+    <audio id="audio" controls preload="auto"></audio>
+    <div class="ref">Эталон (старый пайплайн)<b id="ref">—</b></div>
+    <div class="hints" id="hints"></div>
+    <div id="warn" class="warn hidden"></div>
+
+    <div class="grid" id="names"></div>
+    <button class="primary" id="confirm">Верно — <span id="confirmName"></span> (Enter)</button>
+    <div class="row2">
+      <button id="skip">Пропустить (S)</button>
+      <button id="back">Назад (B)</button>
+    </div>
+    <input class="notes" id="notes" placeholder="заметка (необязательно): два голоса, шум, обрезано…">
+    <div class="hint-help">1–4 — выбрать человека · Enter — эталон верен · Space — повтор · N — заметка</div>
+  </section>
+
+  <section class="card done hidden" id="done">
+    <h2>Готово</h2>
+    <div class="stats" id="stats"></div>
+    <div id="wrongBox" class="wrong hidden"></div>
+    <div class="row2">
+      <button id="review">Просмотреть пропущенные</button>
+      <button id="again">Пройти заново</button>
+    </div>
+  </section>
+
+  <div class="footer">
+    <span>ответы пишутся в data/control/annotation.csv после каждого клипа</span>
+    <button class="link" id="reset">сбросить ответы</button>
+  </div>
+</div>
+
+<script>
+let rows = [], names = [], summary = {}, idx = 0;
+const $ = (id) => document.getElementById(id);
+
+async function api(path, body) {
+  const res = await fetch(path, body ? {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body)
+  } : undefined);
+  return res.json();
+}
+
+function answered() { return rows.filter(r => r.verified_person).length; }
+
+function mainNames() { return [...new Set(rows.map(r => r.ref_person))]; }
+
+function render() {
+  const total = rows.length, done = answered();
+  $('counter').textContent = `${done} / ${total}`;
+  $('bar').style.width = total ? `${100 * done / total}%` : '0';
+
+  if (idx >= total) return renderDone();
+  $('card').classList.remove('hidden');
+  $('done').classList.add('hidden');
+
+  const row = rows[idx];
+  $('meeting').textContent = row.meeting;
+  $('times').textContent = `${Number(row.start_s).toFixed(1)}–${Number(row.end_s).toFixed(1)} с`;
+  $('clipname').textContent = row.clip;
+  $('ref').textContent = row.ref_person;
+  $('confirmName').textContent = row.ref_person;
+
+  const audio = $('audio');
+  audio.src = '/clips/' + encodeURIComponent(row.clip);
+  audio.currentTime = 0;
+  audio.play().catch(() => {});
+
+  const hints = row.hints || [];
+  const box = $('hints');
+  box.innerHTML = '<span class="label">подсказка реестра:</span>';
+  hints.forEach((h, i) => {
+    const b = document.createElement('button');
+    b.className = 'chip' + (i === 0 ? ' top' : '');
+    b.innerHTML = `${h.name}<span class="score">${h.score.toFixed(2)}</span>`;
+    b.onclick = () => answer(h.name, h.name === row.ref_person ? '1' : '0');
+    box.appendChild(b);
+  });
+  if (!hints.length) box.innerHTML += '<span class="label">нет данных</span>';
+
+  const mismatch = hints.length && hints[0].name !== row.ref_person;
+  const warn = $('warn');
+  warn.classList.toggle('hidden', !mismatch);
+  if (mismatch) warn.textContent =
+    `подсказка расходится с эталоном: ${hints[0].name} (${hints[0].score.toFixed(2)}) — послушайте внимательно`;
+
+  const grid = $('names');
+  grid.innerHTML = '';
+  mainNames().forEach((name, i) => {
+    const b = document.createElement('button');
+    b.innerHTML = `<span class="k">${i + 1}</span>${name}`;
+    if (row.verified_person === name) b.style.borderColor = 'var(--accent)';
+    b.onclick = () => answer(name, name === row.ref_person ? '1' : '0');
+    grid.appendChild(b);
+  });
+
+  $('notes').value = row.notes || '';
+}
+
+async function answer(person, ok) {
+  const row = rows[idx];
+  const notes = $('notes').value;
+  const s = await api('/api/answer', {clip: row.clip, person, ok, notes});
+  row.verified_person = person; row.ok = ok; row.notes = notes;
+  summary = s;
+  nextPending();
+}
+
+function nextPending() {
+  idx += 1;
+  while (idx < rows.length && rows[idx].verified_person) idx += 1;
+  render();
+}
+
+function skip() { if (idx < rows.length) { idx += 1; render(); } }
+function back() { if (idx > 0) { idx -= 1; render(); } }
+function replay() { const a = $('audio'); a.currentTime = 0; a.play().catch(() => {}); }
+
+function renderDone() {
+  $('card').classList.add('hidden');
+  $('done').classList.remove('hidden');
+  const s = summary.total ? summary : {total: rows.length, ok: rows.filter(r => r.ok === '1').length,
+    bad: rows.filter(r => r.ok === '0').length, pending: rows.filter(r => !r.verified_person).length,
+    wrong: rows.filter(r => r.ok === '0').map(r => ({clip: r.clip, meeting: r.meeting, ref: r.ref_person, heard: r.verified_person}))};
+  $('stats').innerHTML = `
+    <div class="stat"><b>${s.ok}</b><span>верно</span></div>
+    <div class="stat"><b style="color:var(--bad)">${s.bad}</b><span>ошибок</span></div>
+    <div class="stat"><b style="color:var(--muted)">${s.pending}</b><span>пропущено</span></div>`;
+  const box = $('wrongBox');
+  if (s.wrong.length) {
+    box.classList.remove('hidden');
+    box.innerHTML = '<div style="color:var(--muted);margin-bottom:6px">расхождения с эталоном:</div>' +
+      s.wrong.map(w => `<div><b>${w.clip}</b><span>эталон: ${w.ref}</span><span>→ слышно: ${w.heard}</span></div>`).join('');
+  } else box.classList.add('hidden');
+}
+
+document.addEventListener('keydown', (e) => {
+  const tag = (e.target.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'textarea') {
+    if (e.key === 'Escape') e.target.blur();
+    return;
+  }
+  if (idx >= rows.length) return;
+  const row = rows[idx];
+  if (e.key === 'Enter') { e.preventDefault(); answer(row.ref_person, '1'); return; }
+  if (e.key === ' ') { e.preventDefault(); replay(); return; }
+  if (e.key.toLowerCase() === 's') { skip(); return; }
+  if (e.key.toLowerCase() === 'b') { back(); return; }
+  if (e.key.toLowerCase() === 'n') { $('notes').focus(); return; }
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= mainNames().length) {
+    const name = mainNames()[n - 1];
+    answer(name, name === row.ref_person ? '1' : '0');
+  }
+});
+
+$('confirm').onclick = () => answer(rows[idx].ref_person, '1');
+$('skip').onclick = skip;
+$('back').onclick = back;
+$('review').onclick = () => { idx = rows.findIndex(r => !r.verified_person); if (idx < 0) idx = 0; render(); };
+$('again').onclick = async () => { summary = await api('/api/reset', {}); rows.forEach(r => { r.verified_person = ''; r.ok = ''; r.notes = ''; }); idx = 0; render(); };
+$('reset').onclick = async () => {
+  if (!confirm('Сбросить все ответы?')) return;
+  summary = await api('/api/reset', {});
+  rows.forEach(r => { r.verified_person = ''; r.ok = ''; r.notes = ''; });
+  idx = 0; render();
+};
+
+(async () => {
+  const data = await api('/api/rows');
+  rows = data.rows; names = data.names; summary = data.summary;
+  idx = rows.findIndex(r => !r.verified_person);
+  if (idx < 0) idx = rows.length;
+  render();
+})();
+</script>
+</body>
+</html>

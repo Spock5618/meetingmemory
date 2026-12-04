@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "exported_at": "2026-12-04T10:05:00Z",
+  "generator": {
+    "app": "MeetingMemory",
+    "app_version": "0.1.0",
+    "asr": {
+      "provider": "local-openai-compatible",
+      "model": "whisper-large-v3",
+      "version": null
+    },
+    "diarization": {
+      "model": "pyannote-segmentation-3.0",
+      "version": "onnx-1"
+    },
+    "embedding": {
+      "model": "wespeaker_en_voxceleb_resnet34_LM",
+      "version": "1",
+      "dim": 256
+    }
+  },
+  "meeting": {
+    "id": "meeting_01",
+    "title": "Weekly sync",
+    "date": "2026-09-22",
+    "started_at": "2026-09-22T09:00:00Z",
+    "duration_ms": 3559300,
+    "language": "ru"
+  },
+  "speakers": [
+    {
+      "local_label": "SPK_00",
+      "id": "spk_0001",
+      "person_id": "spk_0001",
+      "name": "Person A",
+      "status": "auto",
+      "speech_ms": 1147000,
+      "confidence": 0.97,
+      "suggested_id": null,
+      "profile_id": "vp_0001"
+    },
+    {
+      "local_label": "SPK_01",
+      "id": "spk_0002",
+      "person_id": "spk_0002",
+      "name": "Person B",
+      "status": "auto",
+      "speech_ms": 629000,
+      "confidence": 0.96,
+      "suggested_id": null,
+      "profile_id": "vp_0002"
+    },
+    {
+      "local_label": "SPK_02",
+      "id": null,
+      "person_id": null,
+      "name": null,
+      "status": "needs_review",
+      "speech_ms": 24000,
+      "confidence": 0.41,
+      "suggested_id": "spk_0001",
+      "profile_id": null
+    },
+    {
+      "local_label": "SPK_03",
+      "id": null,
+      "person_id": null,
+      "name": null,
+      "status": "unknown",
+      "speech_ms": 8000,
+      "confidence": null,
+      "suggested_id": null,
+      "profile_id": null
+    }
+  ],
+  "segments": [
+    {
+      "start_ms": 0,
+      "end_ms": 12480,
+      "speaker_local_label": "SPK_00",
+      "speaker_id": "spk_0001",
+      "text": "Коллеги, начинаем еженедельную встречу.",
+      "words": [
+        { "text": "Коллеги,", "start_ms": 0, "end_ms": 620, "confidence": 0.98 },
+        { "text": "начинаем", "start_ms": 640, "end_ms": 1180, "confidence": 0.97 },
+        { "text": "еженедельную", "start_ms": 1200, "end_ms": 2100, "confidence": 0.95 },
+        { "text": "встречу.", "start_ms": 2120, "end_ms": 2760, "confidence": 0.98 }
+      ]
+    },
+    {
+      "start_ms": 12500,
+      "end_ms": 18240,
+      "speaker_local_label": "SPK_01",
+      "speaker_id": "spk_0002",
+      "text": "У меня есть два вопроса по релизу."
+    },
+    {
+      "start_ms": 18250,
+      "end_ms": 21000,
+      "speaker_local_label": "SPK_02",
+      "speaker_id": null,
+      "text": "Да, давайте сначала про сроки."
+    },
+    {
+      "start_ms": 21000,
+      "end_ms": 22500,
+      "speaker_local_label": "SPK_03",
+      "speaker_id": null,
+      "text": "Хорошо."
+    },
+    {
+      "start_ms": 22560,
+      "end_ms": 40000,
+      "speaker_local_label": "SPK_00",
+      "speaker_id": "spk_0001",
+      "text": "Сроки сдвигаются на неделю, причины опишу в задаче."
+    }
+  ]
+}

@@ -1,0 +1,100 @@
+# JSON Schema — идентичность спикеров v1
+
+Схемы описывают два внешних контракта MeetingMemory:
+
+| Файл | Что описывает | Кто использует |
+|---|---|---|
+| `transcript.schema.json` | экспорт одной встречи (`transcript.json`) | агенты пользователя, внешние инструменты, Markdown-рендер |
+| `registry.schema.json` | локальный реестр: люди, профили, кластеры встреч, история связей | `core/identity`, SQLite-репозитории, backup/export, UI |
+
+`meeting.schema.json` в v1 **не нужен**: отдельного артефакта встречи нет.
+Метаданные встречи живут в `registry.meetings` и в `transcript.meeting`, а
+сегменты — только в `transcript.segments`. Если появится отдельный
+промежуточный артефакт (например, `diarization.json`), схема будет добавлена
+отдельной задачей.
+
+## Примеры
+
+- `examples/transcript.example.json` — вымышленная встреча, все основные
+  статусы (`auto`, `needs_review`, `unknown`).
+- `examples/registry.example.json` — синтетический реестр: несколько человек,
+  новые и отклонённые профили, `stale`-профиль, `confirmed`, `new`,
+  `rejected`, `superseded`, история слияния людей и миграции модели.
+
+`spike/examples/identity-example.json` — исторический формат spike; схема v1
+его не валидирует и не импортирует. Актуальные примеры — только в
+`docs/schemas/examples/`.
+
+**Важно:** векторы в примерах усечены до 8 чисел, чтобы файл читался глазами.
+В реальном реестре `dim` равен 192/256/512 (в зависимости от модели), а длина
+`embedding` совпадает с `dim`. Схема проверяет форму, но не биометрическую
+корректность и не конкретную размерность модели.
+
+## Проверка
+
+Схемы — JSON Schema draft 2020-12. Проверка примеров:
+
+```bash
+python3 -m jsonschema \
+  -i docs/schemas/examples/transcript.example.json \
+  docs/schemas/transcript.schema.json
+
+python3 -m jsonschema \
+  -i docs/schemas/examples/registry.example.json \
+  docs/schemas/registry.schema.json
+```
+
+`python3 -m jsonschema` выводит deprecation warning; в CI (TASK-005) лучше
+поставить `check-jsonschema`:
+
+```bash
+pip install check-jsonschema
+check-jsonschema --schemafile docs/schemas/transcript.schema.json \
+  docs/schemas/examples/transcript.example.json
+check-jsonschema --schemafile docs/schemas/registry.schema.json \
+  docs/schemas/examples/registry.example.json
+```
+
+## Инварианты вне JSON Schema
+
+JSON Schema не умеет сравнивать поля между собой и проверять ссылочную
+целостность. Эти правила обязательны и проверяются в `core/identity` и
+репозиториях (а для `transcript.json` — в тестах экспорта):
+
+1. `transcript.speakers[].person_id` равен `transcript.speakers[].id`
+   (устаревший псевдоним; в v2 удаляется).
+2. `transcript.speakers[].local_label` уникален внутри файла.
+3. `transcript.segments[].speaker_local_label` существует в `speakers[]`;
+   `speaker_id` совпадает с `speakers[].id` для этой метки (или оба `null`).
+4. `segment.end_ms > segment.start_ms`; слова лежат внутри сегмента.
+5. `embedding.length == dim`; вектор L2-нормализован; значения конечны.
+6. `registry.profiles[].person_id` и `registry.meetings[].local_speakers[].person_id`
+   ссылаются на существующего человека; `profile_id`, `candidates[]`,
+   `superseded_by[]` — на существующие профили/кластеры.
+7. `active_model` задаёт модель и версию, с которой работают новые встречи.
+   Активный профиль обязан совпадать с ней по `model`/`model_version`/`dim`;
+   профили других версий имеют `status = "stale"`.
+8. Все ID в реестре уникальны; `counters.next_*` больше максимального
+   использованного номера; ID не переиспользуются.
+9. `history[].id` уникальны и возрастают; история только дописывается,
+   записи не изменяются и не удаляются.
+10. `people[].merged_into` не образует циклов; у слитого человека не остаётся
+    профилей, его кластеры переназначены целевому человеку.
+11. У человека не больше `settings.max_profiles_per_person` активных профилей.
+12. `registry.meetings[].local_speakers[].meeting_id` совпадает с `id` встречи;
+    `local_label` уникален внутри встречи.
+13. `quality` — средняя косинусная согласованность сегментов с центроидом;
+    это всегда число `[0, 1]` и у профиля, и у кластера.
+14. `confidence`, `runner_up`, `margin` — косинусы; `margin = confidence -
+    runner_up`, если второй человек есть, иначе `null`.
+15. Статусы и экспорт согласованы: `auto`/`confirmed`/`new` имеют `id`,
+    `needs_review`/`unknown`/`rejected` — `id = null`; `superseded` не
+    попадает в экспорт.
+
+## Генерация zod-схем
+
+В TASK-004 схемы переносятся в `src/core/schemas/` через
+`json-schema-to-zod` (или `json-schema-to-typescript` для типов). После
+генерации вручную добавляются `superRefine` для пунктов 1–15 выше. Схемы
+намеренно не используют внешние `$ref`, чтобы генератор не тянул сеть и
+дополнительные файлы.

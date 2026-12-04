@@ -1,0 +1,13 @@
+node_modules/
+target/
+dist/
+spike/out/
+spike/models/
+spike/bin/
+*.log
+.env
+.env.*
+data/
+.venv/
+__pycache__/
+.idea/

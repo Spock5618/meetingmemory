@@ -1,0 +1,944 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:meetingmemory:schema:registry:v1",
+  "title": "MeetingMemory identity registry (v1)",
+  "description": "Локальный реестр идентичности: люди, голосовые профили, кластеры встреч и дописываемая история связей. Схема описывает форму данных и часть инвариантов; межполевые инварианты (dim == длина embedding, ссылочная целостность, уникальность ID) перечислены в docs/speaker-identity.md и проверяются в core.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "generated_at",
+    "generator",
+    "active_model",
+    "settings",
+    "counters",
+    "people",
+    "profiles",
+    "meetings",
+    "history"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "generated_at": { "type": "string", "format": "date-time" },
+    "generator": { "$ref": "#/$defs/generator" },
+    "active_model": { "$ref": "#/$defs/embeddingModel" },
+    "settings": { "$ref": "#/$defs/settings" },
+    "counters": { "$ref": "#/$defs/counters" },
+    "people": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/person" },
+      "minItems": 0,
+      "uniqueItems": true
+    },
+    "profiles": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/profile" },
+      "minItems": 0,
+      "uniqueItems": true
+    },
+    "meetings": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/meeting" },
+      "minItems": 0,
+      "uniqueItems": true
+    },
+    "history": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/historyEvent" },
+      "minItems": 0,
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "personId": {
+      "type": "string",
+      "pattern": "^spk_[0-9]{4,}$"
+    },
+    "profileId": {
+      "type": "string",
+      "pattern": "^vp_[0-9]{4,}$"
+    },
+    "meetingSpeakerId": {
+      "type": "string",
+      "pattern": "^ms_[0-9]{4,}$"
+    },
+    "meetingId": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{1,63}$"
+    },
+    "localLabel": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_.:-]{1,32}$"
+    },
+    "speakerStatus": {
+      "type": "string",
+      "enum": [
+        "auto",
+        "confirmed",
+        "new",
+        "needs_review",
+        "unknown",
+        "rejected",
+        "superseded"
+      ]
+    },
+    "linkSource": {
+      "type": "string",
+      "enum": ["auto", "user"]
+    },
+    "embedding": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": -1,
+        "maximum": 1
+      },
+      "minItems": 2,
+      "maxItems": 4096,
+      "description": "L2-нормализованный вектор. Длина обязана совпадать с dim. В примерах векторы усечены."
+    },
+    "embeddingModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "version", "dim"],
+      "properties": {
+        "model": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "dim": { "type": "integer", "minimum": 1, "maximum": 4096 }
+      }
+    },
+    "timeRange": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["start_ms", "end_ms"],
+      "properties": {
+        "start_ms": { "type": "integer", "minimum": 0 },
+        "end_ms": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "candidate": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["person_id", "profile_id", "score"],
+      "properties": {
+        "person_id": { "$ref": "#/$defs/personId" },
+        "profile_id": { "$ref": "#/$defs/profileId" },
+        "score": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "settings": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "score_auto",
+        "margin_auto",
+        "score_review",
+        "min_speech_auto_ms",
+        "min_speech_profile_ms",
+        "min_speech_match_ms",
+        "quality_profile_min",
+        "quality_auto_min",
+        "max_profiles_per_person",
+        "top_candidates"
+      ],
+      "properties": {
+        "score_auto": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "По умолчанию 0.80. Авто-матч только при score >= этого значения."
+        },
+        "margin_auto": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "По умолчанию 0.10. Отрыв лучшего человека от второго."
+        },
+        "score_review": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "По умолчанию 0.70. Ниже — кандидата нет."
+        },
+        "min_speech_auto_ms": {
+          "type": "integer",
+          "minimum": 10000,
+          "description": "По умолчанию 120000. Минимум чистой речи и для кластера, и для профиля при авто-матче."
+        },
+        "min_speech_profile_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "По умолчанию 30000. Минимум речи для создания профиля вручную."
+        },
+        "min_speech_match_ms": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "По умолчанию 10000. Короче — кластер не матчится вообще."
+        },
+        "quality_profile_min": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "По умолчанию 0.55. Минимальная согласованность сегментов для профиля."
+        },
+        "quality_auto_min": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "По умолчанию 0.60. Минимальная согласованность для авто-решений."
+        },
+        "max_profiles_per_person": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32,
+          "description": "По умолчанию 8 активных профилей на человека."
+        },
+        "top_candidates": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 10,
+          "description": "По умолчанию 3. Сколько кандидатов показывать в needs_review."
+        }
+      }
+    },
+    "counters": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "next_person_seq",
+        "next_profile_seq",
+        "next_meeting_speaker_seq",
+        "next_history_id"
+      ],
+      "properties": {
+        "next_person_seq": { "type": "integer", "minimum": 1 },
+        "next_profile_seq": { "type": "integer", "minimum": 1 },
+        "next_meeting_speaker_seq": { "type": "integer", "minimum": 1 },
+        "next_history_id": { "type": "integer", "minimum": 1 }
+      },
+      "description": "Счётчики для монотонных ID. Освободившиеся номера не переиспользуются."
+    },
+    "generator": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["app", "app_version"],
+      "properties": {
+        "app": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "app_version": {
+          "type": "string",
+          "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+([+-][0-9A-Za-z.-]+)?$"
+        }
+      }
+    },
+    "person": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "display_name",
+        "aliases",
+        "notes",
+        "color",
+        "created_at",
+        "merged_into",
+        "deleted_at"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/personId" },
+        "display_name": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1, "maxLength": 200 }
+          ]
+        },
+        "aliases": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "maxItems": 32,
+          "uniqueItems": true
+        },
+        "notes": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "maxLength": 4000 }
+          ]
+        },
+        "color": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^#[0-9A-Fa-f]{6}$" }
+          ]
+        },
+        "created_at": { "type": "string", "format": "date-time" },
+        "merged_into": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/personId" }
+          ],
+          "description": "Если задан, человек слит в целевого. Его ID больше не выдаётся."
+        },
+        "deleted_at": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "format": "date-time" }
+          ],
+          "description": "Мягкое удаление: PII очищена, ID не переиспользуется, история остаётся."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "deleted_at": { "type": "string" } },
+            "required": ["deleted_at"]
+          },
+          "then": {
+            "properties": {
+              "display_name": { "type": "null" },
+              "aliases": { "maxItems": 0 },
+              "notes": { "type": "null" },
+              "color": { "type": "null" }
+            }
+          }
+        }
+      ]
+    },
+    "profile": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "person_id",
+        "embedding",
+        "dim",
+        "model",
+        "model_version",
+        "source_meeting_id",
+        "speech_ms",
+        "samples",
+        "quality",
+        "status",
+        "created_at",
+        "rejected_at"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/profileId" },
+        "person_id": { "$ref": "#/$defs/personId" },
+        "embedding": { "$ref": "#/$defs/embedding" },
+        "dim": { "type": "integer", "minimum": 1, "maximum": 4096 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "model_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "source_meeting_id": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/meetingId" }
+          ]
+        },
+        "speech_ms": { "type": "integer", "minimum": 0 },
+        "samples": { "type": "integer", "minimum": 0 },
+        "quality": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Средняя косинусная согласованность сегментов с центроидом."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "stale", "rejected"],
+          "description": "active — участвует в матчинге; stale — другая модель/версия; rejected — исключён вручную."
+        },
+        "created_at": { "type": "string", "format": "date-time" },
+        "rejected_at": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "format": "date-time" }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "status": { "const": "active" } },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": {
+              "quality": { "type": "number", "minimum": 0, "maximum": 1 },
+              "rejected_at": { "type": "null" }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "status": { "const": "rejected" } },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": {
+              "rejected_at": { "type": "string", "format": "date-time" }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "status": { "const": "stale" } },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": { "rejected_at": { "type": "null" } }
+          }
+        }
+      ]
+    },
+    "cluster": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "meeting_id",
+        "local_label",
+        "turns",
+        "speech_ms",
+        "embedding",
+        "dim",
+        "model",
+        "model_version",
+        "quality",
+        "profile_id",
+        "person_id",
+        "confidence",
+        "runner_up",
+        "margin",
+        "candidates",
+        "status",
+        "link_source",
+        "superseded_by",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/meetingSpeakerId" },
+        "meeting_id": { "$ref": "#/$defs/meetingId" },
+        "local_label": { "$ref": "#/$defs/localLabel" },
+        "turns": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/timeRange" },
+          "minItems": 1,
+          "description": "Turn'ы диаризации, вошедшие в кластер. Нужны для merge/split и UI."
+        },
+        "speech_ms": { "type": "integer", "minimum": 0 },
+        "embedding": { "$ref": "#/$defs/embedding" },
+        "dim": { "type": "integer", "minimum": 1, "maximum": 4096 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "model_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "quality": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1,
+          "description": "Согласованность сегментов кластера с центроидом. Может быть низкой у коротких/смешанных кластеров."
+        },
+        "profile_id": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/profileId" }
+          ]
+        },
+        "person_id": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/personId" }
+          ]
+        },
+        "confidence": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "number", "minimum": 0, "maximum": 1 }
+          ]
+        },
+        "runner_up": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "number", "minimum": 0, "maximum": 1 }
+          ]
+        },
+        "margin": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "number", "minimum": 0, "maximum": 1 }
+          ]
+        },
+        "candidates": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/candidate" },
+          "maxItems": 10,
+          "uniqueItems": true,
+          "description": "Top-N разных людей, лучший профиль каждого. Для needs_review и аудита."
+        },
+        "status": { "$ref": "#/$defs/speakerStatus" },
+        "link_source": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/linkSource" }
+          ],
+          "description": "auto — решение машины и может быть пересчитано; user — подтверждено человеком и не перезаписывается автоматикой."
+        },
+        "superseded_by": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/meetingSpeakerId" },
+          "maxItems": 16,
+          "uniqueItems": true,
+          "description": "Для merge — один новый кластер, для split — несколько. Для остальных статусов пусто."
+        },
+        "created_at": { "type": "string", "format": "date-time" },
+        "updated_at": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "format": "date-time" }
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": { "status": { "enum": ["auto", "confirmed", "new"] } },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": { "person_id": { "$ref": "#/$defs/personId" } }
+          },
+          "else": {
+            "properties": {
+              "person_id": { "type": "null" },
+              "profile_id": { "type": "null" }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "status": { "const": "auto" } },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": {
+              "profile_id": { "$ref": "#/$defs/profileId" },
+              "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": { "status": { "enum": ["new", "unknown", "rejected"] } },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": { "confidence": { "type": "null" } }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "status": { "enum": ["auto", "confirmed", "new", "rejected"] }
+            },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": { "link_source": { "$ref": "#/$defs/linkSource" } }
+          },
+          "else": {
+            "properties": { "link_source": { "type": "null" } }
+          }
+        },
+        {
+          "if": {
+            "properties": { "status": { "const": "superseded" } },
+            "required": ["status"]
+          },
+          "then": {
+            "properties": { "superseded_by": { "minItems": 1 } }
+          },
+          "else": {
+            "properties": { "superseded_by": { "maxItems": 0 } }
+          }
+        }
+      ]
+    },
+    "meeting": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "local_speakers"],
+      "properties": {
+        "id": { "$ref": "#/$defs/meetingId" },
+        "title": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1, "maxLength": 500 }
+          ]
+        },
+        "started_at": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "format": "date-time" }
+          ]
+        },
+        "duration_ms": { "type": "integer", "minimum": 0 },
+        "language": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$" }
+          ]
+        },
+        "local_speakers": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/cluster" },
+          "minItems": 0
+        }
+      }
+    },
+    "historyEvent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "at", "action", "actor", "payload"],
+      "properties": {
+        "id": { "type": "integer", "minimum": 1 },
+        "at": { "type": "string", "format": "date-time" },
+        "action": {
+          "type": "string",
+          "enum": [
+            "match",
+            "unmatch",
+            "merge_clusters",
+            "split_cluster",
+            "new_person",
+            "rename",
+            "merge_people",
+            "profile_create",
+            "profile_reject",
+            "profile_stale",
+            "model_migration",
+            "person_delete"
+          ]
+        },
+        "actor": {
+          "type": "string",
+          "enum": ["auto", "user", "migration", "system"]
+        },
+        "meeting_speaker_id": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/meetingSpeakerId" }
+          ]
+        },
+        "person_id": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/personId" }
+          ]
+        },
+        "payload": { "type": "object" }
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "action": { "const": "match" },
+            "payload": { "$ref": "#/$defs/matchPayload" }
+          },
+          "required": ["action", "payload"]
+        },
+        {
+          "properties": {
+            "action": { "const": "unmatch" },
+            "payload": { "$ref": "#/$defs/unmatchPayload" }
+          },
+          "required": ["action", "payload"]
+        },
+        {
+          "properties": {
+            "action": { "const": "merge_clusters" },
+            "payload": { "$ref": "#/$defs/mergeClustersPayload" }
+          },
+          "required": ["action", "payload"]
+        },
+        {
+          "properties": {
+            "action": { "const": "split_cluster" },
+            "payload": { "$ref": "#/$defs/splitClusterPayload" }
+          },
+          "required": ["action", "payload"]
+        },
+        {
+          "properties": {
+            "action": { "const": "new_person" },
+            "payload": { "$ref": "#/$defs/newPersonPayload" }
+          },
+          "required": ["action", "payload"]
+        },
+        {
+          "properties": {
+            "action": { "const": "rename" },
+            "payload": { "$ref": "#/$defs/renamePayload" }
+          },
+          "required": ["action", "payload"]
+        },
+        {
+          "properties": {
+            "action": { "const": "merge_people" },
+            "payload": { "$ref": "#/$defs/mergePeoplePayload" }
+          },
+          "required": ["action", "payload"]
+        },
+        {
+          "properties": {
+            "action": { "const": "profile_create" },
+            "payload": { "$ref": "#/$defs/profileCreatePayload" }
+          },
+          "required": ["action", "payload"]
+        },
+        {
+          "properties": {
+            "action": { "const": "profile_reject" },
+            "payload": { "$ref": "#/$defs/profileRejectPayload" }
+          },
+          "required": ["action", "payload"]
+        },
+        {
+          "properties": {
+            "action": { "const": "profile_stale" },
+            "payload": { "$ref": "#/$defs/profileStalePayload" }
+          },
+          "required": ["action", "payload"]
+        },
+        {
+          "properties": {
+            "action": { "const": "model_migration" },
+            "payload": { "$ref": "#/$defs/modelMigrationPayload" }
+          },
+          "required": ["action", "payload"]
+        },
+        {
+          "properties": {
+            "action": { "const": "person_delete" },
+            "payload": { "$ref": "#/$defs/personDeletePayload" }
+          },
+          "required": ["action", "payload"]
+        }
+      ]
+    },
+    "matchPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["person_id", "profile_id", "score", "source"],
+      "properties": {
+        "person_id": { "$ref": "#/$defs/personId" },
+        "profile_id": { "$ref": "#/$defs/profileId" },
+        "score": { "type": "number", "minimum": 0, "maximum": 1 },
+        "runner_up": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "number", "minimum": 0, "maximum": 1 }
+          ]
+        },
+        "margin": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "number", "minimum": 0, "maximum": 1 }
+          ]
+        },
+        "source": {
+          "type": "string",
+          "enum": ["auto", "user"]
+        }
+      }
+    },
+    "unmatchPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["previous_person_id", "reason"],
+      "properties": {
+        "previous_person_id": { "$ref": "#/$defs/personId" },
+        "previous_profile_id": {
+          "oneOf": [
+            { "type": "null" },
+            { "$ref": "#/$defs/profileId" }
+          ]
+        },
+        "previous_confidence": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "number", "minimum": 0, "maximum": 1 }
+          ]
+        },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "mergeClustersPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_ids", "target_id", "speech_ms", "quality"],
+      "properties": {
+        "source_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/meetingSpeakerId" },
+          "minItems": 2,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "target_id": { "$ref": "#/$defs/meetingSpeakerId" },
+        "speech_ms": { "type": "integer", "minimum": 0 },
+        "quality": { "type": "number", "minimum": 0, "maximum": 1 }
+      }
+    },
+    "splitClusterPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source_id", "new_ids", "ranges"],
+      "properties": {
+        "source_id": { "$ref": "#/$defs/meetingSpeakerId" },
+        "new_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/meetingSpeakerId" },
+          "minItems": 2,
+          "maxItems": 16,
+          "uniqueItems": true
+        },
+        "ranges": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/timeRange" },
+          "minItems": 2,
+          "maxItems": 16
+        }
+      }
+    },
+    "newPersonPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["person_id", "source"],
+      "properties": {
+        "person_id": { "$ref": "#/$defs/personId" },
+        "source": {
+          "type": "string",
+          "enum": ["auto", "user"]
+        }
+      }
+    },
+    "renamePayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["person_id", "old_name", "new_name"],
+      "properties": {
+        "person_id": { "$ref": "#/$defs/personId" },
+        "old_name": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1, "maxLength": 200 }
+          ]
+        },
+        "new_name": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1, "maxLength": 200 }
+          ]
+        }
+      }
+    },
+    "mergePeoplePayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "source_person_id",
+        "target_person_id",
+        "moved_profile_ids",
+        "adopted_name"
+      ],
+      "properties": {
+        "source_person_id": { "$ref": "#/$defs/personId" },
+        "target_person_id": { "$ref": "#/$defs/personId" },
+        "moved_profile_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/profileId" },
+          "maxItems": 64,
+          "uniqueItems": true
+        },
+        "adopted_name": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1, "maxLength": 200 }
+          ]
+        }
+      }
+    },
+    "profileCreatePayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile_id", "person_id", "speech_ms", "quality", "source"],
+      "properties": {
+        "profile_id": { "$ref": "#/$defs/profileId" },
+        "person_id": { "$ref": "#/$defs/personId" },
+        "speech_ms": { "type": "integer", "minimum": 0 },
+        "quality": { "type": "number", "minimum": 0, "maximum": 1 },
+        "source": {
+          "type": "string",
+          "enum": ["auto", "user", "migration"]
+        }
+      }
+    },
+    "profileRejectPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile_id", "reason"],
+      "properties": {
+        "profile_id": { "$ref": "#/$defs/profileId" },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "profileStalePayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["profile_id", "model", "model_version", "reason"],
+      "properties": {
+        "profile_id": { "$ref": "#/$defs/profileId" },
+        "model": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "model_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 200 }
+      }
+    },
+    "modelMigrationPayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "from_model",
+        "from_version",
+        "to_model",
+        "to_version",
+        "migrated_profile_ids",
+        "stale_profile_ids"
+      ],
+      "properties": {
+        "from_model": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "from_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "to_model": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "to_version": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "migrated_profile_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/profileId" },
+          "maxItems": 1000,
+          "uniqueItems": true
+        },
+        "stale_profile_ids": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/profileId" },
+          "maxItems": 1000,
+          "uniqueItems": true
+        }
+      }
+    },
+    "personDeletePayload": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["person_id", "profiles_deleted", "clusters_anonymized"],
+      "properties": {
+        "person_id": { "$ref": "#/$defs/personId" },
+        "profiles_deleted": { "type": "integer", "minimum": 0 },
+        "clusters_anonymized": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

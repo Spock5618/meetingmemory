@@ -1,0 +1,9 @@
+# Runtime for the TASK-001 spike. CPU-only.
+# Torch is installed separately from the CPU wheel index (see spike/README.md):
+#   pip install torch==2.10.0 torchaudio==2.10.0 --index-url https://download.pytorch.org/whl/cpu
+numpy
+scipy
+scikit-learn
+soundfile
+onnxruntime
+pyannote.audio==4.0.7

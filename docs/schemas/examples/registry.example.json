@@ -1,0 +1,580 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-04T10:00:00Z",
+  "generator": {
+    "app": "MeetingMemory",
+    "app_version": "0.1.0"
+  },
+  "active_model": {
+    "model": "wespeaker_en_voxceleb_resnet34_LM",
+    "version": "1",
+    "dim": 8
+  },
+  "settings": {
+    "score_auto": 0.8,
+    "margin_auto": 0.1,
+    "score_review": 0.7,
+    "min_speech_auto_ms": 120000,
+    "min_speech_profile_ms": 30000,
+    "min_speech_match_ms": 10000,
+    "quality_profile_min": 0.55,
+    "quality_auto_min": 0.6,
+    "max_profiles_per_person": 8,
+    "top_candidates": 3
+  },
+  "counters": {
+    "next_person_seq": 5,
+    "next_profile_seq": 7,
+    "next_meeting_speaker_seq": 10,
+    "next_history_id": 11
+  },
+  "people": [
+    {
+      "id": "spk_0001",
+      "display_name": "Person A",
+      "aliases": ["Person D"],
+      "notes": null,
+      "color": "#2F80ED",
+      "created_at": "2026-09-22T09:26:13Z",
+      "merged_into": null,
+      "deleted_at": null
+    },
+    {
+      "id": "spk_0002",
+      "display_name": "Person B",
+      "aliases": [],
+      "notes": null,
+      "color": "#27AE60",
+      "created_at": "2026-09-22T09:26:13Z",
+      "merged_into": null,
+      "deleted_at": null
+    },
+    {
+      "id": "spk_0003",
+      "display_name": null,
+      "aliases": [],
+      "notes": null,
+      "color": "#EB5757",
+      "created_at": "2026-12-03T08:05:00Z",
+      "merged_into": null,
+      "deleted_at": null
+    },
+    {
+      "id": "spk_0004",
+      "display_name": null,
+      "aliases": [],
+      "notes": null,
+      "color": null,
+      "created_at": "2026-11-01T11:00:00Z",
+      "merged_into": "spk_0001",
+      "deleted_at": null
+    }
+  ],
+  "profiles": [
+    {
+      "id": "vp_0001",
+      "person_id": "spk_0001",
+      "embedding": [0.031, -0.084, 0.012, 0.055, 0.101, -0.023, 0.044, -0.067],
+      "dim": 8,
+      "model": "wespeaker_en_voxceleb_resnet34_LM",
+      "model_version": "1",
+      "source_meeting_id": "meeting_01",
+      "speech_ms": 1147000,
+      "samples": 48,
+      "quality": 0.82,
+      "status": "active",
+      "created_at": "2026-09-22T09:30:00Z",
+      "rejected_at": null
+    },
+    {
+      "id": "vp_0002",
+      "person_id": "spk_0002",
+      "embedding": [0.016, -0.093, 0.021, 0.041, 0.088, -0.019, 0.037, -0.055],
+      "dim": 8,
+      "model": "wespeaker_en_voxceleb_resnet34_LM",
+      "model_version": "1",
+      "source_meeting_id": "meeting_01",
+      "speech_ms": 629000,
+      "samples": 31,
+      "quality": 0.78,
+      "status": "active",
+      "created_at": "2026-09-22T09:30:00Z",
+      "rejected_at": null
+    },
+    {
+      "id": "vp_0003",
+      "person_id": "spk_0003",
+      "embedding": [0.044, -0.051, -0.007, 0.06, 0.073, -0.011, 0.029, -0.048],
+      "dim": 8,
+      "model": "wespeaker_en_voxceleb_resnet34_LM",
+      "model_version": "1",
+      "source_meeting_id": "meeting_02",
+      "speech_ms": 130000,
+      "samples": 9,
+      "quality": 0.66,
+      "status": "active",
+      "created_at": "2026-12-03T08:05:00Z",
+      "rejected_at": null
+    },
+    {
+      "id": "vp_0004",
+      "person_id": "spk_0001",
+      "embedding": [0.029, -0.087, 0.01, 0.052, 0.097, -0.021, 0.041, -0.062],
+      "dim": 8,
+      "model": "wespeaker_en_voxceleb_resnet34_LM",
+      "model_version": "1",
+      "source_meeting_id": "meeting_02",
+      "speech_ms": 95000,
+      "samples": 7,
+      "quality": 0.62,
+      "status": "active",
+      "created_at": "2026-12-03T08:10:00Z",
+      "rejected_at": null
+    },
+    {
+      "id": "vp_0005",
+      "person_id": "spk_0002",
+      "embedding": [0.018, -0.09, 0.019, 0.044, 0.085, -0.017, 0.035, -0.052],
+      "dim": 8,
+      "model": "wespeaker_en_voxceleb_resnet34_LM",
+      "model_version": "0",
+      "source_meeting_id": "meeting_00",
+      "speech_ms": 300000,
+      "samples": 15,
+      "quality": 0.7,
+      "status": "stale",
+      "created_at": "2026-06-01T10:00:00Z",
+      "rejected_at": null
+    },
+    {
+      "id": "vp_0006",
+      "person_id": "spk_0001",
+      "embedding": [0.033, -0.08, 0.015, 0.058, 0.099, -0.02, 0.04, -0.06],
+      "dim": 8,
+      "model": "wespeaker_en_voxceleb_resnet34_LM",
+      "model_version": "1",
+      "source_meeting_id": "meeting_01",
+      "speech_ms": 40000,
+      "samples": 3,
+      "quality": 0.58,
+      "status": "rejected",
+      "created_at": "2026-09-22T09:35:00Z",
+      "rejected_at": "2026-09-23T12:00:00Z"
+    }
+  ],
+  "meetings": [
+    {
+      "id": "meeting_00",
+      "title": "Archived meeting",
+      "started_at": "2026-06-01T09:00:00Z",
+      "duration_ms": 1800000,
+      "language": "ru",
+      "local_speakers": []
+    },
+    {
+      "id": "meeting_01",
+      "title": "Weekly sync",
+      "started_at": "2026-09-22T09:00:00Z",
+      "duration_ms": 3559300,
+      "language": "ru",
+      "local_speakers": [
+        {
+          "id": "ms_0001",
+          "meeting_id": "meeting_01",
+          "local_label": "SPK_00",
+          "turns": [
+            { "start_ms": 0, "end_ms": 420000 },
+            { "start_ms": 430000, "end_ms": 1147000 }
+          ],
+          "speech_ms": 1147000,
+          "embedding": [0.031, -0.084, 0.012, 0.055, 0.101, -0.023, 0.044, -0.067],
+          "dim": 8,
+          "model": "wespeaker_en_voxceleb_resnet34_LM",
+          "model_version": "1",
+          "quality": 0.84,
+          "profile_id": "vp_0001",
+          "person_id": "spk_0001",
+          "confidence": 0.97,
+          "runner_up": 0.31,
+          "margin": 0.66,
+          "candidates": [
+            { "person_id": "spk_0001", "profile_id": "vp_0001", "score": 0.97 },
+            { "person_id": "spk_0002", "profile_id": "vp_0002", "score": 0.31 }
+          ],
+          "status": "auto",
+          "link_source": "auto",
+          "superseded_by": [],
+          "created_at": "2026-09-22T09:25:00Z",
+          "updated_at": "2026-09-22T09:25:00Z"
+        },
+        {
+          "id": "ms_0002",
+          "meeting_id": "meeting_01",
+          "local_label": "SPK_01",
+          "turns": [
+            { "start_ms": 421000, "end_ms": 629000 }
+          ],
+          "speech_ms": 629000,
+          "embedding": [0.016, -0.093, 0.021, 0.041, 0.088, -0.019, 0.037, -0.055],
+          "dim": 8,
+          "model": "wespeaker_en_voxceleb_resnet34_LM",
+          "model_version": "1",
+          "quality": 0.81,
+          "profile_id": "vp_0002",
+          "person_id": "spk_0002",
+          "confidence": 0.96,
+          "runner_up": 0.34,
+          "margin": 0.62,
+          "candidates": [
+            { "person_id": "spk_0002", "profile_id": "vp_0002", "score": 0.96 },
+            { "person_id": "spk_0001", "profile_id": "vp_0001", "score": 0.34 }
+          ],
+          "status": "auto",
+          "link_source": "auto",
+          "superseded_by": [],
+          "created_at": "2026-09-22T09:25:00Z",
+          "updated_at": "2026-09-22T09:25:00Z"
+        },
+        {
+          "id": "ms_0003",
+          "meeting_id": "meeting_01",
+          "local_label": "SPK_02",
+          "turns": [
+            { "start_ms": 1150000, "end_ms": 1174000 }
+          ],
+          "speech_ms": 24000,
+          "embedding": [0.044, -0.051, -0.007, 0.06, 0.073, -0.011, 0.029, -0.048],
+          "dim": 8,
+          "model": "wespeaker_en_voxceleb_resnet34_LM",
+          "model_version": "1",
+          "quality": 0.61,
+          "profile_id": null,
+          "person_id": null,
+          "confidence": 0.41,
+          "runner_up": 0.37,
+          "margin": 0.04,
+          "candidates": [
+            { "person_id": "spk_0001", "profile_id": "vp_0001", "score": 0.41 },
+            { "person_id": "spk_0002", "profile_id": "vp_0002", "score": 0.37 }
+          ],
+          "status": "needs_review",
+          "link_source": null,
+          "superseded_by": [],
+          "created_at": "2026-09-22T09:25:00Z",
+          "updated_at": null
+        },
+        {
+          "id": "ms_0004",
+          "meeting_id": "meeting_01",
+          "local_label": "SPK_03",
+          "turns": [
+            { "start_ms": 1200000, "end_ms": 1208000 }
+          ],
+          "speech_ms": 8000,
+          "embedding": [0.051, -0.04, -0.012, 0.063, 0.07, -0.009, 0.026, -0.043],
+          "dim": 8,
+          "model": "wespeaker_en_voxceleb_resnet34_LM",
+          "model_version": "1",
+          "quality": 0.58,
+          "profile_id": null,
+          "person_id": null,
+          "confidence": null,
+          "runner_up": 0.28,
+          "margin": null,
+          "candidates": [],
+          "status": "unknown",
+          "link_source": null,
+          "superseded_by": [],
+          "created_at": "2026-09-22T09:25:00Z",
+          "updated_at": null
+        }
+      ]
+    },
+    {
+      "id": "meeting_02",
+      "title": "Weekly sync",
+      "started_at": "2026-10-01T09:00:00Z",
+      "duration_ms": 3925700,
+      "language": "ru",
+      "local_speakers": [
+        {
+          "id": "ms_0005",
+          "meeting_id": "meeting_02",
+          "local_label": "SPK_00",
+          "turns": [
+            { "start_ms": 0, "end_ms": 920000 }
+          ],
+          "speech_ms": 920000,
+          "embedding": [0.029, -0.087, 0.01, 0.052, 0.097, -0.021, 0.041, -0.062],
+          "dim": 8,
+          "model": "wespeaker_en_voxceleb_resnet34_LM",
+          "model_version": "1",
+          "quality": 0.8,
+          "profile_id": "vp_0004",
+          "person_id": "spk_0001",
+          "confidence": 0.83,
+          "runner_up": 0.33,
+          "margin": 0.5,
+          "candidates": [
+            { "person_id": "spk_0001", "profile_id": "vp_0004", "score": 0.83 },
+            { "person_id": "spk_0002", "profile_id": "vp_0002", "score": 0.33 }
+          ],
+          "status": "confirmed",
+          "link_source": "user",
+          "superseded_by": [],
+          "created_at": "2026-10-01T09:30:00Z",
+          "updated_at": "2026-10-01T09:40:00Z"
+        },
+        {
+          "id": "ms_0006",
+          "meeting_id": "meeting_02",
+          "local_label": "SPK_01",
+          "turns": [
+            { "start_ms": 921000, "end_ms": 1683000 }
+          ],
+          "speech_ms": 762000,
+          "embedding": [0.018, -0.09, 0.019, 0.044, 0.085, -0.017, 0.035, -0.052],
+          "dim": 8,
+          "model": "wespeaker_en_voxceleb_resnet34_LM",
+          "model_version": "1",
+          "quality": 0.79,
+          "profile_id": "vp_0002",
+          "person_id": "spk_0002",
+          "confidence": 0.94,
+          "runner_up": 0.33,
+          "margin": 0.61,
+          "candidates": [
+            { "person_id": "spk_0002", "profile_id": "vp_0002", "score": 0.94 },
+            { "person_id": "spk_0001", "profile_id": "vp_0001", "score": 0.33 }
+          ],
+          "status": "auto",
+          "link_source": "auto",
+          "superseded_by": [],
+          "created_at": "2026-10-01T09:30:00Z",
+          "updated_at": "2026-10-01T09:30:00Z"
+        },
+        {
+          "id": "ms_0007",
+          "meeting_id": "meeting_02",
+          "local_label": "SPK_02",
+          "turns": [
+            { "start_ms": 1684000, "end_ms": 1924000 }
+          ],
+          "speech_ms": 240000,
+          "embedding": [0.044, -0.051, -0.007, 0.06, 0.073, -0.011, 0.029, -0.048],
+          "dim": 8,
+          "model": "wespeaker_en_voxceleb_resnet34_LM",
+          "model_version": "1",
+          "quality": 0.67,
+          "profile_id": "vp_0003",
+          "person_id": "spk_0003",
+          "confidence": null,
+          "runner_up": null,
+          "margin": null,
+          "candidates": [],
+          "status": "new",
+          "link_source": "auto",
+          "superseded_by": [],
+          "created_at": "2026-10-01T09:30:00Z",
+          "updated_at": "2026-10-01T09:30:00Z"
+        },
+        {
+          "id": "ms_0008",
+          "meeting_id": "meeting_02",
+          "local_label": "SPK_03",
+          "turns": [
+            { "start_ms": 1925000, "end_ms": 1965000 }
+          ],
+          "speech_ms": 40000,
+          "embedding": [0.034, -0.079, 0.014, 0.057, 0.098, -0.02, 0.039, -0.059],
+          "dim": 8,
+          "model": "wespeaker_en_voxceleb_resnet34_LM",
+          "model_version": "1",
+          "quality": 0.57,
+          "profile_id": null,
+          "person_id": null,
+          "confidence": null,
+          "runner_up": null,
+          "margin": null,
+          "candidates": [],
+          "status": "rejected",
+          "link_source": "user",
+          "superseded_by": [],
+          "created_at": "2026-10-01T09:30:00Z",
+          "updated_at": "2026-10-01T09:45:00Z"
+        },
+        {
+          "id": "ms_0009",
+          "meeting_id": "meeting_02",
+          "local_label": "SPK_04",
+          "turns": [
+            { "start_ms": 1966000, "end_ms": 2050000 }
+          ],
+          "speech_ms": 84000,
+          "embedding": [0.03, -0.086, 0.011, 0.051, 0.096, -0.022, 0.042, -0.061],
+          "dim": 8,
+          "model": "wespeaker_en_voxceleb_resnet34_LM",
+          "model_version": "1",
+          "quality": 0.77,
+          "profile_id": null,
+          "person_id": null,
+          "confidence": null,
+          "runner_up": null,
+          "margin": null,
+          "candidates": [],
+          "status": "superseded",
+          "link_source": null,
+          "superseded_by": ["ms_0005"],
+          "created_at": "2026-10-01T09:30:00Z",
+          "updated_at": "2026-10-01T09:45:00Z"
+        }
+      ]
+    }
+  ],
+  "history": [
+    {
+      "id": 1,
+      "at": "2026-09-22T09:30:00Z",
+      "action": "new_person",
+      "actor": "auto",
+      "meeting_speaker_id": "ms_0001",
+      "person_id": "spk_0001",
+      "payload": {
+        "person_id": "spk_0001",
+        "source": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "at": "2026-09-22T09:30:00Z",
+      "action": "profile_create",
+      "actor": "auto",
+      "meeting_speaker_id": "ms_0001",
+      "person_id": "spk_0001",
+      "payload": {
+        "profile_id": "vp_0001",
+        "person_id": "spk_0001",
+        "speech_ms": 1147000,
+        "quality": 0.82,
+        "source": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "at": "2026-09-22T09:30:00Z",
+      "action": "match",
+      "actor": "auto",
+      "meeting_speaker_id": "ms_0001",
+      "person_id": "spk_0001",
+      "payload": {
+        "person_id": "spk_0001",
+        "profile_id": "vp_0001",
+        "score": 0.97,
+        "runner_up": 0.31,
+        "margin": 0.66,
+        "source": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "at": "2026-10-01T09:30:00Z",
+      "action": "match",
+      "actor": "auto",
+      "meeting_speaker_id": "ms_0006",
+      "person_id": "spk_0002",
+      "payload": {
+        "person_id": "spk_0002",
+        "profile_id": "vp_0002",
+        "score": 0.94,
+        "runner_up": 0.33,
+        "margin": 0.61,
+        "source": "auto"
+      }
+    },
+    {
+      "id": 5,
+      "at": "2026-10-01T09:30:00Z",
+      "action": "new_person",
+      "actor": "auto",
+      "meeting_speaker_id": "ms_0007",
+      "person_id": "spk_0003",
+      "payload": {
+        "person_id": "spk_0003",
+        "source": "auto"
+      }
+    },
+    {
+      "id": 6,
+      "at": "2026-10-01T09:30:00Z",
+      "action": "profile_create",
+      "actor": "auto",
+      "meeting_speaker_id": "ms_0007",
+      "person_id": "spk_0003",
+      "payload": {
+        "profile_id": "vp_0003",
+        "person_id": "spk_0003",
+        "speech_ms": 130000,
+        "quality": 0.66,
+        "source": "auto"
+      }
+    },
+    {
+      "id": 7,
+      "at": "2026-10-01T09:45:00Z",
+      "action": "unmatch",
+      "actor": "user",
+      "meeting_speaker_id": "ms_0008",
+      "person_id": "spk_0002",
+      "payload": {
+        "previous_person_id": "spk_0002",
+        "previous_profile_id": "vp_0002",
+        "previous_confidence": 0.76,
+        "reason": "user_rejected"
+      }
+    },
+    {
+      "id": 8,
+      "at": "2026-11-02T10:00:00Z",
+      "action": "merge_people",
+      "actor": "user",
+      "meeting_speaker_id": null,
+      "person_id": "spk_0001",
+      "payload": {
+        "source_person_id": "spk_0004",
+        "target_person_id": "spk_0001",
+        "moved_profile_ids": [],
+        "adopted_name": "Person D"
+      }
+    },
+    {
+      "id": 9,
+      "at": "2026-12-03T08:00:00Z",
+      "action": "profile_stale",
+      "actor": "migration",
+      "meeting_speaker_id": null,
+      "person_id": "spk_0002",
+      "payload": {
+        "profile_id": "vp_0005",
+        "model": "wespeaker_en_voxceleb_resnet34_LM",
+        "model_version": "0",
+        "reason": "model_version_changed"
+      }
+    },
+    {
+      "id": 10,
+      "at": "2026-12-03T08:00:00Z",
+      "action": "model_migration",
+      "actor": "migration",
+      "meeting_speaker_id": null,
+      "person_id": null,
+      "payload": {
+        "from_model": "wespeaker_en_voxceleb_resnet34_LM",
+        "from_version": "0",
+        "to_model": "wespeaker_en_voxceleb_resnet34_LM",
+        "to_version": "1",
+        "migrated_profile_ids": ["vp_0001", "vp_0002", "vp_0003", "vp_0004"],
+        "stale_profile_ids": ["vp_0005"]
+      }
+    }
+  ]
+}
