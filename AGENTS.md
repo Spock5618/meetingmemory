@@ -68,11 +68,10 @@ git ls-files | grep -E '\.(wav|mp3|m4a|mp4|mov|webm|onnx|sqlite|db|pem|key)$'
 
 ## Текущая задача
 
-TASK-003b (переименование в `MeetingMemory`) — DONE: имя, URN схем и примеры
-обновлены, детали — `tasks/TASK-003b-name-change-meetingmemory.md`.
-Следующая: TASK-004 — скаффолд Tauri 2 + React 19 + TS + Vite + Tailwind +
-shadcn/ui + zustand + react-i18next.
+TASK-004 — TODO: скаффолд Tauri 2 + React 19 + TS + Vite + Tailwind +
+shadcn/ui + zustand + react-i18next. Полное задание и prompt для нового чата —
+`tasks/TASK-004-scaffold-tauri-react.md`.
 
-TASK-001 (spike), TASK-001b (фикстуры), TASK-002 (design v1) и TASK-003
-(первичная проверка имени) — DONE. `DecisionDeck` — историческое имя,
-пересмотрено в TASK-003b.
+TASK-001 (spike), TASK-001b (фикстуры), TASK-002 (design v1), TASK-003
+(первичная проверка имени) и TASK-003b (переименование в `MeetingMemory`) —
+DONE. `DecisionDeck` — историческое имя, пересмотрено в TASK-003b.

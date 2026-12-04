@@ -391,7 +391,7 @@ meetingmemory/
 | TASK-002 | DESIGN: модель личности спикера, пороги, merge/split, схема экспорта | `docs/speaker-identity.md`, `docs/core-identity.md`, `docs/schemas/` |
 | TASK-003 | Проверка имени и доступности (GitHub, npm, домены) | `tasks/TASK-003-name-availability.md`, решение по имени |
 | TASK-003b | RENAME: заменить `DecisionDeck` на `MeetingMemory` в документах и схемах | `tasks/TASK-003b-name-change-meetingmemory.md` |
-| TASK-004 | IMPL: скаффолд Tauri + React + TS + Tailwind + i18n | приложение запускается |
+| TASK-004 | IMPL: скаффолд Tauri + React + TS + Tailwind + i18n | `tasks/TASK-004-scaffold-tauri-react.md`, приложение запускается |
 | TASK-005 | IMPL: CI-каркас | зелёный CI |
 | TASK-006 | DOCS: README EN/RU, CONTRIBUTING, COC, SECURITY, LICENSE | репо готов к публикации |
 
