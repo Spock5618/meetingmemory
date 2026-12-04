@@ -11,3 +11,37 @@ data/
 .venv/
 __pycache__/
 .idea/
+
+# secrets
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+id_rsa
+id_ed25519
+credentials.*
+secrets.*
+
+# local databases and embeddings
+*.sqlite
+*.sqlite3
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.npy
+*.npz
+*.onnx
+*.pt
+*.pth
+
+# real recordings
+*.wav
+*.mp3
+*.m4a
+*.flac
+*.ogg
+*.mp4
+*.mov
+*.webm
