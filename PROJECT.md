@@ -365,11 +365,17 @@ Tauri-приложение лежит в корне репозитория: эт
 
 ### CI/CD
 
-- lint + typecheck + unit-тесты.
-- `cargo fmt` + `cargo clippy`.
-- Сборка: windows-latest, macos-14 (arm64), macos-13 (x86_64), ubuntu-22.04.
-- Релиз по тегу через `tauri-apps/tauri-action`.
-- dependabot + CodeQL.
+- TASK-005: GitHub Actions (`.github/workflows/ci.yml`) на push в `main`,
+  pull request и вручную, с `permissions: contents: read` и без секретов.
+- frontend: lint + typecheck + unit-тесты + `i18n:check` + production-сборка.
+- Rust: `cargo fmt --check` + `cargo clippy -D warnings` + `cargo check`.
+- Linux: `tauri build --no-bundle` (проверка линковки, без установочных
+  пакетов); Windows/macOS: кросс-платформенный `cargo check`.
+- Локально тот же frontend-набор — `npm run ci`.
+- Релизные матрицы `windows-latest`, `macos-14` (arm64), `macos-13` (x86_64),
+  `ubuntu-22.04`, установочные пакеты, подпись и `tauri-apps/tauri-action` —
+  TASK-021/TASK-022, не TASK-005.
+- dependabot + CodeQL — после TASK-006.
 - Подпись updater обязательна; Apple notarization / Windows signing —
   опционально.
 

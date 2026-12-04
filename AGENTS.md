@@ -68,12 +68,23 @@ git ls-files | grep -E '\.(wav|mp3|m4a|mp4|mov|webm|onnx|sqlite|db|pem|key)$'
 npm ci                  # установка по lockfile
 npm run dev             # Vite dev-сервер (порт 1420)
 npm run build           # typecheck + production-сборка frontend
+npm run lint            # ESLint flat config, падает на warnings
+npm run lint:fix        # ESLint с автоисправлением
 npm run typecheck       # tsc --noEmit
 npm run test            # Vitest
 npm run i18n:check      # сверка ключей RU/EN
+npm run ci              # lint + typecheck + test + i18n + build
 npm run tauri dev       # запуск окна MeetingMemory
-cargo check --manifest-path src-tauri/Cargo.toml
+cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo check --manifest-path src-tauri/Cargo.toml --all-targets
 ```
+
+CI — `.github/workflows/ci.yml` (GitHub Actions): запускается на push в
+`main`, на pull request и вручную. Job'ы `frontend`, `rust-lint`,
+`tauri-build` (Linux, `--no-bundle`) и `platform-check` (Windows/macOS,
+`cargo check`). Права workflow — только `contents: read`, секретов нет.
+Локальный frontend-набор совпадает с CI: `npm run ci`.
 
 Для Linux нужны системные зависимости Tauri 2 (`libwebkit2gtk-4.1-dev`,
 `libgtk-3-dev`, `libsoup-3.0-dev`, `librsvg2-dev` и т.д.). Тесты frontend
@@ -81,8 +92,12 @@ cargo check --manifest-path src-tauri/Cargo.toml
 
 ## Текущая задача
 
-TASK-005 — IMPL: CI-каркас (lint + typecheck + unit-тесты, `cargo fmt` /
-`cargo clippy`, сборки). TASK-004 (скаффолд Tauri 2 + React 19 + TS + Vite +
+TASK-005 — IMPL: CI-каркас (ESLint, фиксация Node/Rust, GitHub Actions:
+`frontend`, `rust-lint`, `tauri-build`, `platform-check`) — DONE. Задание —
+`tasks/TASK-005-ci-scaffold.md`. Следующая — TASK-006 (документы для
+публикации репозитория).
+
+TASK-004 (скаффолд Tauri 2 + React 19 + TS + Vite +
 Tailwind + shadcn/ui + zustand + react-i18next) — DONE.
 
 TASK-001 (spike), TASK-001b (фикстуры), TASK-002 (design v1), TASK-003
