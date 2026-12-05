@@ -1,0 +1,72 @@
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
+import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { open } from "@tauri-apps/plugin-dialog";
+
+import type {
+  MeetingDetail,
+  MeetingListItem,
+  RuntimeStatus,
+} from "./types";
+
+const audioExtensions = [
+  "mp3",
+  "m4a",
+  "wav",
+  "ogg",
+  "flac",
+  "mp4",
+  "mov",
+  "webm",
+];
+
+export function listMeetings(): Promise<MeetingListItem[]> {
+  return invoke<MeetingListItem[]>("list_meetings");
+}
+
+export function getMeeting(meetingId: string): Promise<MeetingDetail> {
+  return invoke<MeetingDetail>("get_meeting", { meetingId });
+}
+
+export function importMeeting(path: string): Promise<MeetingListItem> {
+  return invoke<MeetingListItem>("import_meeting", { path });
+}
+
+export function startMeeting(meetingId: string): Promise<MeetingDetail> {
+  return invoke<MeetingDetail>("start_meeting", { meetingId });
+}
+
+export function cancelMeeting(meetingId: string): Promise<MeetingDetail> {
+  return invoke<MeetingDetail>("cancel_meeting", { meetingId });
+}
+
+export function meetingAudioSource(meetingId: string): Promise<string | null> {
+  return invoke<string | null>("meeting_audio_source", { meetingId });
+}
+
+export function runtimeStatus(): Promise<RuntimeStatus> {
+  return invoke<RuntimeStatus>("runtime_status");
+}
+
+export async function chooseAudioFile(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    directory: false,
+    filters: [{ name: "Audio and video", extensions: audioExtensions }],
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export function toAudioUrl(path: string): string {
+  return convertFileSrc(path);
+}
+
+/** Subscribe to Tauri drag-and-drop; resolves to an unsubscribe function. */
+export function onFileDrop(
+  handler: (paths: string[]) => void,
+): Promise<() => void> {
+  return getCurrentWebview().onDragDropEvent((event) => {
+    if (event.payload.type === "drop") {
+      handler(event.payload.paths);
+    }
+  });
+}

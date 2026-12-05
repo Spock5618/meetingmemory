@@ -12,15 +12,16 @@ structured transcripts where the same person keeps the same speaker ID across
 every recording. Transcription is treated as a replaceable commodity; the
 product value is the local speaker registry and matching layer behind it.
 
-> **Status: early scaffold (pre-release).** There is no usable transcription,
-> transcript UI, or published release yet. The application shell, the local
-> SQLite v1 schema with repositories, the Rust audio import/normalization
-> module, the OpenAI-compatible ASR adapter, the local ONNX diarization
-> module, the Rust speaker registry/matching layer, the Rust word-alignment
-> and segment-persistence layer, the persistent job queue, the Rust
-> audio-retention cleanup, the speaker-identity design, and the
-> CI/documentation foundation are in place. The roadmap is in
-> [PROJECT.md](PROJECT.md); work items are tracked in [`tasks/`](tasks/).
+> **Status: early pre-release.** There is no published release yet. The
+> application shell, the local SQLite v1 schema with repositories, the Rust
+> audio import/normalization module, the OpenAI-compatible ASR adapter, the
+> local ONNX diarization module, the Rust speaker registry/matching layer, the
+> Rust word-alignment and segment-persistence layer, the persistent job queue,
+> the Rust audio-retention cleanup, the first meeting UI (import, meeting list,
+> detail card, transcript, audio playback), the background worker, the
+> speaker-identity design, and the CI/documentation foundation are in place.
+> The roadmap is in [PROJECT.md](PROJECT.md); work items are tracked in
+> [`tasks/`](tasks/).
 
 ## The idea: stable speaker identities
 
@@ -43,22 +44,25 @@ recording
 ```
 
 Diarization and speaker embeddings run locally at the Rust module level. The
-Rust identity module now registers diarization clusters in SQLite and matches
+Rust identity module registers diarization clusters in SQLite and matches
 centroids against the local voice registry, producing stable `spk_XXXX` IDs in
-one transaction; Tauri commands and UI are not wired yet. The Rust alignment
-module assigns ASR words (or provider segments as a fallback) to diarization
-turns and replaces the meeting's `segments` in one transaction, but it also
-has no Tauri command or UI yet. The persistent Rust queue keeps one pipeline
-job per meeting with progress and retries, and the Rust retention module
-deletes expired normalized audio (7 days by default, `0` disables automatic
-deletion) while keeping transcripts, segments, and embeddings; both have no
-Tauri command or background timer yet. The ASR provider
-remains replaceable, so changing it does not lose the speaker history. See
+one transaction. The Rust alignment module assigns ASR words (or provider
+segments as a fallback) to diarization turns and replaces the meeting's
+`segments` in one transaction. The persistent Rust queue keeps one pipeline job
+per meeting with progress and retries, and the Rust retention module deletes
+expired normalized audio (7 days by default, `0` disables automatic deletion)
+while keeping transcripts, segments, and embeddings. TASK-015 added the first
+Tauri commands and a single background worker thread, so the desktop UI can
+import a recording, start or cancel processing, watch progress, open a meeting
+card, read the transcript, and play the normalized audio with click-to-seek.
+The ASR provider remains replaceable, so changing it does not lose the speaker
+history. See
 [`docs/adr/0001-speaker-stack.md`](docs/adr/0001-speaker-stack.md),
 [`docs/adr/0002-identity-in-rust.md`](docs/adr/0002-identity-in-rust.md),
 [`docs/adr/0003-word-alignment-in-rust.md`](docs/adr/0003-word-alignment-in-rust.md),
 [`docs/adr/0004-queue-in-rust.md`](docs/adr/0004-queue-in-rust.md),
-[`docs/adr/0005-audio-retention-in-rust.md`](docs/adr/0005-audio-retention-in-rust.md), and
+[`docs/adr/0005-audio-retention-in-rust.md`](docs/adr/0005-audio-retention-in-rust.md),
+[`docs/adr/0006-ui-commands-and-worker.md`](docs/adr/0006-ui-commands-and-worker.md), and
 [`docs/speaker-identity.md`](docs/speaker-identity.md) for the design and
 measured trade-offs.
 
@@ -89,8 +93,9 @@ measured trade-offs.
 
 ![MeetingMemory start screen](docs/assets/start-screen.png)
 
-*Current scaffold: a static start screen with RU/EN language switching. No
-meeting data, names, or audio are shown.*
+*The screenshot shows the early scaffold with RU/EN switching. The current
+build adds the import screen, meeting list, transcript card, and player; no
+real meeting data, names, or audio are shown in the repository.*
 
 ## Technology
 
@@ -112,7 +117,11 @@ meeting data, names, or audio are shown.*
   **Rust queue** persists pipeline jobs with progress, retries, and restart
   recovery. The **Rust retention module** deletes expired normalized WAVs
   from the app-data `audio/` directory (7-day default, `0` disables) and
-  clears `audio_path` without touching transcripts or embeddings.
+  clears `audio_path` without touching transcripts or embeddings. TASK-015
+  added a **Tauri command layer** with safe camelCase DTOs and stable error
+  codes, a single **background worker thread** that drains the queue, the
+  `tauri-plugin-dialog` file picker, `uuid`-based meeting IDs, and the
+  Tauri **asset protocol** scoped to `$APPDATA/audio/**` for playback.
 - Everything is designed to run locally; there are no cloud dependencies in
   the core. The database and normalized audio are created in the platform
   app-data directory and are never committed or exported.
@@ -121,8 +130,9 @@ More detail: [PROJECT.md](PROJECT.md),
 [docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md),
 [docs/adr/0002-identity-in-rust.md](docs/adr/0002-identity-in-rust.md),
 [docs/adr/0003-word-alignment-in-rust.md](docs/adr/0003-word-alignment-in-rust.md),
-[docs/adr/0004-queue-in-rust.md](docs/adr/0004-queue-in-rust.md), and
-[docs/adr/0005-audio-retention-in-rust.md](docs/adr/0005-audio-retention-in-rust.md).
+[docs/adr/0004-queue-in-rust.md](docs/adr/0004-queue-in-rust.md),
+[docs/adr/0005-audio-retention-in-rust.md](docs/adr/0005-audio-retention-in-rust.md), and
+[docs/adr/0006-ui-commands-and-worker.md](docs/adr/0006-ui-commands-and-worker.md).
 
 ## Getting started
 
@@ -160,9 +170,11 @@ npm ci
 npm run tauri dev
 ```
 
-This opens the `MeetingMemory` window. The current screen is the scaffold: a
-title, subtitle, RU/EN switch, and a "Get started" button that does not lead to
-a workflow yet.
+This opens the `MeetingMemory` window. The main screen is a master-detail
+meeting view: import a recording from the button or by drag-and-drop, watch
+processing progress in the left list, and open a meeting card with speakers,
+transcript, and an audio player. Without ASR/diarization configuration the
+list still works and a banner explains why processing is blocked.
 
 For frontend-only work:
 
@@ -172,9 +184,9 @@ npm run dev
 
 ### Optional ASR endpoint
 
-The Rust ASR adapter is implemented, but there is no UI for it yet. It stays
-disabled unless `MEETINGMEMORY_ASR_URL` is set. Example for a local
-OpenAI-compatible server:
+The Rust ASR adapter is implemented. It stays disabled unless
+`MEETINGMEMORY_ASR_URL` is set; configuration is environment-only until a
+settings screen is added. Example for a local OpenAI-compatible server:
 
 ```bash
 export MEETINGMEMORY_ASR_URL=http://127.0.0.1:8000/v1
@@ -191,9 +203,10 @@ storage is a later task.
 
 ### Optional local diarization
 
-The Rust diarization module is implemented, but it has no Tauri command or UI
-yet and stays disabled unless both model paths are set. ONNX Runtime is loaded
-dynamically from `ORT_DYLIB_PATH`, so the build itself never downloads it.
+The Rust diarization module is implemented. It is configured only through
+environment variables (there is no settings screen yet) and stays disabled
+unless both model paths are set. ONNX Runtime is loaded dynamically from
+`ORT_DYLIB_PATH`, so the build itself never downloads it.
 
 ```bash
 export ORT_DYLIB_PATH=/path/to/libonnxruntime.so        # .dylib on macOS, .dll on Windows
@@ -208,10 +221,11 @@ not bundled yet, and audio is never sent anywhere by this module. The output is
 a typed `Diarization` (turns plus cluster centroids and quality). The Rust
 identity module can register that result in SQLite and match it against the
 voice registry, and the Rust alignment module can turn a `Transcription` plus
-those turns into persisted `segments`. The Rust `queue` module (TASK-013) now
-persists pipeline jobs, reports stage progress, retries with backoff, supports
-cooperative cancellation, and recovers interrupted jobs on startup; no Tauri
-command or UI starts a worker yet.
+those turns into persisted `segments`. The Rust `queue` module persists
+pipeline jobs, reports stage progress, retries with backoff, supports
+cooperative cancellation, and recovers interrupted jobs on startup. TASK-015
+added the background worker and the Start/Cancel buttons in the meeting card,
+so a configured installation can process recordings end to end.
 
 ### Queue and pipeline
 
@@ -223,6 +237,25 @@ are marked failed. Jobs left running by a crash are requeued at application star
 pipeline reuses already registered speaker clusters, so retries do not create
 duplicate people or profiles. Tests use synthetic transcriptions and
 diarizations; real runs need a configured ASR endpoint and ONNX models.
+
+### Meetings, transcript, and playback
+
+- Import one file from the system dialog or by dragging it onto the window.
+  The source file is left untouched; a normalized mono/16 kHz WAV is written to
+  the app-data `audio/` directory.
+- The list shows title, date, duration, status, progress, stage, and attempts.
+  It polls the database once per second only while a job is active.
+- Processing starts automatically after import when ASR and diarization are
+  configured. Otherwise the meeting stays `imported` with a Start button and a
+  localized banner.
+- The meeting card shows metadata, speaker clusters (names or local labels),
+  the ASR provider/model, the audio retention deadline, and the transcript.
+  Clicking a transcript row seeks the player and highlights the active row.
+- Audio is served through the Tauri asset protocol scoped to
+  `$APPDATA/audio/**`. After retention removes a WAV, the player is replaced by
+  a message and the transcript stays available.
+- Cancel stops the job between pipeline stages; the current ASR request or ONNX
+  pass is not interrupted.
 
 ### Checks
 
@@ -270,7 +303,8 @@ npm run tauri build -- --no-bundle
 src/                 React UI, components, i18n, zustand store
 src/core/            Pure TypeScript core boundary (placeholders for now)
 src-tauri/           Tauri/Rust shell, SQLite, audio import, ASR, diarization,
-                     identity/matching, word alignment, queue, retention
+                     identity/matching, word alignment, queue, retention,
+                     commands, background worker
 docs/                Identity specification, ADRs, JSON Schemas, assets
 docs/assets/         Screenshots used by the README
 tasks/               Task descriptions and results
@@ -293,6 +327,9 @@ spike/               Throwaway spike code; never imported by the product
 - [docs/adr/0005-audio-retention-in-rust.md](docs/adr/0005-audio-retention-in-rust.md) —
   why audio retention and cleanup live in Rust and how files are removed
   safely.
+- [docs/adr/0006-ui-commands-and-worker.md](docs/adr/0006-ui-commands-and-worker.md) —
+  why the command bridge and background worker live in Rust, why progress uses
+  polling, and how DTOs and audio playback avoid leaking paths.
 - [docs/speaker-identity.md](docs/speaker-identity.md) — speaker identity
   model, thresholds, merge/split rules.
 - [docs/core-identity.md](docs/core-identity.md) — language-neutral identity

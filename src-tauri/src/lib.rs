@@ -1,11 +1,13 @@
 pub mod align;
 pub mod asr;
 pub mod audio;
+pub mod commands;
 pub mod db;
 pub mod diarize;
 pub mod identity;
 pub mod queue;
 pub mod retention;
+pub mod worker;
 
 use tauri::Manager;
 
@@ -17,6 +19,7 @@ use crate::diarize::{DiarizeConfig, Diarizer};
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let database = Database::open(data_dir.join("meetingmemory.sqlite3"))?;
@@ -32,8 +35,19 @@ pub fn run() {
             app.manage(asr);
             let diarizer = DiarizeConfig::from_env()?.map(Diarizer::new).transpose()?;
             app.manage(diarizer);
+            let worker = worker::Worker::spawn(app.handle().clone())?;
+            app.manage(worker);
             Ok(())
         })
+        .invoke_handler(tauri::generate_handler![
+            commands::list_meetings,
+            commands::get_meeting,
+            commands::import_meeting,
+            commands::start_meeting,
+            commands::cancel_meeting,
+            commands::meeting_audio_source,
+            commands::runtime_status,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running MeetingMemory");
 }

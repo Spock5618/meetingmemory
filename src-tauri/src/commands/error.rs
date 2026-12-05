@@ -1,0 +1,121 @@
+//! Stable command-error codes for the WebView.
+//!
+//! The UI translates `UiErrorCode` values through i18n. Messages from
+//! `AudioError`, `QueueError`, `DbError`, and `RetentionError` are never sent to
+//! the frontend because they can contain paths, IDs, or technical detail.
+
+use serde::Serialize;
+
+use crate::audio::AudioError;
+use crate::db::DbError;
+use crate::queue::QueueError;
+use crate::retention::RetentionError;
+
+/// Stable `snake_case` code returned by every command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UiErrorCode {
+    InvalidMeetingId,
+    MeetingNotFound,
+    MeetingNotStartable,
+    JobAlreadyActive,
+    JobNotCancellable,
+    AsrNotConfigured,
+    DiarizerNotConfigured,
+    SourceNotFound,
+    SourceNotFile,
+    SourceEmpty,
+    AudioToolMissing,
+    InvalidAudio,
+    AudioImportFailed,
+    DatabaseError,
+    InternalError,
+}
+
+/// Serialized command error: exactly one field, no payload.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct UiError {
+    pub code: UiErrorCode,
+}
+
+impl UiError {
+    pub const fn new(code: UiErrorCode) -> Self {
+        Self { code }
+    }
+
+    pub const fn internal() -> Self {
+        Self::new(UiErrorCode::InternalError)
+    }
+
+    pub fn from_audio(error: AudioError) -> Self {
+        let code = match error {
+            AudioError::SourceNotFound => UiErrorCode::SourceNotFound,
+            AudioError::SourceNotFile => UiErrorCode::SourceNotFile,
+            AudioError::SourceEmpty => UiErrorCode::SourceEmpty,
+            AudioError::ToolMissing { .. } => UiErrorCode::AudioToolMissing,
+            AudioError::ProbeFailed { .. }
+            | AudioError::NoAudioStream
+            | AudioError::DurationUnavailable
+            | AudioError::InvalidOutput { .. }
+            | AudioError::ToolFailed { .. } => UiErrorCode::InvalidAudio,
+            AudioError::Io(_)
+            | AudioError::Json(_)
+            | AudioError::InvalidInput(_)
+            | AudioError::InvalidMeetingId(_)
+            | AudioError::OutputExists { .. } => UiErrorCode::AudioImportFailed,
+        };
+        Self::new(code)
+    }
+
+    pub fn from_queue(error: QueueError) -> Self {
+        let code = match error {
+            QueueError::MeetingNotFound(_) => UiErrorCode::MeetingNotFound,
+            QueueError::MeetingNotEnqueueable(_) => UiErrorCode::MeetingNotStartable,
+            QueueError::JobAlreadyActive(_) => UiErrorCode::JobAlreadyActive,
+            QueueError::JobNotCancellable { .. } => UiErrorCode::JobNotCancellable,
+            QueueError::Db(_) => UiErrorCode::DatabaseError,
+            QueueError::JobNotFound(_)
+            | QueueError::JobNotRunning { .. }
+            | QueueError::JobCancelled(_)
+            | QueueError::InvalidRetryPolicy
+            | QueueError::InvalidTimestamp
+            | QueueError::ProgressRegression => UiErrorCode::InternalError,
+        };
+        Self::new(code)
+    }
+
+    pub fn from_retention(error: RetentionError) -> Self {
+        let code = match error {
+            RetentionError::Db(_) => UiErrorCode::DatabaseError,
+            RetentionError::InvalidTimestamp
+            | RetentionError::InvalidRetentionDays(_)
+            | RetentionError::InvalidMeetingId
+            | RetentionError::FileIo => UiErrorCode::InternalError,
+        };
+        Self::new(code)
+    }
+}
+
+impl From<DbError> for UiError {
+    fn from(_: DbError) -> Self {
+        Self::new(UiErrorCode::DatabaseError)
+    }
+}
+
+impl From<AudioError> for UiError {
+    fn from(error: AudioError) -> Self {
+        Self::from_audio(error)
+    }
+}
+
+impl From<QueueError> for UiError {
+    fn from(error: QueueError) -> Self {
+        Self::from_queue(error)
+    }
+}
+
+impl From<RetentionError> for UiError {
+    fn from(error: RetentionError) -> Self {
+        Self::from_retention(error)
+    }
+}

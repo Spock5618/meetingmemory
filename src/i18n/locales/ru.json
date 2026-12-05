@@ -9,7 +9,95 @@
     "en": "English"
   },
   "actions": {
-    "getStarted": "Начать"
+    "import": "Импортировать запись",
+    "importFirst": "Импортировать первую запись",
+    "run": "Запустить обработку",
+    "retry": "Повторить",
+    "cancel": "Отменить обработку",
+    "refresh": "Обновить",
+    "dismiss": "Скрыть"
+  },
+  "meetings": {
+    "listTitle": "Встречи",
+    "importHint": "Перетащите аудио или видео сюда либо выберите файл на диске.",
+    "importing": "Импорт…",
+    "loading": "Загрузка…",
+    "emptyTitle": "Пока нет встреч",
+    "emptyBody": "Импортируйте запись созвона, чтобы получить транскрипт со спикерами. Всё обрабатывается локально.",
+    "listLabel": "Список встреч",
+    "attempts": "Попытки: {{count}}",
+    "failedAttempts": "Обработка не удалась после {{count}} попыток",
+    "audioDeletedShort": "Аудио удалено",
+    "progressLabel": "Прогресс обработки",
+    "selectHint": "Выберите встречу слева, чтобы открыть карточку и транскрипт.",
+    "status": "Статус",
+    "language": "Язык",
+    "asr": "ASR",
+    "audioDeadline": "Аудио хранится до",
+    "errorDetails": "Детали ошибки",
+    "speakers": "Спикеры",
+    "noSpeakers": "Спикеры появятся после обработки.",
+    "transcript": "Транскрипт",
+    "noTranscript": "Транскрипт появится после завершения обработки."
+  },
+  "status": {
+    "imported": "Импортирована",
+    "processing": "Обработка",
+    "ready": "Готова",
+    "failed": "Ошибка",
+    "pending": "В очереди",
+    "running": "Обработка",
+    "done": "Готово",
+    "cancelled": "Отменено",
+    "preparing": "Подготовка",
+    "transcribing": "Распознавание речи",
+    "diarizing": "Определение спикеров",
+    "matching": "Сопоставление голосов",
+    "aligning": "Выравнивание текста",
+    "auto": "Авто",
+    "confirmed": "Подтверждён",
+    "new": "Новый",
+    "needs_review": "Нужна проверка",
+    "unknown": "Неизвестен",
+    "rejected": "Отклонён",
+    "superseded": "Заменён"
+  },
+  "audio": {
+    "playerLabel": "Аудио встречи",
+    "playFrom": "Воспроизвести с {{time}}",
+    "deleted": "Аудио удалено по политике хранения. Транскрипт остаётся доступен.",
+    "unavailable": "Аудио недоступно, но транскрипт остаётся доступен."
+  },
+  "runtime": {
+    "asrNotConfigured": "ASR не настроен. Задайте MEETINGMEMORY_ASR_URL, чтобы включить обработку.",
+    "diarizerNotConfigured": "Локальная диаризация не настроена. Укажите пути к ONNX-моделям, чтобы включить обработку.",
+    "localMode": "Локальный режим: данные не покидают устройство."
+  },
+  "errors": {
+    "invalid_meeting_id": "Некорректный идентификатор встречи.",
+    "meeting_not_found": "Встреча не найдена.",
+    "meeting_not_startable": "Эту встречу нельзя запустить.",
+    "job_already_active": "Обработка уже выполняется.",
+    "job_not_cancellable": "Нет активной обработки для отмены.",
+    "asr_not_configured": "ASR не настроен: задайте MEETINGMEMORY_ASR_URL.",
+    "diarizer_not_configured": "Локальная диаризация не настроена: укажите пути к ONNX-моделям.",
+    "source_not_found": "Файл не найден.",
+    "source_not_file": "Это не файл.",
+    "source_empty": "Файл пуст.",
+    "audio_tool_missing": "Нужен ffmpeg: установите его и добавьте в PATH.",
+    "invalid_audio": "Не удалось распознать аудио или видео.",
+    "audio_import_failed": "Не удалось импортировать запись.",
+    "database_error": "Локальная база данных вернула ошибку.",
+    "internal_error": "Внутренняя ошибка приложения.",
+    "unknown": "Неизвестная ошибка.",
+    "multiple_files": "Импортируйте один файл за раз."
+  },
+  "format": {
+    "untitled": "Без названия",
+    "hoursMinutesSeconds": "{{hours}} ч {{minutes}} мин {{seconds}} с",
+    "minutesSeconds": "{{minutes}} мин {{seconds}} с",
+    "seconds": "{{seconds}} с",
+    "unknownDate": "Дата неизвестна"
   },
   "footer": {
     "localOnly": "Все данные остаются на вашем устройстве"

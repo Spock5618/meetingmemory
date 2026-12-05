@@ -15,11 +15,12 @@ pipeline.
 
 ## Current JavaScript runtime dependencies
 
-Versions are taken from `package-lock.json` on 2026-12-04.
+Versions are taken from `package-lock.json` on 2026-12-05.
 
 | Component | Version | License | How it is used | Upstream / license link |
 |---|---|---|---|---|
 | `@tauri-apps/api` | 2.13.0 | MIT OR Apache-2.0 | JavaScript API for the Tauri shell | <https://github.com/tauri-apps/tauri> |
+| `@tauri-apps/plugin-dialog` | 2.9.0 | MIT OR Apache-2.0 | Native file-open dialog for audio import | <https://github.com/tauri-apps/plugins-workspace> |
 | `react` | 19.3.1 | MIT | UI rendering | <https://github.com/facebook/react> |
 | `react-dom` | 19.3.1 | MIT | React DOM renderer | <https://github.com/facebook/react> |
 | `i18next` | 27.2.10 | MIT | Internationalization core | <https://github.com/i18next/i18next> |
@@ -33,7 +34,7 @@ Versions are taken from `package-lock.json` on 2026-12-04.
 
 ## Current Rust dependencies
 
-Versions are from `src-tauri/Cargo.lock` on 2026-12-04. Tauri and its official
+Versions are from `src-tauri/Cargo.lock` on 2026-12-05. Tauri and its official
 crates are dual-licensed under MIT OR Apache-2.0. This table lists
 representative crates; the lockfile is the source of truth for the resolved
 graph. System GUI libraries are provided by the operating system or platform
@@ -46,6 +47,9 @@ toolchain and are not redistributed by this repository.
 | `tauri-runtime` | 2.13.0 | MIT OR Apache-2.0 | Runtime abstraction | <https://github.com/tauri-apps/tauri> |
 | `tauri-runtime-wry` | 2.13.0 | MIT OR Apache-2.0 | WebView integration | <https://github.com/tauri-apps/tauri> |
 | `tauri-utils` | 2.11.0 | MIT OR Apache-2.0 | Shared Tauri utilities | <https://github.com/tauri-apps/tauri> |
+| `tauri-plugin-dialog` | 2.9.0 | MIT OR Apache-2.0 | Native file-open dialog command | <https://github.com/tauri-apps/plugins-workspace> |
+| `http-range` | 0.1.6 | MIT | Range handling for the Tauri asset protocol | <https://github.com/omerk/http-range> |
+| `uuid` | 1.29.3 | Apache-2.0 OR MIT | `mtg_` meeting identifiers generated in Rust | <https://github.com/uuid-rs/uuid> |
 | `wry` | 0.58.2 | MIT OR Apache-2.0 | Cross-platform WebView library | <https://github.com/tauri-apps/wry> |
 | `tao` | 0.38.0 | MIT OR Apache-2.0 | Cross-platform windowing | <https://github.com/tauri-apps/tao> |
 | `serde` | 1.0.229 | MIT OR Apache-2.0 | Serialization | <https://serde.rs/> |

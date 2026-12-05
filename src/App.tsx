@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { MeetingsScreen } from "@/features/meetings/MeetingsScreen";
 import { supportedLanguages, type Language } from "@/i18n";
 import { useAppStore } from "@/stores/useAppStore";
 
@@ -21,9 +22,9 @@ function App() {
 
   return (
     <main className="min-h-screen bg-background text-foreground">
-      <div className="mx-auto flex min-h-screen max-w-5xl flex-col px-6 py-8 sm:px-10">
-        <header className="flex items-center justify-between gap-4">
-          <span className="text-sm font-semibold tracking-wide">
+      <div className="mx-auto flex min-h-screen max-w-6xl flex-col gap-8 px-6 py-8 sm:px-10">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
+          <span className="text-lg font-semibold tracking-wide">
             {t("app.title")}
           </span>
 
@@ -47,19 +48,11 @@ function App() {
           </div>
         </header>
 
-        <section className="flex flex-1 flex-col items-center justify-center gap-6 text-center">
-          <h1 className="text-5xl font-semibold tracking-tight sm:text-6xl">
-            {t("app.title")}
-          </h1>
-          <p className="max-w-xl text-lg text-balance text-muted-foreground">
-            {t("app.subtitle")}
-          </p>
-          <Button type="button" size="lg">
-            {t("actions.getStarted")}
-          </Button>
-        </section>
+        <div className="flex-1">
+          <MeetingsScreen />
+        </div>
 
-        <footer className="text-center text-sm text-muted-foreground">
+        <footer className="border-t pt-4 text-center text-sm text-muted-foreground">
           {t("footer.localOnly")}
         </footer>
       </div>

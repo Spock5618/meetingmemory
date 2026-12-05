@@ -104,6 +104,21 @@ impl JobsRepo {
             .optional()?)
     }
 
+    /// The most recently created job of a meeting, regardless of status.
+    pub fn latest_for_meeting(conn: &Connection, meeting_id: &str) -> DbResult<Option<Job>> {
+        Ok(conn
+            .query_row(
+                "SELECT id, meeting_id, type, status, progress, error, attempts, next_retry_at,
+                        created_at, updated_at
+                 FROM jobs WHERE meeting_id = ?1
+                 ORDER BY id DESC
+                 LIMIT 1",
+                [meeting_id],
+                job_from_row,
+            )
+            .optional()?)
+    }
+
     /// Atomically take the next pending or retry-ready job and mark it running.
     ///
     /// The caller owns the surrounding connection mutex. The single UPDATE

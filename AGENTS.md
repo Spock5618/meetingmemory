@@ -104,8 +104,11 @@ TASK-013 — IMPL: очередь задач, прогресс, ретраи —
 TASK-014 — IMPL: retention аудио + cleanup — DONE. Задание —
 `tasks/TASK-014-retention-audio-cleanup.md`.
 
-TASK-015 — IMPL: UI списка встреч и запуск воркера — TODO; задание появится
-отдельно.
+TASK-015 — IMPL: список встреч, карточка, транскрипт и запуск воркера —
+DONE. Задание — `tasks/TASK-015-meetings-list-worker.md`.
+
+Открытые задачи: TASK-016 (проверка спикеров), TASK-017 (люди),
+TASK-018 (merge/split), TASK-019 (экспорт), TASK-020 (настройки и модели).
 
 TASK-011 — IMPL: эмбеддинги + реестр + матчинг — DONE. Задание —
 `tasks/TASK-011-embeddings-registry-matching.md`.

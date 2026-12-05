@@ -130,6 +130,8 @@ UI (React)
             ├─ identity/    реестр и матчинг (Rust, ADR 0002)
             ├─ queue/       jobs, прогресс, ретраи (Rust, ADR 0004)
             ├─ retention/   дедлайны аудио и cleanup (Rust, ADR 0005)
+            ├─ commands/    безопасные DTO и Tauri-команды (ADR 0006)
+            ├─ worker/      фоновый поток queue::run_next (ADR 0006)
             └─ keychain/    ключи (если облако)
 ```
 
@@ -209,6 +211,19 @@ Retention аудио (TASK-014) вынесен в Rust-модуль `retention`
 внешние файлы и symlink не затрагиваются. Cleanup вызывается в Tauri `setup`
 best-effort; Tauri-команд, UI и таймера нет. Причины —
 `docs/adr/0005-audio-retention-in-rust.md`.
+
+Первый пользовательский мост (TASK-015) вынесен в Rust-модули `commands` и
+`worker` (`src-tauri/src/commands/`, `src-tauri/src/worker/`, ADR 0006).
+`commands` содержит безопасные DTO, коды ошибок и сервисы импорта, списка,
+карточки, запуска, отмены, audio source и runtime status; Tauri-команды —
+тонкий слой над сервисами. `worker` — один фоновый поток, который после
+`app.manage` вызывает синхронный `queue::run_next`, ждёт `Condvar` при `Idle`
+и просыпается по `Worker::notify` после `enqueue`/`cancel`. Импорт генерирует
+`mtg_` + UUID v4, нормализует WAV существующим `AudioImporter`, пишет
+`meetings` и проставляет дедлайн retention. Frontend получает только DTO без
+`audio_path`, эмбеддингов, SQL, URL и ключей. Прогресс обновляется polling'ом
+раз в секунду, пока есть активная работа; аудио играет через штатный asset
+protocol со scope `$APPDATA/audio/**`. Причины — ADR 0006.
 
 ### Пайплайн
 
@@ -323,6 +338,14 @@ id_sequences(entity, next_value)
 `voice_profiles`, `people`, `jobs` и история не меняются. Orphan-скан удаляет
 `audio/<id>.wav` без ссылки в БД и `.wav.part` старше 24 часов; symlink,
 каталоги, вложенные пути и незнакомые имена игнорируются.
+
+С TASK-015 WebView не получает SQL, `audio_path`, эмбеддинги, URL endpoint'а и
+ключи. Команды возвращают `MeetingListItem`, `MeetingDetail`, `SpeakerView`,
+`SegmentView`, `JobView` и `RuntimeStatus` в `camelCase`. `audio_available`
+означает `meetings.audio_path IS NOT NULL`, а команда `meeting_audio_source`
+дополнительно проверяет регулярный файл `audio/<meeting_id>.wav` и строит путь
+из проверенного ID. Ошибки моста — `UiError { code }`, без текста и путей;
+`jobs.error` показывается только как диагностика и уже санитизирован очередью.
 
 ### `transcript.json` (v1)
 
@@ -590,6 +613,30 @@ Tauri-команд, UI и постоянного фонового цикла н�
   только аудио удаляется, транскрипт и эмбеддинги остаются. После удаления
   аудио split кластера недоступен до повторного импорта.
 
+### Импорт и пользовательский сценарий (TASK-015)
+
+- Импорт из системного диалога или drag-and-drop: один файл, фильтры
+  mp3/m4a/wav/ogg/flac/mp4/mov/webm. `AudioImporter` пишет
+  `audio/<mtg_uuid>.wav`, затем создаётся строка `meetings` со статусом
+  `imported`, заголовком из `file_stem` (control-символы удалены, длина
+  ≤ 200) и дедлайном retention. Исходный файл не копируется и не удаляется.
+- После импорта frontend вызывает `start_meeting`; без ASR или диаризатора
+  job не создаётся, встреча остаётся `imported` и видна с кнопкой запуска.
+  Ошибка вставки в БД удаляет только что созданный WAV best-effort.
+- `start_meeting` разрешён для `imported`/`failed`, повторный запуск при
+  активном job — `job_already_active`; `ready`/`processing` —
+  `meeting_not_startable`. `cancel_meeting` отменяет активный job и
+  возвращает встречу в `imported`; отмена cooperative.
+- Список сортируется по `started_at DESC`, показывает заголовок, дату,
+  длительность, статус, прогресс, стадию и попытки. Карточка показывает
+  метаданные, спикеров с именами или `local_label`, ASR-провайдера/модель,
+  дедлайн аудио и транскрипт. Клик по реплике перематывает `<audio>` и
+  подсвечивает её; `timeupdate` обновляет активную реплику.
+- Аудио отдаётся через asset protocol (`$APPDATA/audio/**`); если файл удалён
+  retention, плеер скрыт, показывается сообщение, транскрипт остаётся.
+- Polling `list_meetings`/`get_meeting` раз в секунду работает только при
+  активном job или `processing`; повторные запросы не накладываются.
+
 ### Подсказка имени по обращениям (v0.2)
 
 - Детерминированный поиск обращений в репликах: «Person A, …», «спасибо,
@@ -614,6 +661,11 @@ Tauri-команд, UI и постоянного фонового цикла н�
   становится `NULL`, а эмбеддинги и транскрипты остаются. После удаления
   аудио split кластера недоступен. Политика и безопасное удаление —
   `docs/adr/0005-audio-retention-in-rust.md`.
+- WebView не получает `audio_path`, SQL, эмбеддинги, URL ASR и ключи. Путь
+  для проигрывания возвращает только `meeting_audio_source`, собранный из
+  проверенного `meeting_id`; asset protocol ограничен `$APPDATA/audio/**`, а
+  symlink, каталоги и файлы вне `audio/` не отдаются. Ошибки команд содержат
+  только стабильный код (ADR 0006).
 - Удаление человека удаляет его голосовые профили и обезличивает кластеры
   (`person_id = null`, `status = unknown`); история ID не переписывается.
 
@@ -776,17 +828,17 @@ UI, команды и очередь не входили.
 | TASK-013 | IMPL: очередь задач, прогресс, ретраи | устойчивость |
 | TASK-014 | IMPL: retention аудио + cleanup | настройка |
 
-TASK-007–TASK-014 выполнены: SQLite-слой, Rust-импорт с нормализацией,
+TASK-007–TASK-015 выполнены: SQLite-слой, Rust-импорт с нормализацией,
 ASR-адаптер, локальная диаризация, Rust-матчинг с регистрацией `spk_XXXX`,
-выравнивание слов по turn'ам, очередь с прогрессом/ретраями и retention аудио
-с cleanup готовы; следующий шаг — TASK-015 (список встреч и UI-запуск
-воркера).
+выравнивание слов по turn'ам, очередь с прогрессом/ретраями, retention аудио
+с cleanup, а также первый UI и Tauri-мост с фоновым воркером готовы; следующий
+шаг — TASK-016 (экран проверки спикеров).
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
 | ID | Задача | Выход |
 |---|---|---|
-| TASK-015 | IMPL: список встреч, карточка, транскрипт, перемотка | просмотр |
+| TASK-015 | IMPL: список встреч, карточка, транскрипт, перемотка | `tasks/TASK-015-meetings-list-worker.md`, просмотр |
 | TASK-016 | IMPL: экран проверки спикеров (вырезка + имя) | подпись голосов |
 | TASK-017 | IMPL: раздел «Люди», алиасы, объединение | справочник |
 | TASK-018 | IMPL: слияние/разделение кластеров, отмена матча | управление |
@@ -932,3 +984,4 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 | 2026-12-05 | TASK-012: выравнивание слов по turn'ам — Rust-модуль `align` (ADR 0003), overlap с tie-break §9, snap ≤ 1000 мс, сборка реплик по метке/паузе > 1500 мс, fallback на целые `AsrSegment`, `persist_alignment` одной транзакцией с проверкой `meeting_speakers`, статистика и redacted `Debug`; Tauri-команды/UI/очередь не входили |
 | 2026-12-05 | TASK-013: очередь и пайплайн — Rust-модуль `queue` (ADR 0004), один активный `pipeline` job на встречу, стадии/progress, ретраи 3× с backoff 30 с…30 мин, cooperative cancel, восстановление `running` после рестарта, идемпотентный повтор (skip регистрации по кластерам, replace `segments`), `PipelineExecutor` для тестов и `LocalPipeline` поверх ASR/ONNX; Tauri-команды/UI/фоновый цикл не входили |
 | 2026-12-05 | TASK-014: retention аудио — Rust-модуль `retention` (ADR 0005), `audio_retention_days` 7 дней/`0` выключает, канонический UTC-дедлайн, удаление только `ready`/терминального `failed` без активного job, очистка `audio_path` без транскрипта/эмбеддингов, orphan/partial cleanup, путь из проверенного `meeting_id`, cleanup в Tauri setup best-effort; UI/команды/таймер не входили |
+| 2026-12-05 | TASK-015: первый UI и Tauri-мост (ADR 0006) — `commands/` с безопасными DTO/кодами ошибок/сервисами и `worker/` с одним фоновым потоком `queue::run_next`; импорт `mtg_`+UUID v4 через `AudioImporter`, список/карточка/транскрипт/плеер, polling только при активной работе, asset protocol `$APPDATA/audio/**`, `tauri-plugin-dialog` и `uuid`; экран проверки спикеров, люди, merge/split и экспорт не входили |

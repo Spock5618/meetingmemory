@@ -123,6 +123,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in-memory SQLite tests need no ffmpeg, models, or real recordings.
 - ADR 0005 records why audio retention lives in Rust; project docs, identity
   privacy notes, and README EN/RU describe the retention policy.
+- First desktop workflow: Tauri commands `list_meetings`, `get_meeting`,
+  `import_meeting`, `start_meeting`, `cancel_meeting`,
+  `meeting_audio_source`, and `runtime_status` over testable Rust services.
+- Safe camelCase DTOs for meetings, jobs, speakers, segments, and runtime
+  status; no `audio_path`, embeddings, SQL, ASR URL, or keys reach the WebView.
+- `UiError { code }` with stable `snake_case` codes and RU/EN translations.
+- Import through the system dialog and drag-and-drop using
+  `tauri-plugin-dialog`; `uuid`-based `mtg_` meeting IDs and best-effort WAV
+  cleanup when the database insert fails.
+- Single background worker thread that drains `queue::run_next`, wakes on
+  `Worker::notify`, and waits on a condition variable for retries.
+- Meeting list with title, date, duration, status, progress, stage, and
+  attempts; one-second polling only while work is active.
+- Meeting card with metadata, speaker names or local labels, ASR
+  provider/model, retention deadline, transcript, and diagnostics for failed
+  jobs.
+- Audio playback through the Tauri asset protocol scoped to
+  `$APPDATA/audio/**`, with click-to-seek and active-row highlighting;
+  transcripts remain available after retention removes the WAV.
+- `JobsRepo::latest_for_meeting`, ADR 0006, and README EN/RU updates for the
+  first UI and worker.
 
 ### Changed
 
