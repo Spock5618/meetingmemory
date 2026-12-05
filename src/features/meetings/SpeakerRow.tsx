@@ -12,14 +12,19 @@ interface SpeakerRowProps {
   meetingId: string;
   speaker: SpeakerView;
   audioAvailable: boolean;
+  diarizerConfigured: boolean;
   busy: boolean;
   blocked: boolean;
+  selected: boolean;
+  onSelect: (checked: boolean) => void;
   onAssign: (localLabel: string, personId: string) => void;
   onCreate: (localLabel: string, name: string | null) => void;
   onRename: (localLabel: string, name: string) => void;
   onUnknown: (localLabel: string) => void;
   onAddProfile: (localLabel: string) => void;
   onPlayExcerpt: (startMs: number, endMs: number) => void;
+  onSplit: (localLabel: string) => void;
+  onUnmatch: (localLabel: string) => void;
 }
 
 function percent(value: number | null): string | null {
@@ -30,14 +35,19 @@ export function SpeakerRow({
   meetingId,
   speaker,
   audioAvailable,
+  diarizerConfigured,
   busy,
   blocked,
+  selected,
+  onSelect,
   onAssign,
   onCreate,
   onRename,
   onUnknown,
   onAddProfile,
   onPlayExcerpt,
+  onSplit,
+  onUnmatch,
 }: SpeakerRowProps) {
   const { t } = useTranslation();
   const [name, setName] = useState(speaker.name ?? "");
@@ -58,6 +68,18 @@ export function SpeakerRow({
     speaker.status === "unknown";
   const canCreate =
     speaker.status === "needs_review" || speaker.status === "unknown";
+  const canUnmatch =
+    speaker.status === "auto" ||
+    speaker.status === "confirmed" ||
+    speaker.status === "new";
+  const canSplit = speaker.turns.length >= 2;
+  const splitEnabled = canSplit && audioAvailable && diarizerConfigured;
+  const splitUnavailableHint =
+    canSplit && !splitEnabled
+      ? !audioAvailable
+        ? t("speakerReview.splitAudioUnavailable")
+        : t("speakerReview.splitModelUnavailable")
+      : null;
   const profileAddHint =
     speaker.profileAdd === "speech_too_short"
       ? t("speakerReview.profile_speech_too_short")
@@ -80,6 +102,15 @@ export function SpeakerRow({
       className="flex flex-col gap-3 rounded-lg border p-3"
       aria-label={displayName}
     >
+      <label className="flex items-center gap-2 text-xs text-muted-foreground">
+        <input
+          type="checkbox"
+          checked={selected}
+          disabled={disabled}
+          onChange={(event) => onSelect(event.target.checked)}
+        />
+        {t("speakerReview.selectSpeaker", { name: displayName })}
+      </label>
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex items-center gap-2">
           <span
@@ -356,6 +387,39 @@ export function SpeakerRow({
           }}
           onCancel={() => setShowNew(false)}
         />
+      ) : null}
+
+      {canSplit || canUnmatch ? (
+        <div className="flex flex-wrap gap-2">
+          {canSplit ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={disabled || !splitEnabled}
+              onClick={() => onSplit(speaker.localLabel)}
+            >
+              {t("speakerReview.split")}
+            </Button>
+          ) : null}
+          {canUnmatch ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => onUnmatch(speaker.localLabel)}
+            >
+              {t("speakerReview.unmatch")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+
+      {splitUnavailableHint ? (
+        <p className="text-xs text-muted-foreground" role="note">
+          {splitUnavailableHint}
+        </p>
       ) : null}
 
       {blocked ? (

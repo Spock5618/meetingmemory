@@ -17,17 +17,17 @@ use crate::db::history::HistoryRepo;
 use crate::db::meeting_speakers::{MeetingSpeakersRepo, NewMeetingSpeaker, SpeakerLinkUpdate};
 use crate::db::meetings::MeetingsRepo;
 use crate::db::models::{
-    Candidate as DbCandidate, EmbeddingModel, HistoryAction, HistoryActor, LinkSource,
-    ProfileStatus, SpeakerLinkEventDraft, SpeakerStatus,
+    EmbeddingModel, HistoryAction, HistoryActor, LinkSource, ProfileStatus, SpeakerLinkEventDraft,
+    SpeakerStatus,
 };
 use crate::db::people::{NewPerson, PeopleRepo};
 use crate::db::profiles::{NewVoiceProfile, VoiceProfilesRepo};
 use crate::db::settings::SettingsRepo;
 use crate::diarize::{Cluster, Diarization};
 
+use super::apply::{apply_auto, apply_review, apply_unknown};
 use super::error::{IdentityError, IdentityResult};
-use super::matching::{Candidate, MatchDecision, MatchResult, match_cluster};
-use super::math::round6;
+use super::matching::{MatchDecision, MatchResult, match_cluster};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct RegistrationSummary {
@@ -127,56 +127,6 @@ fn register_in(
     Ok(summary)
 }
 
-fn apply_auto(
-    conn: &Connection,
-    cluster: &crate::db::models::MeetingSpeaker,
-    result: &MatchResult,
-    at: &str,
-) -> IdentityResult<()> {
-    let Some(person_id) = result.person_id.clone() else {
-        return Err(IdentityError::invalid("auto decision requires a person_id"));
-    };
-    let Some(profile_id) = result.profile_id.clone() else {
-        return Err(IdentityError::invalid(
-            "auto decision requires a profile_id",
-        ));
-    };
-    let Some(score) = result.score else {
-        return Err(IdentityError::invalid("auto decision requires a score"));
-    };
-    let score = round6(score);
-    let runner_up = result.runner_up.map(round6);
-    let margin = result.margin.map(round6);
-
-    let update = SpeakerLinkUpdate {
-        profile_id: Some(profile_id.clone()),
-        person_id: Some(person_id.clone()),
-        confidence: Some(score),
-        runner_up,
-        margin,
-        candidates: Vec::new(),
-        status: SpeakerStatus::Auto,
-        link_source: Some(LinkSource::Auto),
-        updated_at: at.to_string(),
-    };
-    let event = SpeakerLinkEventDraft {
-        at: at.to_string(),
-        action: HistoryAction::Match,
-        actor: HistoryActor::Auto,
-        meeting_speaker_id: Some(cluster.id.clone()),
-        person_id: Some(person_id.clone()),
-        payload: json!({
-            "source": "auto",
-            "profile_id": profile_id,
-            "score": score,
-            "runner_up": runner_up,
-            "margin": margin,
-        }),
-    };
-    MeetingSpeakersRepo::update_link_in(conn, &cluster.id, &update, Some(&event))?;
-    Ok(())
-}
-
 fn apply_new(
     conn: &Connection,
     cluster: &crate::db::models::MeetingSpeaker,
@@ -267,58 +217,6 @@ fn apply_new(
     }
 
     Ok(created_profile)
-}
-
-fn apply_review(
-    conn: &Connection,
-    cluster: &crate::db::models::MeetingSpeaker,
-    result: &MatchResult,
-    at: &str,
-) -> IdentityResult<()> {
-    let update = SpeakerLinkUpdate {
-        profile_id: None,
-        person_id: None,
-        confidence: result.score.map(round6),
-        runner_up: result.runner_up.map(round6),
-        margin: result.margin.map(round6),
-        candidates: to_db_candidates(&result.candidates),
-        status: SpeakerStatus::NeedsReview,
-        link_source: None,
-        updated_at: at.to_string(),
-    };
-    MeetingSpeakersRepo::update_link_in(conn, &cluster.id, &update, None)?;
-    Ok(())
-}
-
-fn apply_unknown(
-    conn: &Connection,
-    cluster: &crate::db::models::MeetingSpeaker,
-    at: &str,
-) -> IdentityResult<()> {
-    let update = SpeakerLinkUpdate {
-        profile_id: None,
-        person_id: None,
-        confidence: None,
-        runner_up: None,
-        margin: None,
-        candidates: Vec::new(),
-        status: SpeakerStatus::Unknown,
-        link_source: None,
-        updated_at: at.to_string(),
-    };
-    MeetingSpeakersRepo::update_link_in(conn, &cluster.id, &update, None)?;
-    Ok(())
-}
-
-fn to_db_candidates(candidates: &[Candidate]) -> Vec<DbCandidate> {
-    candidates
-        .iter()
-        .map(|candidate| DbCandidate {
-            person_id: candidate.person_id.clone(),
-            profile_id: candidate.profile_id.clone(),
-            score: round6(candidate.score),
-        })
-        .collect()
 }
 
 fn validate_diarization(diarization: &Diarization) -> IdentityResult<EmbeddingModel> {

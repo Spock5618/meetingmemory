@@ -22,10 +22,11 @@ use crate::queue;
 use crate::worker::Worker;
 
 pub use dto::{
-    AddSpeakerProfileResult, CandidateView, ExcerptView, JobView, MeetingDetail, MeetingListItem,
-    MeetingView, MergePeopleResult, PersonClusterView, PersonDetail, PersonListItem,
-    PersonMatchView, PersonMeetingView, PersonUpdateInput, PersonView, ProfileAddStatus,
-    ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView, VoiceProfileView,
+    AddSpeakerProfileResult, CandidateView, ClusterEditResult, ExcerptView, JobView, MeetingDetail,
+    MeetingListItem, MeetingView, MergePeopleResult, PersonClusterView, PersonDetail,
+    PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput, PersonView,
+    ProfileAddStatus, ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView, TimeRangeInput,
+    TurnView, VoiceProfileView,
 };
 pub use error::{UiError, UiErrorCode};
 
@@ -141,6 +142,52 @@ pub fn mark_speaker_unknown(
     db: tauri::State<'_, Database>,
 ) -> Result<MeetingDetail, UiError> {
     service::mark_speaker_unknown(&db, &meeting_id, &local_label, &queue::now_rfc3339())
+}
+
+#[tauri::command]
+pub fn merge_speakers(
+    meeting_id: String,
+    local_labels: Vec<String>,
+    db: tauri::State<'_, Database>,
+) -> Result<ClusterEditResult, UiError> {
+    service::merge_speakers(&db, &meeting_id, &local_labels, &queue::now_rfc3339())
+}
+
+/// Split recomputes range embeddings from the WAV, so it runs off the UI
+/// thread. The diarizer session is already serialized by its own mutex.
+#[tauri::command]
+pub async fn split_speaker(
+    app: tauri::AppHandle,
+    meeting_id: String,
+    local_label: String,
+    ranges: Vec<TimeRangeInput>,
+) -> Result<ClusterEditResult, UiError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Database>();
+        let audio = app.state::<AudioImporter>();
+        let diarizer = app.state::<Option<Diarizer>>();
+        let now = queue::now_rfc3339();
+        service::split_speaker(
+            &db,
+            &audio,
+            diarizer.as_ref(),
+            &meeting_id,
+            &local_label,
+            &ranges,
+            &now,
+        )
+    })
+    .await
+    .map_err(|_| UiError::internal())?
+}
+
+#[tauri::command]
+pub fn unmatch_speaker(
+    meeting_id: String,
+    local_label: String,
+    db: tauri::State<'_, Database>,
+) -> Result<MeetingDetail, UiError> {
+    service::unmatch_speaker(&db, &meeting_id, &local_label, &queue::now_rfc3339())
 }
 
 #[tauri::command]

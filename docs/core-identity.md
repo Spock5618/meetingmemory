@@ -21,8 +21,9 @@
 > `ClusterTooShort` … `ClusterModelMismatch`), а `register_diarization`
 > применяет решение в одной транзакции. Причина отклонения от чистого TS —
 > `docs/adr/0002-identity-in-rust.md`. `mergeClusters`/`splitCluster`/
-> `unmatch`/`mergePeople` пока не реализованы (TASK-018); `src/core/identity`
-> остаётся заглушкой.
+> `unmatch` реализованы в Rust `identity/clusters.rs` (TASK-018, ADR 0009), а
+> `mergePeople` — в `identity/people.rs` (TASK-017, ADR 0008);
+> `src/core/identity` остаётся языко-независимым контрактом-заглушкой.
 
 ---
 
@@ -406,8 +407,8 @@ auto_profile_allowed = true
 (создание нового человека) и `rename` (подпись имени) реализованы в Rust
 `identity/manual.rs` вместе с `mark_unknown`; команды моста —
 `assign_speaker`, `create_speaker_person`, `rename_speaker_person`,
-`mark_speaker_unknown` и `search_people`. Merge/split кластеров, `unmatch` и
-merge людей остаются вне TASK-016 и относятся к TASK-018.
+`mark_speaker_unknown` и `search_people`. Merge/split кластеров и `unmatch`
+реализованы в TASK-018 (ADR 0009), merge людей — в TASK-017 (ADR 0008).
 
 ## Примечание к реализации TASK-017
 
@@ -415,8 +416,8 @@ merge людей остаются вне TASK-016 и относятся к TASK-
 реализованы в Rust `identity/people.rs` (ADR 0008), а не в `src/core/identity`.
 Merge и удаление пишут `people`, `voice_profiles`, `meeting_speakers` и
 историю одной транзакцией; `src/core/identity` остаётся контрактом-заглушкой.
-`mergeClusters`, `splitCluster` и `unmatch` по-прежнему относятся к
-TASK-018.
+`mergeClusters`, `splitCluster` и `unmatch` реализованы в Rust
+`identity/clusters.rs` (TASK-018, ADR 0009).
 
 ## 4. `mergeClusters`
 

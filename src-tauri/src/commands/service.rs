@@ -23,6 +23,8 @@ use crate::db::models::{
 use crate::db::people::PeopleRepo;
 use crate::db::segments::SegmentsRepo;
 use crate::db::settings::SettingsRepo;
+use crate::diarize::{DiarizeError, Diarizer};
+use crate::identity::clusters;
 use crate::identity::manual;
 use crate::identity::math::cosine;
 use crate::identity::people::{self as people_directory, PersonUpdate};
@@ -30,10 +32,11 @@ use crate::queue;
 use crate::retention::{self, RetentionSettings};
 
 use super::dto::{
-    AddSpeakerProfileResult, CandidateView, ExcerptView, JobView, MeetingDetail, MeetingListItem,
-    MeetingView, MergePeopleResult, PersonClusterView, PersonDetail, PersonListItem,
-    PersonMatchView, PersonMeetingView, PersonUpdateInput, PersonView, ProfileAddStatus,
-    ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView, VoiceProfileView,
+    AddSpeakerProfileResult, CandidateView, ClusterEditResult, ExcerptView, JobView, MeetingDetail,
+    MeetingListItem, MeetingView, MergePeopleResult, PersonClusterView, PersonDetail,
+    PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput, PersonView,
+    ProfileAddStatus, ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView, TimeRangeInput,
+    TurnView, VoiceProfileView,
 };
 use super::error::{UiError, UiErrorCode};
 
@@ -108,6 +111,102 @@ pub fn mark_speaker_unknown(
 ) -> Result<MeetingDetail, UiError> {
     ensure_valid_id(meeting_id)?;
     manual::mark_unknown(db, meeting_id, local_label, now).map_err(UiError::from_identity)?;
+    meeting_detail(db, meeting_id)
+}
+
+/// Merge two or more clusters of one meeting and return the refreshed card.
+pub fn merge_speakers(
+    db: &Database,
+    meeting_id: &str,
+    local_labels: &[String],
+    now: &str,
+) -> Result<ClusterEditResult, UiError> {
+    ensure_valid_id(meeting_id)?;
+    let outcome = clusters::merge_clusters(db, meeting_id, local_labels, now)
+        .map_err(UiError::from_identity)?;
+    let detail = meeting_detail(db, meeting_id)?;
+    Ok(ClusterEditResult {
+        detail,
+        local_labels: vec![outcome.target_label],
+    })
+}
+
+/// Split one cluster into ranges, recomputing embeddings from the normalized
+/// WAV. This is the only cluster edit that needs audio and the diarizer.
+pub fn split_speaker(
+    db: &Database,
+    audio: &AudioImporter,
+    diarizer: Option<&Diarizer>,
+    meeting_id: &str,
+    local_label: &str,
+    ranges: &[TimeRangeInput],
+    now: &str,
+) -> Result<ClusterEditResult, UiError> {
+    ensure_valid_id(meeting_id)?;
+    let time_ranges: Vec<crate::db::models::TimeRange> = ranges
+        .iter()
+        .map(|range| crate::db::models::TimeRange {
+            start_ms: range.start_ms,
+            end_ms: range.end_ms,
+        })
+        .collect();
+    let plan = clusters::prepare_split(db, meeting_id, local_label, &time_ranges)
+        .map_err(UiError::from_identity)?;
+
+    let meeting = db
+        .with_conn(|conn| MeetingsRepo::get(conn, meeting_id))?
+        .ok_or_else(|| UiError::new(UiErrorCode::MeetingNotFound))?;
+    if meeting.audio_path.is_none() {
+        return Err(UiError::new(UiErrorCode::SplitAudioUnavailable));
+    }
+
+    let audio_dir = audio.audio_dir();
+    let path = audio_dir.join(format!("{meeting_id}.wav"));
+    if path.parent() != Some(audio_dir.as_path()) {
+        return Err(UiError::new(UiErrorCode::SplitAudioUnavailable));
+    }
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_file() => {}
+        _ => return Err(UiError::new(UiErrorCode::SplitAudioUnavailable)),
+    }
+
+    let diarizer = diarizer.ok_or_else(|| UiError::new(UiErrorCode::DiarizerNotConfigured))?;
+    let config = diarizer.config();
+    if config.embedding_model_id != plan.source_model
+        || config.model_version != plan.source_model_version
+    {
+        return Err(UiError::new(UiErrorCode::ModelMismatch));
+    }
+
+    let embeddings = diarizer
+        .embed_ranges(&path, &plan.ranges)
+        .map_err(|error| match error {
+            DiarizeError::FileNotFound
+            | DiarizeError::FileNotFile
+            | DiarizeError::FileEmpty
+            | DiarizeError::Io(_) => UiError::new(UiErrorCode::SplitAudioUnavailable),
+            DiarizeError::ModelMismatch(_) => UiError::new(UiErrorCode::ModelMismatch),
+            _ => UiError::new(UiErrorCode::SplitFailed),
+        })?;
+
+    let outcome =
+        clusters::apply_split(db, &plan, &embeddings, now).map_err(UiError::from_identity)?;
+    let detail = meeting_detail(db, meeting_id)?;
+    Ok(ClusterEditResult {
+        detail,
+        local_labels: outcome.new_labels,
+    })
+}
+
+/// Detach a cluster from its person and profile without touching either.
+pub fn unmatch_speaker(
+    db: &Database,
+    meeting_id: &str,
+    local_label: &str,
+    now: &str,
+) -> Result<MeetingDetail, UiError> {
+    ensure_valid_id(meeting_id)?;
+    clusters::unmatch_cluster(db, meeting_id, local_label, now).map_err(UiError::from_identity)?;
     meeting_detail(db, meeting_id)
 }
 
@@ -363,6 +462,14 @@ fn build_meeting_detail(
             color,
             candidates,
             excerpt,
+            turns: cluster
+                .turns
+                .iter()
+                .map(|turn| TurnView {
+                    start_ms: turn.start_ms,
+                    end_ms: turn.end_ms,
+                })
+                .collect(),
             profile_eligibility,
             profile_add,
         });

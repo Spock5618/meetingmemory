@@ -1599,3 +1599,94 @@ fn manual_operations_require_a_known_cluster() {
         super::error::IdentityError::ClusterNotFound
     ));
 }
+
+#[test]
+fn manual_apply_auto_uses_the_same_match_payload_as_registration() {
+    use super::apply::apply_auto;
+
+    let db = Database::open_in_memory().expect("open");
+    create_meeting(&db, "meeting_01");
+    let person_id = store_person(&db, "Person A", &[]);
+    store_profile(&db, &person_id, vec![1.0, 0.0], 130_000);
+    let profile_id = db
+        .with_conn(|conn| VoiceProfilesRepo::list_all(conn))
+        .expect("profiles")
+        .into_iter()
+        .next()
+        .expect("profile")
+        .id;
+    db.with_conn(|conn| {
+        SettingsRepo::set_active_model_in(
+            conn,
+            Some(&EmbeddingModel {
+                model: MODEL.to_string(),
+                version: VERSION.to_string(),
+                dim: 2,
+            }),
+        )
+    })
+    .expect("model");
+
+    let diar = diarization(vec![diarize_cluster(
+        "SPK_00",
+        130_000,
+        0.9,
+        vec![1.0, 0.0],
+        5,
+    )]);
+    register_diarization(&db, "meeting_01", &diar, AT).expect("register");
+    let registered_payload = db
+        .with_conn(|conn| HistoryRepo::list_recent(conn, 10))
+        .expect("history")
+        .into_iter()
+        .find(|event| event.action == HistoryAction::Match)
+        .expect("registered match")
+        .payload;
+
+    create_meeting(&db, "meeting_02");
+    let cluster = db
+        .with_conn(|conn| {
+            MeetingSpeakersRepo::create(
+                conn,
+                &NewMeetingSpeaker {
+                    meeting_id: "meeting_02".to_string(),
+                    local_label: "SPK_00".to_string(),
+                    turns: vec![TimeRange {
+                        start_ms: 0,
+                        end_ms: 130_000,
+                    }],
+                    speech_ms: 130_000,
+                    samples: 5,
+                    embedding: vec![1.0, 0.0],
+                    model: MODEL.to_string(),
+                    model_version: VERSION.to_string(),
+                    quality: 0.9,
+                    created_at: AT.to_string(),
+                },
+            )
+        })
+        .expect("cluster");
+    let result = MatchResult {
+        decision: MatchDecision::Auto,
+        person_id: Some(person_id),
+        profile_id: Some(profile_id),
+        score: Some(1.0),
+        runner_up: None,
+        margin: None,
+        candidates: Vec::new(),
+        reasons: Vec::new(),
+        auto_profile_allowed: false,
+    };
+    db.with_conn(|conn| Ok(apply_auto(conn, &cluster, &result, AT)))
+        .expect("database")
+        .expect("apply");
+    let manual_payload = db
+        .with_conn(|conn| HistoryRepo::list_by_meeting_speaker(conn, &cluster.id, 10))
+        .expect("history")
+        .into_iter()
+        .find(|event| event.action == HistoryAction::Match)
+        .expect("manual match")
+        .payload;
+
+    assert_eq!(registered_payload, manual_payload);
+}

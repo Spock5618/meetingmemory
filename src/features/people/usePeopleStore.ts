@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
+import { registerPeopleRefresh } from "@/lib/people-refresh";
 
 import {
   deletePerson,
@@ -22,11 +23,13 @@ interface PeopleState {
   selectedId: string | null;
   detail: PersonDetail | null;
   query: string;
+  listLoaded: boolean;
   listLoading: boolean;
   detailLoading: boolean;
   busy: boolean;
   error: ErrorCode | null;
   loadPeople: (query?: string) => Promise<void>;
+  refreshIfLoaded: () => Promise<void>;
   selectPerson: (personId: string) => Promise<void>;
   updateSelected: (input: PersonUpdateInput) => Promise<void>;
   mergeSelected: (targetId: string) => Promise<void>;
@@ -53,7 +56,7 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
       if (request !== listRequest) {
         return people;
       }
-      set({ people, listLoading: false });
+      set({ people, listLoaded: true, listLoading: false });
       return people;
     } catch (error) {
       if (request === listRequest) {
@@ -68,6 +71,7 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
     selectedId: null,
     detail: null,
     query: "",
+    listLoaded: false,
     listLoading: false,
     detailLoading: false,
     busy: false,
@@ -77,6 +81,25 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
       const nextQuery = query ?? get().query;
       set({ query: nextQuery, error: null });
       await loadList(nextQuery);
+    },
+
+    refreshIfLoaded: async () => {
+      if (!get().listLoaded) {
+        return;
+      }
+      await loadList(get().query);
+      const personId = get().selectedId;
+      if (!personId) {
+        return;
+      }
+      try {
+        const detail = await getPerson(personId);
+        if (get().selectedId === personId) {
+          set({ detail });
+        }
+      } catch {
+        // The list is still fresh; keep the last good person card.
+      }
     },
 
     selectPerson: async (personId) => {
@@ -165,3 +188,7 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
     clearError: () => set({ error: null }),
   };
 });
+
+registerPeopleRefresh(() =>
+  usePeopleStore.getState().refreshIfLoaded(),
+);

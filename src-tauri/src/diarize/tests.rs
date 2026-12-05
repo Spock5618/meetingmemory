@@ -268,3 +268,155 @@ fn real_models_smoke() {
     assert!(!result.clusters.is_empty());
     assert!(result.model.dim > 0);
 }
+
+#[test]
+fn turn_windows_cover_the_turn_without_overlap() {
+    use crate::db::models::TimeRange;
+
+    let short = super::turn_windows(
+        &TimeRange {
+            start_ms: 0,
+            end_ms: 500,
+        },
+        1_000,
+        300,
+    )
+    .expect("short turn");
+    assert_eq!(short.len(), 1);
+
+    let exact = super::turn_windows(
+        &TimeRange {
+            start_ms: 0,
+            end_ms: 1_000,
+        },
+        1_000,
+        300,
+    )
+    .expect("exact turn");
+    assert_eq!(
+        exact,
+        vec![TimeRange {
+            start_ms: 0,
+            end_ms: 1_000
+        }]
+    );
+
+    let long = super::turn_windows(
+        &TimeRange {
+            start_ms: 2_000,
+            end_ms: 23_000,
+        },
+        10_000,
+        1_000,
+    )
+    .expect("long turn");
+    assert_eq!(long.len(), 3);
+    assert_eq!(long[0].start_ms, 2_000);
+    assert_eq!(long[2].end_ms, 23_000);
+    for window in &long {
+        assert!(window.end_ms - window.start_ms >= 1_000);
+        assert!(window.end_ms - window.start_ms <= 10_000);
+    }
+    for pair in long.windows(2) {
+        assert_eq!(pair[0].end_ms, pair[1].start_ms);
+    }
+}
+
+#[test]
+fn turn_windows_reject_invalid_inputs() {
+    use crate::db::models::TimeRange;
+
+    assert!(
+        super::turn_windows(
+            &TimeRange {
+                start_ms: 0,
+                end_ms: 0,
+            },
+            1_000,
+            100,
+        )
+        .is_err()
+    );
+    assert!(
+        super::turn_windows(
+            &TimeRange {
+                start_ms: -1,
+                end_ms: 1_000,
+            },
+            1_000,
+            100,
+        )
+        .is_err()
+    );
+    assert!(
+        super::turn_windows(
+            &TimeRange {
+                start_ms: 0,
+                end_ms: 1_000,
+            },
+            0,
+            100,
+        )
+        .is_err()
+    );
+    assert!(
+        super::turn_windows(
+            &TimeRange {
+                start_ms: 0,
+                end_ms: 11_000,
+            },
+            10_000,
+            6_000,
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn range_embedding_is_normalized_and_quality_is_mean_cosine() {
+    use crate::db::models::TimeRange;
+
+    let audio = amplitude_audio(1_000, 1_000);
+    let windows = [
+        TimeRange {
+            start_ms: 0,
+            end_ms: 1_000,
+        },
+        TimeRange {
+            start_ms: 1_000,
+            end_ms: 2_000,
+        },
+    ];
+    let mut embedder = MeanEmbedder;
+    let result = super::range_embedding(&mut embedder, &audio, &windows).expect("range");
+    assert_eq!(result.dim, 2);
+    assert_eq!(result.samples, 2);
+    let norm = result
+        .embedding
+        .iter()
+        .map(|value| f64::from(*value) * f64::from(*value))
+        .sum::<f64>()
+        .sqrt();
+    assert!((norm - 1.0).abs() < 1e-6);
+    assert!((result.quality - std::f64::consts::FRAC_1_SQRT_2).abs() < 1e-5);
+}
+
+#[test]
+fn range_embedding_rejects_windows_outside_the_audio_and_empty_ranges() {
+    use crate::db::models::TimeRange;
+
+    let audio = silent(1_000);
+    let mut embedder = MeanEmbedder;
+    assert!(
+        super::range_embedding(
+            &mut embedder,
+            &audio,
+            &[TimeRange {
+                start_ms: 900,
+                end_ms: 1_500,
+            }],
+        )
+        .is_err()
+    );
+    assert!(super::range_embedding(&mut embedder, &audio, &[]).is_err());
+}

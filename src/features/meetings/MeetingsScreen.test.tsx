@@ -4,6 +4,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
@@ -12,6 +13,8 @@ import { open } from "@tauri-apps/plugin-dialog";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import i18n from "@/i18n";
+import { usePeopleStore } from "@/features/people/usePeopleStore";
+
 import { MeetingsScreen } from "./MeetingsScreen";
 import { useMeetingsStore } from "./useMeetingsStore";
 import type {
@@ -94,6 +97,10 @@ function speakerView(overrides: Partial<SpeakerView> = {}): SpeakerView {
     color: null,
     candidates: [],
     excerpt: { startMs: 5_000, endMs: 12_000 },
+    turns: [
+      { startMs: 0, endMs: 30_000 },
+      { startMs: 40_000, endMs: 70_000 },
+    ],
     profileEligibility: "eligible",
     profileAdd: "not_linked",
     ...overrides,
@@ -243,6 +250,7 @@ describe("MeetingsScreen", () => {
           color: null,
           candidates: [],
           excerpt: { startMs: 0, endMs: 2_000 },
+          turns: [{ startMs: 0, endMs: 2_000 }],
           profileEligibility: "speech_too_short",
           profileAdd: "not_linked",
         },
@@ -1177,5 +1185,258 @@ describe("MeetingsScreen", () => {
     expect(
       screen.queryByRole("button", { name: "Запомнить этот голос" }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("cluster edits", () => {
+  it("merges selected clusters, clears the selection, and refreshes people", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const first = speakerView({ id: "ms_0001", localLabel: "SPK_00" });
+    const second = speakerView({
+      id: "ms_0002",
+      localLabel: "SPK_01",
+      turns: [{ startMs: 30_000, endMs: 60_000 }],
+    });
+    const merged = speakerView({
+      id: "ms_0003",
+      localLabel: "SPK_02",
+      turns: [
+        { startMs: 0, endMs: 30_000 },
+        { startMs: 30_000, endMs: 60_000 },
+      ],
+    });
+    const detail = detailFor(item, { speakers: [first, second] });
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detail,
+      meeting_audio_source: () => null,
+      merge_speakers: (args?: Record<string, unknown>) => {
+        expect(args).toEqual({
+          meetingId: "mtg_1",
+          localLabels: ["SPK_00", "SPK_01"],
+        });
+        return {
+          detail: detailFor(item, { speakers: [merged] }),
+          localLabels: ["SPK_02"],
+        };
+      },
+    });
+    const refresh = vi
+      .spyOn(usePeopleStore.getState(), "refreshIfLoaded")
+      .mockResolvedValue(undefined);
+
+    render(<MeetingsScreen />);
+    const boxes = await screen.findAllByRole("checkbox", { name: /Выбрать/ });
+    await user.click(boxes[0]!);
+    await user.click(boxes[1]!);
+    await user.click(
+      screen.getByRole("button", { name: "Объединить выбранные" }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Объединить спикеров")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Объединить" }));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("merge_speakers", {
+        meetingId: "mtg_1",
+        localLabels: ["SPK_00", "SPK_01"],
+      }),
+    );
+    expect(await screen.findByText("Кластеры объединены.")).toBeInTheDocument();
+    expect(refresh).toHaveBeenCalled();
+    expect(screen.getByText("Выбрано: 0")).toBeInTheDocument();
+  });
+
+  it("splits a cluster at a turn boundary", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const speaker = speakerView();
+    const first = speakerView({
+      id: "ms_0002",
+      localLabel: "SPK_01",
+      turns: [{ startMs: 0, endMs: 30_000 }],
+    });
+    const second = speakerView({
+      id: "ms_0003",
+      localLabel: "SPK_02",
+      turns: [{ startMs: 40_000, endMs: 70_000 }],
+    });
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => "/tmp/audio.wav",
+      split_speaker: (args?: Record<string, unknown>) => {
+        expect(args).toEqual({
+          meetingId: "mtg_1",
+          localLabel: "SPK_00",
+          ranges: [
+            { startMs: 0, endMs: 30_000 },
+            { startMs: 40_000, endMs: 70_000 },
+          ],
+        });
+        return {
+          detail: detailFor(item, { speakers: [first, second] }),
+          localLabels: ["SPK_01", "SPK_02"],
+        };
+      },
+    });
+
+    render(<MeetingsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Разделить" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("checkbox", {
+        name: "Начать новый кластер после 00:30",
+      }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Разделить" }));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("split_speaker", {
+        meetingId: "mtg_1",
+        localLabel: "SPK_00",
+        ranges: [
+          { startMs: 0, endMs: 30_000 },
+          { startMs: 40_000, endMs: 70_000 },
+        ],
+      }),
+    );
+    expect(await screen.findByText("Кластер разделён.")).toBeInTheDocument();
+  });
+
+  it("disables split when audio was deleted", async () => {
+    const item = meetingItem({ audioAvailable: false });
+    const speaker = speakerView();
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => null,
+    });
+
+    render(<MeetingsScreen />);
+    expect(
+      await screen.findByRole("button", { name: "Разделить" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText("Аудио удалено — разделение недоступно."),
+    ).toBeInTheDocument();
+  });
+
+  it("disables split when no diarization model is configured", async () => {
+    const item = meetingItem();
+    const speaker = speakerView();
+
+    mockInvoke({
+      runtime_status: () => ({ ...runtime, diarizerConfigured: false }),
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => "/tmp/audio.wav",
+    });
+
+    render(<MeetingsScreen />);
+    expect(
+      await screen.findByRole("button", { name: "Разделить" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText("Нужна модель диаризации."),
+    ).toBeInTheDocument();
+  });
+
+  it("unmatches a cluster and keeps the transcript", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const speaker = speakerView({
+      personId: "spk_0001",
+      profileId: "vp_0001",
+      name: "Person A",
+      status: "auto",
+      confidence: 0.9,
+    });
+    const rejected = {
+      ...speaker,
+      personId: null,
+      profileId: null,
+      name: null,
+      status: "rejected" as const,
+      confidence: null,
+    };
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => null,
+      unmatch_speaker: (args?: Record<string, unknown>) => {
+        expect(args).toEqual({ meetingId: "mtg_1", localLabel: "SPK_00" });
+        return detailFor(item, { speakers: [rejected] });
+      },
+    });
+    const refresh = vi
+      .spyOn(usePeopleStore.getState(), "refreshIfLoaded")
+      .mockResolvedValue(undefined);
+
+    render(<MeetingsScreen />);
+    await user.click(
+      await screen.findByRole("button", { name: "Отменить матч" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Отменить матч" }),
+    );
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("unmatch_speaker", {
+        meetingId: "mtg_1",
+        localLabel: "SPK_00",
+      }),
+    );
+    expect(await screen.findByText("Матч отменён.")).toBeInTheDocument();
+    expect(screen.getByText("Матч отклонён")).toBeInTheDocument();
+    expect(refresh).toHaveBeenCalled();
+  });
+
+  it("shows a localized meeting_busy error after a failed merge", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const first = speakerView({ id: "ms_0001", localLabel: "SPK_00" });
+    const second = speakerView({
+      id: "ms_0002",
+      localLabel: "SPK_01",
+      turns: [{ startMs: 30_000, endMs: 60_000 }],
+    });
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [first, second] }),
+      meeting_audio_source: () => null,
+      merge_speakers: () => {
+        throw { code: "meeting_busy" };
+      },
+    });
+
+    render(<MeetingsScreen />);
+    const boxes = await screen.findAllByRole("checkbox", { name: /Выбрать/ });
+    await user.click(boxes[0]!);
+    await user.click(boxes[1]!);
+    await user.click(
+      screen.getByRole("button", { name: "Объединить выбранные" }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Объединить" }));
+
+    expect(
+      await screen.findByText(
+        "Встреча обрабатывается. Дождитесь завершения.",
+      ),
+    ).toBeInTheDocument();
   });
 });

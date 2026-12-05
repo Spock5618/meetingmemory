@@ -66,6 +66,16 @@ export interface ExcerptView {
   endMs: number;
 }
 
+export interface TurnView {
+  startMs: number;
+  endMs: number;
+}
+
+export interface TimeRangeInput {
+  startMs: number;
+  endMs: number;
+}
+
 export interface CandidateView {
   personId: string;
   name: string | null;
@@ -86,6 +96,7 @@ export interface SpeakerView {
   color: string | null;
   candidates: CandidateView[];
   excerpt: ExcerptView | null;
+  turns: TurnView[];
   profileEligibility: ProfileEligibility;
   profileAdd: ProfileAddStatus;
 }
@@ -120,6 +131,11 @@ export interface AddSpeakerProfileResult {
   archivedProfileId: string | null;
 }
 
+export interface ClusterEditResult {
+  detail: MeetingDetail;
+  localLabels: string[];
+}
+
 export interface RuntimeStatus {
   asrConfigured: boolean;
   diarizerConfigured: boolean;
@@ -143,6 +159,15 @@ export const uiErrorCodes = [
   "audio_import_failed",
   "speaker_not_found",
   "speaker_not_assignable",
+  "meeting_busy",
+  "speaker_not_mergeable",
+  "speaker_turns_overlap",
+  "invalid_split_ranges",
+  "speaker_not_linked",
+  "speaker_changed",
+  "model_mismatch",
+  "split_audio_unavailable",
+  "split_failed",
   "person_not_found",
   "person_unavailable",
   "voice_profile_missing",

@@ -14,8 +14,22 @@ pub enum IdentityError {
     MeetingNotFound,
     #[error("meeting already has registered speaker clusters")]
     MeetingAlreadyRegistered,
+    #[error("the meeting is being processed and cannot be edited")]
+    MeetingBusy,
     #[error("meeting speaker cluster not found")]
     ClusterNotFound,
+    #[error("the speaker clusters belong to incompatible embedding models")]
+    ModelMismatch,
+    #[error("the speaker clusters cannot be merged")]
+    ClusterNotMergeable,
+    #[error("the speaker cluster turns overlap")]
+    TurnsOverlap,
+    #[error("the split ranges are invalid")]
+    InvalidSplitRanges,
+    #[error("the speaker cluster is not linked to a person")]
+    SpeakerNotLinked,
+    #[error("the speaker cluster changed while it was being edited")]
+    SpeakerChanged,
     #[error("meeting speaker cluster cannot be changed in its current status")]
     ClusterNotAssignable,
     #[error("person not found")]

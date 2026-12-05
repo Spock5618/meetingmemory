@@ -742,3 +742,69 @@ fn debug_and_errors_do_not_leak_transcript_text() {
     assert!(label_error.contains("SPK_99"));
     assert!(!label_error.contains("Sensitive"));
 }
+
+fn persisted_segment(
+    local_label: &str,
+    start_ms: i64,
+    end_ms: i64,
+    text: &str,
+    words: Vec<Word>,
+) -> crate::db::models::Segment {
+    crate::db::models::Segment {
+        id: 0,
+        meeting_id: MEETING.to_string(),
+        start_ms,
+        end_ms,
+        local_label: local_label.to_string(),
+        text: text.to_string(),
+        words,
+    }
+}
+
+#[test]
+fn reassign_segments_splits_words_at_a_new_cluster_boundary() {
+    let segment = persisted_segment(
+        "SPK_00",
+        9_000,
+        11_000,
+        "left right",
+        vec![word("left", 9_000, 9_800), word("right", 10_200, 11_000)],
+    );
+    let turns = [turn("SPK_10", 0, 10_000), turn("SPK_11", 10_000, 20_000)];
+    let rebuilt = reassign_segments(&[segment], &turns).expect("reassign");
+    assert_eq!(rebuilt.len(), 2);
+    assert_eq!(rebuilt[0].local_label, "SPK_10");
+    assert_eq!(rebuilt[0].text, "left");
+    assert_eq!(rebuilt[1].local_label, "SPK_11");
+    assert_eq!(rebuilt[1].text, "right");
+    assert_eq!(rebuilt[0].start_ms, 9_000);
+    assert_eq!(rebuilt[1].end_ms, 11_000);
+}
+
+#[test]
+fn reassign_segments_keeps_a_fallback_segment_whole() {
+    let segment = persisted_segment("SPK_00", 8_000, 13_000, "Synthetic text", Vec::new());
+    let turns = [turn("SPK_10", 0, 10_000), turn("SPK_11", 10_000, 20_000)];
+    let rebuilt = reassign_segments(&[segment], &turns).expect("reassign");
+    assert_eq!(rebuilt.len(), 1);
+    assert_eq!(rebuilt[0].local_label, "SPK_11");
+    assert_eq!(rebuilt[0].text, "Synthetic text");
+    assert_eq!(rebuilt[0].start_ms, 8_000);
+    assert_eq!(rebuilt[0].end_ms, 13_000);
+}
+
+#[test]
+fn reassign_segments_splits_on_a_long_pause() {
+    let segment = persisted_segment(
+        "SPK_00",
+        0,
+        5_000,
+        "first second",
+        vec![word("first", 0, 500), word("second", 3_000, 3_500)],
+    );
+    let turns = [turn("SPK_10", 0, 10_000)];
+    let rebuilt = reassign_segments(&[segment], &turns).expect("reassign");
+    assert_eq!(rebuilt.len(), 2);
+    assert_eq!(rebuilt[0].text, "first");
+    assert_eq!(rebuilt[1].text, "second");
+}

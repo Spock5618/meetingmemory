@@ -146,10 +146,19 @@ fn load_meeting(db: &Database, meeting_id: &str) -> Result<Meeting, PipelineErro
         .ok_or(PipelineError::MeetingNotFound)
 }
 
-fn registered_turns(db: &Database, meeting_id: &str) -> Result<Vec<Turn>, PipelineError> {
+pub(crate) fn registered_turns(
+    db: &Database,
+    meeting_id: &str,
+) -> Result<Vec<Turn>, PipelineError> {
     let clusters = db.with_conn(|conn| MeetingSpeakersRepo::list_by_meeting(conn, meeting_id))?;
     let mut turns = Vec::new();
     for cluster in clusters {
+        // After a manual merge/split the old clusters stay in the table as
+        // `superseded` history. A retry must reuse only live labels; otherwise
+        // it would relabel words back to retired clusters.
+        if cluster.status == crate::db::models::SpeakerStatus::Superseded {
+            continue;
+        }
         for range in cluster.turns {
             turns.push(Turn {
                 start_ms: range.start_ms,

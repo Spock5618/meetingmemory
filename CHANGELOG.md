@@ -185,6 +185,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ADR 0008, README EN/RU, project plan, identity docs, and tests for the
   directory, merge/delete rules, profile limits, DTOs, navigation, and
   profile-add gates.
+- Rust `identity/clusters` operations: merge 2–16 clusters, two-phase split
+  with range embeddings recomputed from the WAV, and unmatch; all writes share
+  one SQLite transaction and are blocked while a job is active.
+- `Diarizer::embed_ranges` and balanced turn windows, `align::reassign_segments`
+  for word-accurate transcript relabelling, and repository helpers for
+  `superseded`, relabel, insert, and delete.
+- Tauri commands `merge_speakers`, `split_speaker` (async, `spawn_blocking`),
+  and `unmatch_speaker`; `SpeakerView.turns`, `ClusterEditResult`, and new
+  stable error codes without embeddings, audio paths, SQL, or keys.
+- Speaker selection, merge/split/unmatch dialogs, localized success and error
+  messages, `refreshIfLoaded` for the people directory, and frontend tests for
+  selection, dialogs, disabled split states, and unmatch.
+- Queue retries now ignore `superseded` clusters so a retry cannot relabel words
+  back to retired clusters.
+- ADR 0009, README EN/RU, project plan, identity docs, and tests for merge,
+  split, unmatch, labels/IDs, transcript reassignment, DTOs, and UI.
 
 ### Changed
 

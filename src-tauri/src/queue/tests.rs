@@ -734,3 +734,55 @@ fn missing_audio_file_fails_job() {
     assert!(error.contains("audio file is missing"));
     assert!(!error.contains("synthetic"));
 }
+
+#[test]
+fn registered_turns_ignore_superseded_clusters() {
+    use crate::db::meeting_speakers::NewMeetingSpeaker;
+
+    let db = setup_db(None);
+    db.with_conn(|conn| {
+        let live = MeetingSpeakersRepo::create(
+            conn,
+            &NewMeetingSpeaker {
+                meeting_id: MEETING.to_string(),
+                local_label: "SPK_00".to_string(),
+                turns: vec![TimeRange {
+                    start_ms: 0,
+                    end_ms: 1_000,
+                }],
+                speech_ms: 1_000,
+                samples: 1,
+                embedding: vec![1.0, 0.0],
+                model: "synthetic".to_string(),
+                model_version: "1".to_string(),
+                quality: 0.9,
+                created_at: AT.to_string(),
+            },
+        )?;
+        let retired = MeetingSpeakersRepo::create(
+            conn,
+            &NewMeetingSpeaker {
+                meeting_id: MEETING.to_string(),
+                local_label: "SPK_01".to_string(),
+                turns: vec![TimeRange {
+                    start_ms: 1_000,
+                    end_ms: 2_000,
+                }],
+                speech_ms: 1_000,
+                samples: 1,
+                embedding: vec![0.0, 1.0],
+                model: "synthetic".to_string(),
+                model_version: "1".to_string(),
+                quality: 0.9,
+                created_at: AT.to_string(),
+            },
+        )?;
+        MeetingSpeakersRepo::supersede_in(conn, &retired.id, std::slice::from_ref(&live.id), AT)?;
+        Ok(())
+    })
+    .expect("fixture");
+
+    let turns = super::pipeline::registered_turns(&db, MEETING).expect("turns");
+    assert_eq!(turns.len(), 1);
+    assert_eq!(turns[0].local_label, "SPK_00");
+}

@@ -773,6 +773,13 @@ fn speaker_view_has_excerpt_candidates_and_deterministic_order() {
     );
     assert_eq!(speaker.margin, Some(0.15));
     assert_eq!(speaker.quality, 0.9);
+    assert_eq!(
+        speaker.turns,
+        vec![super::dto::TurnView {
+            start_ms: 0,
+            end_ms: 20_000,
+        }]
+    );
 
     let serialized = serde_json::to_value(&detail).expect("serialize");
     let text = serialized.to_string();
@@ -780,6 +787,8 @@ fn speaker_view_has_excerpt_candidates_and_deterministic_order() {
     assert!(!text.contains("audio_path"));
     assert!(!text.contains("audioPath"));
     assert!(!text.contains("words"));
+    assert!(text.contains("turns"));
+    assert!(text.contains("startMs"));
 }
 
 #[test]
@@ -1298,6 +1307,222 @@ fn profile_add_status_and_command_follow_gates() {
 }
 
 #[test]
+fn merge_speakers_returns_a_safe_detail_and_relabels_segments() {
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(&db, new_meeting(MEETING, AT, MeetingStatus::Ready, None));
+    db.with_conn(|conn| {
+        MeetingSpeakersRepo::create(
+            conn,
+            &cluster_with_turns(
+                "SPK_00",
+                vec![TimeRange {
+                    start_ms: 0,
+                    end_ms: 10_000,
+                }],
+                10_000,
+                0.9,
+            ),
+        )?;
+        MeetingSpeakersRepo::create(
+            conn,
+            &cluster_with_turns(
+                "SPK_01",
+                vec![TimeRange {
+                    start_ms: 10_000,
+                    end_ms: 20_000,
+                }],
+                10_000,
+                0.8,
+            ),
+        )?;
+        SegmentsRepo::replace_for_meeting(
+            conn,
+            MEETING,
+            &[
+                NewSegment {
+                    start_ms: 0,
+                    end_ms: 10_000,
+                    local_label: "SPK_00".to_string(),
+                    text: "first".to_string(),
+                    words: Vec::new(),
+                },
+                NewSegment {
+                    start_ms: 10_000,
+                    end_ms: 20_000,
+                    local_label: "SPK_01".to_string(),
+                    text: "second".to_string(),
+                    words: Vec::new(),
+                },
+            ],
+        )
+    })
+    .expect("fixture");
+
+    let result = service::merge_speakers(
+        &db,
+        MEETING,
+        &["SPK_00".to_string(), "SPK_01".to_string()],
+        LATER,
+    )
+    .expect("merge");
+    assert_eq!(result.local_labels, vec!["SPK_02".to_string()]);
+    assert_eq!(result.detail.speakers.len(), 3);
+    assert_eq!(result.detail.segments.len(), 2);
+    assert!(
+        result
+            .detail
+            .segments
+            .iter()
+            .all(|segment| segment.local_label == "SPK_02")
+    );
+
+    let serialized = serde_json::to_value(&result).expect("serialize");
+    let text = serialized.to_string();
+    assert!(text.contains("localLabels"));
+    assert!(!text.contains("embedding"));
+    assert!(!text.contains("audioPath"));
+    assert!(!text.contains("audio_path"));
+}
+
+#[test]
+fn unmatch_speaker_keeps_the_person_and_profile() {
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(&db, new_meeting(MEETING, AT, MeetingStatus::Ready, None));
+    db.with_conn(|conn| {
+        let person = PeopleRepo::create(
+            conn,
+            &NewPerson {
+                display_name: Some("Person A".to_string()),
+                aliases: Vec::new(),
+                notes: None,
+                color: None,
+                created_at: AT.to_string(),
+            },
+        )?;
+        let profile = VoiceProfilesRepo::create(
+            conn,
+            &NewVoiceProfile {
+                person_id: person.id.clone(),
+                embedding: vec![1.0, 0.0],
+                model: "synthetic".to_string(),
+                model_version: "1".to_string(),
+                source_meeting_id: None,
+                speech_ms: 60_000,
+                samples: 2,
+                quality: 0.9,
+                status: ProfileStatus::Active,
+                created_at: AT.to_string(),
+                rejected_at: None,
+            },
+        )?;
+        let cluster = MeetingSpeakersRepo::create(
+            conn,
+            &cluster_with_turns(
+                "SPK_00",
+                vec![TimeRange {
+                    start_ms: 0,
+                    end_ms: 10_000,
+                }],
+                10_000,
+                0.9,
+            ),
+        )?;
+        MeetingSpeakersRepo::update_link_in(
+            conn,
+            &cluster.id,
+            &SpeakerLinkUpdate {
+                profile_id: Some(profile.id),
+                person_id: Some(person.id),
+                confidence: Some(0.9),
+                runner_up: None,
+                margin: None,
+                candidates: Vec::new(),
+                status: SpeakerStatus::Auto,
+                link_source: Some(LinkSource::Auto),
+                updated_at: AT.to_string(),
+            },
+            None,
+        )?;
+        Ok(())
+    })
+    .expect("fixture");
+
+    let detail = service::unmatch_speaker(&db, MEETING, "SPK_00", LATER).expect("unmatch");
+    assert_eq!(detail.speakers[0].status, SpeakerStatus::Rejected);
+    assert!(detail.speakers[0].person_id.is_none());
+    db.with_conn(|conn| {
+        assert_eq!(PeopleRepo::list(conn, false)?.len(), 1);
+        assert_eq!(VoiceProfilesRepo::list_all(conn)?.len(), 1);
+        Ok(())
+    })
+    .expect("people kept");
+}
+
+#[test]
+fn split_speaker_explains_missing_audio_and_diarizer() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let importer = AudioImporter::new(directory.path().join("appdata"));
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(&db, new_meeting(MEETING, AT, MeetingStatus::Ready, None));
+    db.with_conn(|conn| {
+        MeetingSpeakersRepo::create(
+            conn,
+            &cluster_with_turns(
+                "SPK_00",
+                vec![
+                    TimeRange {
+                        start_ms: 0,
+                        end_ms: 10_000,
+                    },
+                    TimeRange {
+                        start_ms: 10_000,
+                        end_ms: 20_000,
+                    },
+                ],
+                20_000,
+                0.9,
+            ),
+        )?;
+        Ok(())
+    })
+    .expect("cluster");
+    let ranges = [
+        super::dto::TimeRangeInput {
+            start_ms: 0,
+            end_ms: 10_000,
+        },
+        super::dto::TimeRangeInput {
+            start_ms: 10_000,
+            end_ms: 20_000,
+        },
+    ];
+
+    let error = service::split_speaker(&db, &importer, None, MEETING, "SPK_00", &ranges, LATER)
+        .expect_err("audio reference missing");
+    assert_eq!(error.code, UiErrorCode::SplitAudioUnavailable);
+
+    db.with_conn(|conn| {
+        MeetingsRepo::get(conn, MEETING)?.expect("meeting");
+        conn.execute(
+            "UPDATE meetings SET audio_path = ?1 WHERE id = ?2",
+            rusqlite::params!["synthetic/meeting_01.wav", MEETING],
+        )?;
+        Ok(())
+    })
+    .expect("audio path");
+    fs::create_dir_all(importer.audio_dir()).expect("audio dir");
+    fs::write(
+        importer.audio_dir().join(format!("{MEETING}.wav")),
+        b"synthetic",
+    )
+    .expect("wav");
+
+    let error = service::split_speaker(&db, &importer, None, MEETING, "SPK_00", &ranges, LATER)
+        .expect_err("diarizer missing");
+    assert_eq!(error.code, UiErrorCode::DiarizerNotConfigured);
+}
+
+#[test]
 fn identity_errors_map_to_stable_ui_codes() {
     use crate::identity::IdentityError;
 
@@ -1333,6 +1558,25 @@ fn identity_errors_map_to_stable_ui_codes() {
             IdentityError::ActiveModelMissing,
             UiErrorCode::IdentityNotReady,
         ),
+        (IdentityError::MeetingBusy, UiErrorCode::MeetingBusy),
+        (
+            IdentityError::ClusterNotMergeable,
+            UiErrorCode::SpeakerNotMergeable,
+        ),
+        (
+            IdentityError::TurnsOverlap,
+            UiErrorCode::SpeakerTurnsOverlap,
+        ),
+        (
+            IdentityError::InvalidSplitRanges,
+            UiErrorCode::InvalidSplitRanges,
+        ),
+        (
+            IdentityError::SpeakerNotLinked,
+            UiErrorCode::SpeakerNotLinked,
+        ),
+        (IdentityError::SpeakerChanged, UiErrorCode::SpeakerChanged),
+        (IdentityError::ModelMismatch, UiErrorCode::ModelMismatch),
         (IdentityError::MeetingNotFound, UiErrorCode::InternalError),
     ] {
         assert_eq!(UiError::from_identity(error).code, expected);

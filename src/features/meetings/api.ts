@@ -4,10 +4,12 @@ import { open } from "@tauri-apps/plugin-dialog";
 
 import type {
   AddSpeakerProfileResult,
+  ClusterEditResult,
   MeetingDetail,
   MeetingListItem,
   PersonMatchView,
   RuntimeStatus,
+  TimeRangeInput,
 } from "./types";
 
 const audioExtensions = [
@@ -86,6 +88,38 @@ export function markSpeakerUnknown(
   localLabel: string,
 ): Promise<MeetingDetail> {
   return invoke<MeetingDetail>("mark_speaker_unknown", {
+    meetingId,
+    localLabel,
+  });
+}
+
+export function mergeSpeakers(
+  meetingId: string,
+  localLabels: string[],
+): Promise<ClusterEditResult> {
+  return invoke<ClusterEditResult>("merge_speakers", {
+    meetingId,
+    localLabels,
+  });
+}
+
+export function splitSpeaker(
+  meetingId: string,
+  localLabel: string,
+  ranges: TimeRangeInput[],
+): Promise<ClusterEditResult> {
+  return invoke<ClusterEditResult>("split_speaker", {
+    meetingId,
+    localLabel,
+    ranges,
+  });
+}
+
+export function unmatchSpeaker(
+  meetingId: string,
+  localLabel: string,
+): Promise<MeetingDetail> {
+  return invoke<MeetingDetail>("unmatch_speaker", {
     meetingId,
     localLabel,
   });

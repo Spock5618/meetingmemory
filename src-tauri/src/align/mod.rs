@@ -8,6 +8,7 @@ mod assign;
 mod build;
 mod error;
 mod persist;
+mod reassign;
 
 #[cfg(test)]
 mod tests;
@@ -18,6 +19,7 @@ pub use assign::assign_words_to_turns;
 pub use build::{align_asr_segments, align_transcription, align_words};
 pub use error::{AlignError, AlignResult};
 pub use persist::persist_alignment;
+pub use reassign::reassign_segments;
 
 use crate::db::models::Word;
 

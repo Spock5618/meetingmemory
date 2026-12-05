@@ -273,6 +273,34 @@ impl MeetingSpeakersRepo {
             .transpose()
     }
 
+    /// Mark a cluster as a historical source of merge/split without a history
+    /// event. The caller appends the structural event itself inside the same
+    /// transaction. All person/profile links and scores are cleared so a
+    /// superseded cluster can never be treated as an active identity.
+    pub fn supersede_in(
+        conn: &Connection,
+        id: &str,
+        superseded_by: &[String],
+        at: &str,
+    ) -> DbResult<()> {
+        validate_superseded_by(superseded_by)?;
+        if at.trim().is_empty() {
+            return Err(DbError::invalid("superseded updated_at is required"));
+        }
+        let changed = conn.execute(
+            "UPDATE meeting_speakers
+             SET profile_id = NULL, person_id = NULL, confidence = NULL, runner_up = NULL,
+                 margin = NULL, candidates_json = '[]', status = 'superseded',
+                 link_source = NULL, superseded_by_json = ?1, updated_at = ?2
+             WHERE id = ?3",
+            rusqlite::params![encode_json(superseded_by)?, at, id],
+        )?;
+        if changed == 0 {
+            return Err(DbError::not_found("meeting speaker", id));
+        }
+        Ok(())
+    }
+
     /// Replace a cluster with one or more new clusters during merge/split.
     pub fn set_superseded(
         conn: &mut Connection,
@@ -281,28 +309,31 @@ impl MeetingSpeakersRepo {
         updated_at: &str,
         event: &SpeakerLinkEventDraft,
     ) -> DbResult<SpeakerLinkEvent> {
-        if superseded_by.is_empty() {
-            return Err(DbError::invalid(
-                "superseded cluster requires at least one replacement ID",
-            ));
-        }
+        validate_superseded_by(superseded_by)?;
         validate_event_target(event, id)?;
         let tx = conn.transaction()?;
-        let changed = tx.execute(
-            "UPDATE meeting_speakers
-             SET profile_id = NULL, person_id = NULL, confidence = NULL, runner_up = NULL,
-                 margin = NULL, candidates_json = '[]', status = 'superseded',
-                 link_source = NULL, superseded_by_json = ?1, updated_at = ?2
-             WHERE id = ?3",
-            rusqlite::params![encode_json(superseded_by)?, updated_at, id],
-        )?;
-        if changed == 0 {
-            return Err(DbError::not_found("meeting speaker", id));
-        }
+        Self::supersede_in(&tx, id, superseded_by, updated_at)?;
         let appended = HistoryRepo::append(&tx, event)?;
         tx.commit()?;
         Ok(appended)
     }
+}
+
+fn validate_superseded_by(superseded_by: &[String]) -> DbResult<()> {
+    if superseded_by.is_empty() {
+        return Err(DbError::invalid(
+            "superseded cluster requires at least one replacement ID",
+        ));
+    }
+    let mut seen = BTreeMap::new();
+    for id in superseded_by {
+        if seen.insert(id, ()).is_some() {
+            return Err(DbError::invalid(
+                "superseded cluster replacement IDs must be unique",
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn validate_cluster(new: &NewMeetingSpeaker) -> DbResult<i64> {

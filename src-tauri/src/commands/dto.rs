@@ -59,6 +59,22 @@ pub struct ExcerptView {
     pub end_ms: i64,
 }
 
+/// One diarization turn of a speaker cluster.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TurnView {
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+/// A time range sent by the split dialog.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimeRangeInput {
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
 /// Whether a new person for this cluster may get a voice profile.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -95,6 +111,7 @@ pub struct SpeakerView {
     pub color: Option<String>,
     pub candidates: Vec<CandidateView>,
     pub excerpt: Option<ExcerptView>,
+    pub turns: Vec<TurnView>,
     pub profile_eligibility: ProfileEligibility,
     pub profile_add: ProfileAddStatus,
 }
@@ -129,6 +146,15 @@ pub struct MeetingDetail {
     pub speakers: Vec<SpeakerView>,
     pub segments: Vec<SegmentView>,
     pub job: Option<JobView>,
+}
+
+/// Result of merging or splitting clusters: the refreshed card and the new
+/// labels the UI can highlight.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClusterEditResult {
+    pub detail: MeetingDetail,
+    pub local_labels: Vec<String>,
 }
 
 /// Configuration summary for the UI banner. No URLs, keys, or model paths.

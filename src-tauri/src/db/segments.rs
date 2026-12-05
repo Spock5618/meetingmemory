@@ -48,6 +48,59 @@ impl SegmentsRepo {
         Ok(())
     }
 
+    /// Insert one segment inside the caller's transaction.
+    pub fn insert_in(conn: &Connection, meeting_id: &str, segment: &NewSegment) -> DbResult<()> {
+        validate_segment(segment)?;
+        conn.execute(
+            "INSERT INTO segments
+                (meeting_id, start_ms, end_ms, local_label, text, words_json)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![
+                meeting_id,
+                segment.start_ms,
+                segment.end_ms,
+                segment.local_label,
+                segment.text,
+                encode_json(&segment.words)?,
+            ],
+        )?;
+        Ok(())
+    }
+
+    /// Rewrite the label of every segment of one meeting from the given set.
+    /// Returns the number of rewritten rows.
+    pub fn relabel_in(
+        conn: &Connection,
+        meeting_id: &str,
+        from_labels: &[String],
+        to_label: &str,
+    ) -> DbResult<usize> {
+        validate_local_label(to_label)?;
+        let mut rewritten = 0;
+        for from_label in from_labels {
+            validate_local_label(from_label)?;
+            rewritten += conn.execute(
+                "UPDATE segments SET local_label = ?1
+                 WHERE meeting_id = ?2 AND local_label = ?3",
+                rusqlite::params![to_label, meeting_id, from_label],
+            )?;
+        }
+        Ok(rewritten)
+    }
+
+    /// Delete all segments of one meeting with a local label.
+    pub fn delete_by_label_in(
+        conn: &Connection,
+        meeting_id: &str,
+        local_label: &str,
+    ) -> DbResult<usize> {
+        validate_local_label(local_label)?;
+        Ok(conn.execute(
+            "DELETE FROM segments WHERE meeting_id = ?1 AND local_label = ?2",
+            rusqlite::params![meeting_id, local_label],
+        )?)
+    }
+
     pub fn list_by_meeting(conn: &Connection, meeting_id: &str) -> DbResult<Vec<Segment>> {
         let mut statement = conn.prepare(
             "SELECT id, meeting_id, start_ms, end_ms, local_label, text, words_json

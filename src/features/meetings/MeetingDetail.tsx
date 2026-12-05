@@ -32,6 +32,12 @@ export function MeetingDetail() {
   const addSpeakerProfile = useMeetingsStore(
     (state) => state.addSpeakerProfile,
   );
+  const mergeSpeakers = useMeetingsStore((state) => state.mergeSpeakers);
+  const splitSpeaker = useMeetingsStore((state) => state.splitSpeaker);
+  const unmatchSpeaker = useMeetingsStore((state) => state.unmatchSpeaker);
+  const diarizerConfigured = useMeetingsStore(
+    (state) => state.runtime?.diarizerConfigured ?? false,
+  );
   const audioRef = useRef<HTMLAudioElement>(null);
   const [profileNotice, setProfileNotice] = useState<{
     meetingId: string;
@@ -217,11 +223,17 @@ export function MeetingDetail() {
       ) : null}
 
       <SpeakerReview
+        key={meeting.id}
         meetingId={meeting.id}
         speakers={speakers}
         audioAvailable={Boolean(audioUrl)}
+        diarizerConfigured={diarizerConfigured}
         busyLabel={speakerBusy}
-        blocked={job?.status === "pending" || job?.status === "running"}
+        blocked={
+          job?.status === "pending" ||
+          job?.status === "running" ||
+          speakerBusy !== null
+        }
         onAssign={(localLabel, personId) =>
           void assignSpeaker(localLabel, personId)
         }
@@ -234,6 +246,9 @@ export function MeetingDetail() {
         onUnknown={(localLabel) => void markSpeakerUnknown(localLabel)}
         onAddProfile={(localLabel) => void handleAddProfile(localLabel)}
         onPlayExcerpt={playExcerpt}
+        onMerge={(localLabels) => mergeSpeakers(localLabels)}
+        onSplit={(localLabel, ranges) => splitSpeaker(localLabel, ranges)}
+        onUnmatch={(localLabel) => unmatchSpeaker(localLabel)}
       />
 
       {profileNotice && profileNotice.meetingId === meeting.id ? (

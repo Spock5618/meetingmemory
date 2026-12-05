@@ -245,6 +245,17 @@ protocol со scope `$APPDATA/audio/**`. Причины — ADR 0006.
 `add_speaker_profile` — тонкий слой над сервисами. Новых миграций нет.
 Причины и правила — `docs/adr/0008-people-directory-in-rust.md`.
 
+Управление кластерами (TASK-018) добавлено в `identity/clusters.rs` и
+расширило `diarize`/`align`/`db`: merge 2–16 кластеров одной встречи, split
+по границам turn'ов с пересчётом эмбеддингов диапазонов из WAV
+(`Diarizer::embed_ranges`) и unmatch существующего матча. Все операции пишут
+кластеры, `segments` и историю одной транзакцией, проверяют активный job
+(`meeting_busy`) и после merge/split заново матчат новые кластеры, но не
+создают людей и профили автоматически. Tauri-команды `merge_speakers`,
+`split_speaker` (async + `spawn_blocking`) и `unmatch_speaker` возвращают
+`ClusterEditResult` или свежий `MeetingDetail`. Причины —
+`docs/adr/0009-cluster-edits-in-rust.md`.
+
 ### Пайплайн
 
 1. **Импорт** — ffmpeg приводит к mono/16 kHz WAV.
@@ -386,6 +397,15 @@ frontend не попадают. Спикеры сортируются по пе�
 `source_meeting_id` — непрозрачный ID. Новые коды ошибок — `same_person`,
 `invalid_alias`, `invalid_color`, `invalid_notes`, `profile_already_recorded`,
 `profile_not_eligible`. `UiError` остаётся `{ code }`.
+
+С TASK-018 `SpeakerView` дополнительно содержит `turns` (`startMs`/`endMs`) —
+границы для диалога разделения, а результат merge/split — `ClusterEditResult
+{ detail, localLabels }`. `merge_speakers` возвращает новый `local_label`,
+`split_speaker` — список новых меток. Эмбеддинги диапазонов, SQL, `audio_path`
+и пути к моделям не сериализуются. Новые коды ошибок — `meeting_busy`,
+`speaker_not_mergeable`, `speaker_turns_overlap`, `invalid_split_ranges`,
+`speaker_not_linked`, `speaker_changed`, `model_mismatch`,
+`split_audio_unavailable`, `split_failed`.
 
 ### `transcript.json` (v1)
 
@@ -700,8 +720,8 @@ Tauri-команд, UI и постоянного фонового цикла н�
   иначе человек создаётся без профиля, и UI объясняет причину.
 - Имя связанного человека меняется отдельной командой: статус `confirmed`
   или `new` сохраняется, в историю пишется `rename`.
-- Merge/split кластеров, отмена матча, алиасы и справочник людей остаются
-  TASK-017/TASK-018.
+- Merge/split кластеров и отмена матча реализованы в TASK-018 (ADR 0009);
+  алиасы и справочник людей — в TASK-017 (ADR 0008).
 
 ### Справочник людей (TASK-017)
 
@@ -730,6 +750,32 @@ Tauri-команд, UI и постоянного фонового цикла н�
   не меняется.
 - Экран «Люди» — вторая вкладка без react-router; после мутаций вызывается
   `refreshSelected` открытой встречи, чтобы имя спикера обновилось сразу.
+
+### Управление кластерами (TASK-018)
+
+Реализовано в `src-tauri/src/identity/clusters.rs` (ADR 0009):
+
+- Merge принимает 2–16 активных кластеров одной встречи с одинаковой тройкой
+  `model`/`model_version`/`dim` и непересекающимися turn'ами. Новый кластер
+  получает объединённые turn'ы, сумму `speech_ms`/`samples`, минимум
+  `quality` и L2-нормализованный центроид, взвешенный по `speech_ms`.
+  Источники становятся `superseded`, `segments` переподписываются на новую
+  метку.
+- Split принимает 2–16 непрерывных диапазонов по границам turn'ов, каждый
+  ≥ 1 с речи. Эмбеддинг и quality каждого диапазона считаются из аудио
+  (`Diarizer::embed_ranges`), реплики распределяются по новым кластерам, а
+  fallback-реплика без слов целиком уходит в диапазон с максимальным
+  перекрытием. Без аудио/диаризатора/совместимой модели split недоступен.
+- После merge/split матчинг запускается заново: `auto` пишет `match` и
+  связывает существующий профиль, `needs_review` показывает кандидатов,
+  `unknown` остаётся без ссылок. `New` намеренно не создаёт `spk_`/`vp_`.
+- Unmatch переводит `auto`/`confirmed`/`new` в `rejected`, очищает ссылки и
+  скоринги, не удаляет человека, профиль и транскрипт и пишет `unmatch` с
+  предыдущими значениями. Повторный unmatch — ошибка.
+- Все операции запрещены при активном job (`meeting_busy`); split
+  перепроверяет кластер после инференса (`speaker_changed`). Метки
+  `SPK_{n:02}` выделяются по максимальному суффиксу, `superseded` не
+  переиспользуются.
 
 ### Подсказка имени по обращениям (v0.2)
 
@@ -770,6 +816,11 @@ Tauri-команд, UI и постоянного фонового цикла н�
   помечает строку удалённой. Текст транскрипта остаётся, история хранит только
   ID и счётчики (ADR 0008). Справочник людей отдаёт только безопасные DTO без
   эмбеддингов и путей.
+- Merge/split/unmatch не отдают во WebView эмбеддинги, SQL, `audio_path` и
+  пути к моделям. Split пересчитывает эмбеддинги диапазонов внутри Rust;
+  `SpeakerView.turns` содержит только миллисекунды, а история хранит ID, числа
+  и диапазоны. После merge/split люди и профили не создаются автоматически
+  (ADR 0009).
 
 ---
 
@@ -930,14 +981,15 @@ UI, команды и очередь не входили.
 | TASK-013 | IMPL: очередь задач, прогресс, ретраи | устойчивость |
 | TASK-014 | IMPL: retention аудио + cleanup | настройка |
 
-TASK-007–TASK-017 выполнены: SQLite-слой, Rust-импорт с нормализацией,
+TASK-007–TASK-018 выполнены: SQLite-слой, Rust-импорт с нормализацией,
 ASR-адаптер, локальная диаризация, Rust-матчинг с регистрацией `spk_XXXX`,
 выравнивание слов по turn'ам, очередь с прогрессом/ретраями, retention аудио
 с cleanup, первый UI и Tauri-мост с фоновым воркером, проверка спикеров с
-вырезкой, подтверждением, созданием человека и переименованием, а также
-справочник людей с алиасами, merge, удалением и дополнительным голосовым
-профилем. Следующий шаг — TASK-018 (merge/split кластеров и отмена матча);
-задание — TASK-018.
+вырезкой, подтверждением, созданием человека и переименованием, справочник
+людей с алиасами, merge, удалением и дополнительным голосовым профилем, а
+также ручное управление кластерами: merge, split с пересчётом эмбеддингов из
+аудио и отмена матча. Следующий шаг — TASK-019 (экспорт JSON + Markdown); отдельное
+задание будет создано.
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
@@ -946,7 +998,7 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 | TASK-015 | IMPL: список встреч, карточка, транскрипт, перемотка | `tasks/TASK-015-meetings-list-worker.md`, просмотр |
 | TASK-016 | IMPL: экран проверки спикеров (вырезка + имя) — DONE | `tasks/TASK-016-speaker-review.md`, подпись голосов |
 | TASK-017 | IMPL: раздел «Люди», алиасы, объединение — DONE | `tasks/TASK-017-people.md`, справочник |
-| TASK-018 | IMPL: слияние/разделение кластеров, отмена матча | управление |
+| TASK-018 | IMPL: слияние/разделение кластеров, отмена матча — DONE | `tasks/TASK-018-merge-split-unmatch.md`, управление |
 | TASK-019 | IMPL: экспорт JSON + Markdown | контракт для агентов |
 
 ### Фаза 3 — Релиз (2 недели)
@@ -1092,3 +1144,4 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 | 2026-12-05 | TASK-015: первый UI и Tauri-мост (ADR 0006) — `commands/` с безопасными DTO/кодами ошибок/сервисами и `worker/` с одним фоновым потоком `queue::run_next`; импорт `mtg_`+UUID v4 через `AudioImporter`, список/карточка/транскрипт/плеер, polling только при активной работе, asset protocol `$APPDATA/audio/**`, `tauri-plugin-dialog` и `uuid`; экран проверки спикеров, люди, merge/split и экспорт не входили |
 | 2026-12-05 | TASK-016: проверка спикеров (ADR 0007) — миграция v2 `meeting_speakers.samples`, Rust-модуль `identity/manual` (поиск, подтверждение существующего, создание нового человека с профилем по гейтам, переименование, `unknown`), команды `assign_speaker`/`create_speaker_person`/`rename_speaker_person`/`mark_speaker_unknown`/`search_people`, DTO с кандидатами и вырезкой ≤ 8 с через существующий плеер, RU/EN и тесты; unmatch/merge/split, люди/алиасы и экспорт не входили |
 | 2026-12-05 | TASK-017: справочник людей (ADR 0008) — Rust `identity/people` (поиск по имени/алиасам без SQL `LIKE`, редактирование, merge по §7.4 с переносом алиасов, удаление по §7.5, `add_profile_for_cluster` с идемпотентностью по истории), репозиторные методы профилей/кластеров/истории, команды `list_people`/`get_person`/`update_person`/`merge_people`/`delete_person`/`add_speaker_profile`, вкладка «Люди» без роутера, `SpeakerView.profile_add`, RU/EN, тесты; merge/split кластеров, unmatch, экспорт и настройки не входили |
+| 2026-12-05 | TASK-018: управление кластерами (ADR 0009) — Rust `identity/clusters` (merge 2–16 кластеров, `prepare_split`/`apply_split`, unmatch по §7.3), `Diarizer::embed_ranges` с окнами и честным quality, `align::reassign_segments`, репозиторные методы supersede/relabel/insert/delete, команды `merge_speakers`/`split_speaker`/`unmatch_speaker`, `SpeakerView.turns` и `ClusterEditResult`, UI выбора/диалогов merge/split/unmatch, `refreshIfLoaded`, фильтрация `superseded` в повторе очереди, RU/EN и тесты; экспорт, настройки, undo и хранение сегментных эмбеддингов не входили |

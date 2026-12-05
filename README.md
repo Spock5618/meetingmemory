@@ -273,7 +273,8 @@ diarizations; real runs need a configured ASR endpoint and ONNX models.
   voice profile only when speech and quality pass the documented gates, and the
   UI explains when it will not.
 - A linked person can be renamed without changing `confirmed`/`new` status.
-  Merging/splitting clusters and unmatching remain later tasks.
+- The review screen also supports cluster edits: merging 2–16 clusters,
+  splitting one cluster at turn boundaries, and removing an incorrect match.
 
 ### People directory
 
@@ -296,6 +297,27 @@ diarizations; real runs need a configured ASR endpoint and ONNX models.
   voice”) when the model, speech, quality, and score gates pass. Repeating the
   command is idempotent; the weakest profile is archived when the limit is
   exceeded.
+
+### Cluster edits
+
+- Selected clusters of one meeting can be merged into a new cluster. The new
+  centroid is weighted by speech, the old clusters become `superseded`, and
+  the transcript is relabelled to the new local label.
+- A cluster with at least two turns can be split at turn boundaries. Each
+  range must contain at least one second of speech; embeddings and quality are
+  recomputed from the WAV for every range. Splitting is disabled with an
+  explanation when the audio was deleted or no diarization model is
+  configured. Fallback transcript segments without word timestamps are kept
+  whole and assigned to the range with the largest overlap.
+- After a merge or split the new clusters are matched against the existing
+  voice registry again. Automatic matches link an existing profile, review
+  candidates are shown, and unknown clusters stay unlinked. No new person or
+  voice profile is created automatically by a manual edit.
+- An incorrect match can be removed: the cluster becomes `rejected`, keeps
+  its transcript, and the person and voice profile stay in the registry.
+- All edits are disabled while a processing job is active. `SpeakerView.turns`
+  and `ClusterEditResult` expose only millisecond ranges and labels; no
+  embeddings, audio paths, SQL, or keys reach the WebView.
 
 ### Checks
 
@@ -373,6 +395,12 @@ spike/               Throwaway spike code; never imported by the product
 - [docs/adr/0007-speaker-review-in-rust.md](docs/adr/0007-speaker-review-in-rust.md) —
   why manual speaker decisions, gated profile creation, and excerpt playback
   live in Rust.
+- [docs/adr/0008-people-directory-in-rust.md](docs/adr/0008-people-directory-in-rust.md) —
+  why the people directory, merge, deletion, and additional profiles live in
+  Rust.
+- [docs/adr/0009-cluster-edits-in-rust.md](docs/adr/0009-cluster-edits-in-rust.md) —
+  why cluster merge/split/unmatch live in Rust, how split recomputes range
+  embeddings from audio, and why manual edits never create people.
 - [docs/speaker-identity.md](docs/speaker-identity.md) — speaker identity
   model, thresholds, merge/split rules.
 - [docs/core-identity.md](docs/core-identity.md) — language-neutral identity

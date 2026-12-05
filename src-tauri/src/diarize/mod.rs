@@ -24,10 +24,10 @@ pub use config::{
 pub use error::{DiarizeError, DiarizeResult};
 
 pub use self::cluster::UNKNOWN_LABEL;
-use self::cluster::cluster_spans;
+use self::cluster::{cluster_spans, cosine as range_cosine, weighted_mean as range_centroid};
 use self::embed::{Embedder, OnnxEmbedder};
 use self::segment::{OnnxSegmenter, collect_activity, extract_segments};
-use self::wav::ms_to_samples;
+use self::wav::{WavAudio, ms_to_samples};
 
 /// One diarization turn. `local_label` is canonical (`SPK_00`, `SPK_UNKNOWN`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +60,31 @@ impl fmt::Debug for Cluster {
             .field("local_label", &self.local_label)
             .field("turns", &self.turns)
             .field("speech_ms", &self.speech_ms)
+            .field("embedding", &format_args!("[redacted; dim={}]", self.dim))
+            .field("dim", &self.dim)
+            .field("quality", &self.quality)
+            .field("samples", &self.samples)
+            .finish()
+    }
+}
+
+/// Embedding of an arbitrary audio range, recomputed from the WAV.
+///
+/// `Debug` redacts the vector: it is biometric data and must not leak into logs.
+#[derive(Clone, PartialEq)]
+pub struct RangeEmbedding {
+    /// L2-normalized centroid of the range windows.
+    pub embedding: Vec<f32>,
+    pub dim: usize,
+    /// Mean cosine of the windows to the centroid.
+    pub quality: f64,
+    /// Number of windows that entered the centroid.
+    pub samples: i64,
+}
+
+impl fmt::Debug for RangeEmbedding {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RangeEmbedding")
             .field("embedding", &format_args!("[redacted; dim={}]", self.dim))
             .field("dim", &self.dim)
             .field("quality", &self.quality)
@@ -200,6 +225,168 @@ impl Diarizer {
             model,
         })
     }
+
+    /// Recompute one centroid per audio range from the normalized WAV.
+    ///
+    /// Each range is a list of disjoint turns. Long turns are split into
+    /// windows of at most `embed_window_ms`; the centroid is weighted by window
+    /// duration and quality is the mean cosine of the windows to that centroid.
+    /// Used by cluster split, where segment-level embeddings are not stored.
+    pub fn embed_ranges(
+        &self,
+        wav_path: &Path,
+        ranges: &[Vec<TimeRange>],
+    ) -> DiarizeResult<Vec<RangeEmbedding>> {
+        if ranges.is_empty() {
+            return Err(DiarizeError::Inference(
+                "no audio ranges were provided".to_string(),
+            ));
+        }
+        let audio = wav::read_wav(wav_path)?;
+
+        let mut windows_per_range = Vec::with_capacity(ranges.len());
+        for range in ranges {
+            let mut windows = Vec::new();
+            for turn in range {
+                windows.extend(turn_windows(
+                    turn,
+                    self.config.embed_window_ms,
+                    self.config.min_embed_ms,
+                )?);
+            }
+            if windows.is_empty() {
+                return Err(DiarizeError::Inference(
+                    "a split range has no audio windows".to_string(),
+                ));
+            }
+            windows_per_range.push(windows);
+        }
+
+        let mut sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| DiarizeError::LockPoisoned)?;
+        let mut result = Vec::with_capacity(windows_per_range.len());
+        for windows in windows_per_range {
+            result.push(range_embedding(&mut sessions.embedder, &audio, &windows)?);
+        }
+        Ok(result)
+    }
+}
+
+/// Split one turn into contiguous embedding windows.
+///
+/// A turn no longer than `window_ms` becomes one window. Longer turns are
+/// divided into `ceil(length / window_ms)` balanced windows so that the last
+/// window is never shorter than `min_ms`; a turn that cannot satisfy `min_ms`
+/// is rejected instead of being silently emitted as a too-short window.
+pub fn turn_windows(
+    turn: &TimeRange,
+    window_ms: i64,
+    min_ms: i64,
+) -> DiarizeResult<Vec<TimeRange>> {
+    if window_ms <= 0 || min_ms < 0 {
+        return Err(DiarizeError::invalid_config(
+            "embedding window and minimum window must be positive",
+        ));
+    }
+    if turn.start_ms < 0 || turn.end_ms <= turn.start_ms {
+        return Err(DiarizeError::invalid_config(
+            "turn ranges must satisfy 0 <= start_ms < end_ms",
+        ));
+    }
+
+    let length = turn.end_ms - turn.start_ms;
+    if length <= window_ms {
+        return Ok(vec![*turn]);
+    }
+
+    let count = length / window_ms + i64::from(length % window_ms != 0);
+    let base = length / count;
+    if base < min_ms {
+        return Err(DiarizeError::invalid_config(
+            "the turn is too short for embedding windows of the minimum length",
+        ));
+    }
+
+    let extra = length % count;
+    let mut windows = Vec::with_capacity(count as usize);
+    let mut start = turn.start_ms;
+    for index in 0..count {
+        let window_length = base + if index < extra { 1 } else { 0 };
+        windows.push(TimeRange {
+            start_ms: start,
+            end_ms: start + window_length,
+        });
+        start += window_length;
+    }
+    Ok(windows)
+}
+
+fn range_embedding(
+    embedder: &mut dyn Embedder,
+    audio: &WavAudio,
+    windows: &[TimeRange],
+) -> DiarizeResult<RangeEmbedding> {
+    if windows.is_empty() {
+        return Err(DiarizeError::Inference(
+            "a split range has no audio windows".to_string(),
+        ));
+    }
+    if audio.sample_rate != SAMPLE_RATE {
+        return Err(DiarizeError::UnsupportedAudio(format!(
+            "expected {} Hz audio, got {} Hz",
+            SAMPLE_RATE, audio.sample_rate
+        )));
+    }
+
+    let dim = embedder.dim();
+    let mut embeddings = Vec::with_capacity(windows.len());
+    let mut weights = Vec::with_capacity(windows.len());
+    for window in windows {
+        let start = ms_to_samples(window.start_ms);
+        let end = ms_to_samples(window.end_ms);
+        if end <= start || end > audio.samples.len() {
+            return Err(DiarizeError::Inference(
+                "an audio window is outside the recording".to_string(),
+            ));
+        }
+        let embedding = embedder.embed(&audio.samples_f32(start, end))?;
+        if embedding.len() != dim {
+            return Err(DiarizeError::ModelMismatch(format!(
+                "the embedding model returned {} values, expected {}",
+                embedding.len(),
+                dim
+            )));
+        }
+        embeddings.push(embedding);
+        weights.push((window.end_ms - window.start_ms) as f64);
+    }
+
+    let centroid = range_centroid(&embeddings, &weights);
+    let norm = centroid
+        .iter()
+        .map(|value| f64::from(*value) * f64::from(*value))
+        .sum::<f64>()
+        .sqrt();
+    if !norm.is_finite() || norm < 1e-9 {
+        return Err(DiarizeError::Inference(
+            "the range centroid has a zero norm".to_string(),
+        ));
+    }
+
+    let mut quality = 0.0_f64;
+    for embedding in &embeddings {
+        quality += f64::from(range_cosine(embedding, &centroid));
+    }
+    quality = (quality / embeddings.len() as f64).clamp(0.0, 1.0);
+
+    Ok(RangeEmbedding {
+        embedding: centroid,
+        dim,
+        quality,
+        samples: embeddings.len() as i64,
+    })
 }
 
 impl fmt::Debug for Diarizer {

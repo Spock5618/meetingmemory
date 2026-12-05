@@ -1,5 +1,7 @@
 import { create } from "zustand";
 
+import { refreshPeopleIfLoaded } from "@/lib/people-refresh";
+
 import {
   addSpeakerProfile as addSpeakerProfileApi,
   assignSpeaker as assignSpeakerApi,
@@ -10,10 +12,13 @@ import {
   listMeetings,
   markSpeakerUnknown as markSpeakerUnknownApi,
   meetingAudioSource,
+  mergeSpeakers as mergeSpeakersApi,
   renameSpeakerPerson as renameSpeakerPersonApi,
   runtimeStatus,
+  splitSpeaker as splitSpeakerApi,
   startMeeting,
   toAudioUrl,
+  unmatchSpeaker as unmatchSpeakerApi,
 } from "./api";
 import {
   errorCodeFrom,
@@ -22,6 +27,7 @@ import {
   type MeetingDetail,
   type MeetingListItem,
   type RuntimeStatus,
+  type TimeRangeInput,
 } from "./types";
 
 interface MeetingsState {
@@ -53,6 +59,12 @@ interface MeetingsState {
   addSpeakerProfile: (
     localLabel: string,
   ) => Promise<AddSpeakerProfileResult | null>;
+  mergeSpeakers: (localLabels: string[]) => Promise<boolean>;
+  splitSpeaker: (
+    localLabel: string,
+    ranges: TimeRangeInput[],
+  ) => Promise<boolean>;
+  unmatchSpeaker: (localLabel: string) => Promise<boolean>;
   setError: (code: ErrorCode) => void;
   clearError: () => void;
 }
@@ -78,6 +90,32 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
       if (get().selectedId === meetingId) {
         set({ error: errorCodeFrom(error) });
       }
+    } finally {
+      set({ speakerBusy: null });
+    }
+  };
+
+  const mutateCluster = async (
+    busyLabel: string,
+    request: (meetingId: string) => Promise<MeetingDetail>,
+  ): Promise<boolean> => {
+    const meetingId = get().selectedId;
+    if (!meetingId) {
+      return false;
+    }
+    set({ speakerBusy: busyLabel, error: null });
+    try {
+      const detail = await request(meetingId);
+      if (get().selectedId === meetingId) {
+        set({ detail });
+      }
+      await refreshPeopleIfLoaded();
+      return true;
+    } catch (error) {
+      if (get().selectedId === meetingId) {
+        set({ error: errorCodeFrom(error) });
+      }
+      return false;
     } finally {
       set({ speakerBusy: null });
     }
@@ -268,6 +306,27 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
     } finally {
       set({ speakerBusy: null });
     }
+  },
+
+  mergeSpeakers: async (localLabels) => {
+    const busyLabel = localLabels[0] ?? "";
+    return mutateCluster(busyLabel, async (meetingId) => {
+      const result = await mergeSpeakersApi(meetingId, localLabels);
+      return result.detail;
+    });
+  },
+
+  splitSpeaker: async (localLabel, ranges) => {
+    return mutateCluster(localLabel, async (meetingId) => {
+      const result = await splitSpeakerApi(meetingId, localLabel, ranges);
+      return result.detail;
+    });
+  },
+
+  unmatchSpeaker: async (localLabel) => {
+    return mutateCluster(localLabel, (meetingId) =>
+      unmatchSpeakerApi(meetingId, localLabel),
+    );
   },
 
   setError: (code) => set({ error: code }),
