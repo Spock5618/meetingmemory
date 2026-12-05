@@ -98,7 +98,10 @@ workflow — только `contents: read`, секретов нет.
 TASK-012 — IMPL: выравнивание слов по turn'ам — DONE. Задание —
 `tasks/TASK-012-word-alignment.md`.
 
-TASK-013 — IMPL: очередь задач, прогресс, ретраи — TODO; задание будет
+TASK-013 — IMPL: очередь задач, прогресс, ретраи — DONE. Задание —
+`tasks/TASK-013-queue-jobs-retries.md`.
+
+TASK-014 — IMPL: retention аудио + cleanup — TODO; задание будет
 добавлено перед началом.
 
 TASK-011 — IMPL: эмбеддинги + реестр + матчинг — DONE. Задание —

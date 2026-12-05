@@ -95,6 +95,30 @@ impl MeetingsRepo {
         }
         Ok(())
     }
+
+    /// Persist which ASR provider and model produced the transcript. A `None`
+    /// language keeps the existing value.
+    pub fn update_asr_metadata(
+        conn: &Connection,
+        id: &str,
+        provider: &str,
+        model: &str,
+        language: Option<&str>,
+    ) -> DbResult<()> {
+        if provider.trim().is_empty() || model.trim().is_empty() {
+            return Err(DbError::invalid("ASR provider and model must not be empty"));
+        }
+        let changed = conn.execute(
+            "UPDATE meetings
+             SET asr_provider = ?1, asr_model = ?2, language = COALESCE(?3, language)
+             WHERE id = ?4",
+            rusqlite::params![provider, model, language, id],
+        )?;
+        if changed == 0 {
+            return Err(DbError::not_found("meeting", id));
+        }
+        Ok(())
+    }
 }
 
 fn get(conn: &Connection, id: &str) -> DbResult<Option<Meeting>> {

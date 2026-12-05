@@ -121,21 +121,21 @@ UI (React)
   └─ stores / hooks
        └─ core (TypeScript, чистые функции)
             ├─ schemas/     zod-схемы артефактов
-            ├─ render/      transcript.json → transcript.md
-            └─ jobs/        очередь, ретраи, прогресс
+            └─ render/      transcript.json → transcript.md
        └─ platform (Tauri commands)
             ├─ asr/         HTTP к OpenAI-совместимому endpoint
             ├─ diarize/     ONNX: сегментация + эмбеддинги + кластеризация
             ├─ ffmpeg/      нормализация аудио
             ├─ align/       слова ↔ turn'ы (Rust, ADR 0003)
             ├─ identity/    реестр и матчинг (Rust, ADR 0002)
+            ├─ queue/       jobs, прогресс, ретраи (Rust, ADR 0004)
             └─ keychain/    ключи (если облако)
 ```
 
 Правило: бизнес-логика — в `core`, без импортов Tauri. Тяжёлое — в Rust.
-`identity` и `align` в v1 — исключения, зафиксированные ADR 0002 и ADR 0003:
-оба слоя пишут в SQLite и нужны фоновому пайплайну, поэтому живут в Rust.
-`src/core/align` не создаётся.
+`identity`, `align` и `queue` в v1 — исключения, зафиксированные ADR 0002,
+0003 и 0004: они пишут в SQLite и нужны фоновому пайплайну, поэтому живут в
+Rust. `src/core/align` не создаётся.
 
 Локальная БД открывается в Tauri `setup` в `app_data_dir`/`meetingmemory.sqlite3`.
 Одно соединение `rusqlite::Connection` живёт в `std::sync::Mutex`; миграции
@@ -187,6 +187,17 @@ word timestamps — целые `AsrSegment` провайдера, назнача
 `segments` встречи одной транзакцией. Tauri-команд, state и UI модуль не
 добавляет; причины — `docs/adr/0003-word-alignment-in-rust.md`.
 
+Очередь (TASK-013) вынесена в Rust-модуль `queue`
+(`src-tauri/src/queue/`). `jobs` в SQLite хранят тип `pipeline`, статус,
+прогресс, попытки и время следующего ретрая; одна встреча имеет не больше
+одного активного job. Стадии `preparing → transcribing → diarizing →
+matching → aligning → done` обновляют прогресс, ошибки ретраятся с
+экспоненциальной задержкой, отмена действует между стадиями, а job,
+оставшийся `running` после падения, при старте возвращается в очередь или
+завершается как `failed`. `PipelineExecutor` изолирует ASR и ONNX-диаризацию
+от тестов; `LocalPipeline` связывает их с `identity` и `align`. Tauri-команд
+и UI у очереди нет; причины — `docs/adr/0004-queue-in-rust.md`.
+
 ### Пайплайн
 
 1. **Импорт** — ffmpeg приводит к mono/16 kHz WAV.
@@ -214,9 +225,28 @@ word timestamps — целые `AsrSegment` провайдера, назнача
 
 ### Очередь
 
-Таблица `jobs`: `type`, `meeting_id`, `status`, `progress`, `error`, `attempts`.
-Стадии: `preparing → transcribing → diarizing → matching → aligning → done`.
-Возобновление после перезапуска, отмена, retry.
+Таблица `jobs`: `type`, `meeting_id`, `status`, `progress`, `error`, `attempts`,
+`next_retry_at`. Стадии: `preparing → transcribing → diarizing → matching →
+aligning → done`. Очередь реализована в TASK-013 (`src-tauri/src/queue/`,
+ADR 0004):
+
+- один активный job на встречу; повторный `enqueue` возвращает
+  `JobAlreadyActive`;
+- `attempts` считает начатые прогоны, максимум 3; ошибка переводит job в
+  `failed` с `next_retry_at` и экспоненциальной задержкой 30 с → 60 с → …,
+  но не больше 30 мин;
+- после исчерпания попыток job и встреча становятся `failed`; успех — job
+  `done`, встреча `ready`;
+- отмена (`cancelled`) возможна для `pending`, `running` и ждущего ретрая
+  job; выполнение прерывается между стадиями, встреча возвращается в
+  `imported`;
+- при старте приложения `running` job'ы, оставшиеся после падения,
+  возвращаются в очередь (`next_retry_at = now`) или завершаются `failed`,
+  если попытки уже исчерпаны;
+- повторный прогон идемпотентен: зарегистрированные кластеры не создаются
+  заново, выравнивание заменяет `segments` встречи;
+- Tauri-команд, UI и фонового цикла в TASK-013 нет: `run_next` вызывается
+  программно/тестами, запуск воркера из UI — TASK-015.
 
 ---
 
@@ -263,6 +293,14 @@ id_sequences(entity, next_value)
 в одной транзакции. Пустое выравнивание очищает старые реплики; при ошибке
 проверки или вставки прежние реплики не меняются. `align` не вызывает ASR и
 диаризацию, не делает матчинг и не меняет `meetings.status` — это TASK-013.
+
+С TASK-013 таблицу `jobs` ведёт `queue`: `claim_ready` атомарно переводит
+`pending` или готовый к ретраю job в `running` и увеличивает `attempts`;
+`updated_at`/`next_retry_at` — канонические UTC-строки, которые сравниваются
+лексикографически. `meetings.status` меняется вместе с job в одной
+транзакции: `processing` при claim, `ready` при `done`, `failed` после
+исчерпания попыток, `imported` при отмене. ASR-провайдер, модель и язык
+сохраняются в `meetings` после успешного `transcribing`.
 
 ### `transcript.json` (v1)
 
@@ -353,7 +391,8 @@ LLM.
   `response_format=verbose_json`, `timestamp_granularities[]=word` и
   языком, если он известен. Файл отправляется потоково как `audio.wav`.
 - Если провайдер явно отверг параметр word timestamps (400/422), делается
-  одна повторная попытка без него. Ретраи и очередь — TASK-013.
+  одна повторная попытка без него. Внешние ретраи и очередь — TASK-013
+  (`queue`).
 - Ответ без слов принимается: сегменты сохраняются как fallback,
   `word_timestamps = false`; слова из сегментов не синтезируются.
 - Секунды конвертируются в миллисекунды, `end_ms` не меньше `start_ms`;
@@ -363,8 +402,8 @@ LLM.
 - URL: `https` везде, кроме loopback; credentials/query/fragment
   запрещены, редиректы отключены. Лимиты upload/response и таймауты
   настраиваются.
-- Модуль не пишет в БД и не выравнивает слова по turn'ам; это
-  TASK-012/TASK-013.
+- Модуль не пишет в БД и не выравнивает слова по turn'ам; запись и
+  выравнивание выполняют `queue` и `align` (TASK-012/TASK-013).
 
 ### Диаризация (локально)
 
@@ -467,6 +506,38 @@ LLM.
 Видимый результат: `Alignment` с `AlignedSegment` и статистикой
 `input_items`/`assigned_items`/`dropped_items`/`segments`/`source`.
 Tauri-команд и UI для выравнивания пока нет.
+
+### Очередь и пайплайн (TASK-013)
+
+Реализовано в TASK-013 (`src-tauri/src/queue/`, ADR 0004):
+
+- `enqueue` создаёт `jobs.type = "pipeline"` для встречи в статусе `imported`
+  или `failed`; вторая активная задача на ту же встречу отклоняется.
+- `claim_next` атомарно берёт `pending` или готовый к ретраю job, переводит его
+  в `running`, увеличивает `attempts`, сбрасывает прогресс и ставит встрече
+  `processing`.
+- `stage` пишет прогресс `preparing 0.00 → transcribing 0.05 → diarizing 0.45
+  → matching 0.80 → aligning 0.90`; `complete` ставит `1.0` и `done`.
+- `fail` при `attempts < max_attempts` пишет `failed` и `next_retry_at`
+  (30 с, 60 с, … до 30 мин); после исчерпания попыток job и встреча —
+  `failed`. Ошибка хранится очищенной от control-символов и обрезанной до
+  500 символов.
+- `cancel` переводит `pending`/`running`/ждущий ретрая job в `cancelled` и
+  возвращает встречу в `imported`; стадии проверяют отмену в начале каждой
+  стадии, текущий ASR-запрос или проход диаризации не прерывается.
+- `recover_interrupted` при старте приложения возвращает `running` job'ы в
+  `failed` с `next_retry_at = now` (или сразу в терминальный `failed`, если
+  попытки исчерпаны) и согласует `meetings.status`.
+- `PipelineExecutor` даёт тестам синтетические `Transcription` и
+  `Diarization`; `LocalPipeline` вызывает настроенные `AsrClient` и
+  `Diarizer`. Совпадение и выравнивание идут через `identity` и `align`.
+- Повторный прогон идемпотентен: если у встречи уже есть кластеры,
+  регистрация пропускается, а для выравнивания берутся сохранённые turn'ы;
+  `persist_alignment` заменяет `segments` целиком.
+
+Tauri-команд, UI и постоянного фонового цикла нет: `run_next` вызывается
+программно, запуск воркера из интерфейса — TASK-015. При старте выполняется
+только восстановление прерванных job'ов.
 
 ### Подсказка имени по обращениям (v0.2)
 
@@ -651,10 +722,10 @@ UI, команды и очередь не входили.
 | TASK-013 | IMPL: очередь задач, прогресс, ретраи | устойчивость |
 | TASK-014 | IMPL: retention аудио + cleanup | настройка |
 
-TASK-007–TASK-012 выполнены: SQLite-слой, Rust-импорт с нормализацией,
-ASR-адаптер, локальная диаризация, Rust-матчинг с регистрацией `spk_XXXX` и
-выравнивание слов по turn'ам готовы; следующий шаг — TASK-013 (очередь,
-прогресс, ретраи).
+TASK-007–TASK-013 выполнены: SQLite-слой, Rust-импорт с нормализацией,
+ASR-адаптер, локальная диаризация, Rust-матчинг с регистрацией `spk_XXXX`,
+выравнивание слов по turn'ам и очередь с прогрессом/ретраями готовы;
+следующий шаг — TASK-014 (retention аудио и cleanup).
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
@@ -804,3 +875,4 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 | 2026-12-04 | TASK-010: локальная диаризация на `ort` (`load-dynamic`, `ORT_DYLIB_PATH`) + pyannote segmentation-3.0 + WeSpeaker + `kaldi-fbank` + AHC; env-пути моделей, `SPK_00…`/`SPK_UNKNOWN`, без записи в БД/матчинга/UI/команд; модели и ORT не бандлятся |
 | 2026-12-04 | TASK-011: матчинг и регистрация `spk_XXXX` — Rust-модуль `identity` (ADR 0002), порядок проверок `core-identity` §3.2, живой реестр в рамках встречи, `active_model` при первой регистрации, `samples` из сегментов центроида, одна транзакция на встречу, `*_in`-репозитории, redacted `Debug`; Tauri-команды/UI/очередь не входили |
 | 2026-12-05 | TASK-012: выравнивание слов по turn'ам — Rust-модуль `align` (ADR 0003), overlap с tie-break §9, snap ≤ 1000 мс, сборка реплик по метке/паузе > 1500 мс, fallback на целые `AsrSegment`, `persist_alignment` одной транзакцией с проверкой `meeting_speakers`, статистика и redacted `Debug`; Tauri-команды/UI/очередь не входили |
+| 2026-12-05 | TASK-013: очередь и пайплайн — Rust-модуль `queue` (ADR 0004), один активный `pipeline` job на встречу, стадии/progress, ретраи 3× с backoff 30 с…30 мин, cooperative cancel, восстановление `running` после рестарта, идемпотентный повтор (skip регистрации по кластерам, replace `segments`), `PipelineExecutor` для тестов и `LocalPipeline` поверх ASR/ONNX; Tauri-команды/UI/фоновый цикл не входили |

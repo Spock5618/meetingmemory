@@ -195,8 +195,21 @@ not bundled yet, and audio is never sent anywhere by this module. The output is
 a typed `Diarization` (turns plus cluster centroids and quality). The Rust
 identity module can register that result in SQLite and match it against the
 voice registry, and the Rust alignment module can turn a `Transcription` plus
-those turns into persisted `segments`, but no Tauri command or UI exposes
-them yet; wiring the pipeline and queue is a later task.
+those turns into persisted `segments`. The Rust `queue` module (TASK-013) now
+persists pipeline jobs, reports stage progress, retries with backoff, supports
+cooperative cancellation, and recovers interrupted jobs on startup; no Tauri
+command or UI starts a worker yet.
+
+### Queue and pipeline
+
+`queue` stores one active `pipeline` job per meeting, moves it through
+`preparing → transcribing → diarizing → matching → aligning → done`, and keeps
+`meetings.status` in sync. A failed run is retried twice, for at most three
+attempts, with a 30-second exponential backoff; after that the job and meeting
+are marked failed. Jobs left running by a crash are requeued at application startup. The
+pipeline reuses already registered speaker clusters, so retries do not create
+duplicate people or profiles. Tests use synthetic transcriptions and
+diarizations; real runs need a configured ASR endpoint and ONNX models.
 
 ### Checks
 

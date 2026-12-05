@@ -70,6 +70,71 @@ impl JobsRepo {
         Ok(jobs)
     }
 
+    pub fn list_by_status(conn: &Connection, status: JobStatus) -> DbResult<Vec<Job>> {
+        let mut statement = conn.prepare(
+            "SELECT id, meeting_id, type, status, progress, error, attempts, next_retry_at,
+                    created_at, updated_at
+             FROM jobs WHERE status = ?1 ORDER BY id",
+        )?;
+        let rows = statement.query_map([status.as_str()], job_from_row)?;
+        let mut jobs = Vec::new();
+        for row in rows {
+            jobs.push(row?);
+        }
+        Ok(jobs)
+    }
+
+    /// The active job of a meeting: pending, running, or waiting for a retry.
+    pub fn active_for_meeting(conn: &Connection, meeting_id: &str) -> DbResult<Option<Job>> {
+        Ok(conn
+            .query_row(
+                "SELECT id, meeting_id, type, status, progress, error, attempts, next_retry_at,
+                        created_at, updated_at
+                 FROM jobs
+                 WHERE meeting_id = ?1
+                   AND (
+                       status IN ('pending', 'running')
+                       OR (status = 'failed' AND next_retry_at IS NOT NULL)
+                   )
+                 ORDER BY id
+                 LIMIT 1",
+                [meeting_id],
+                job_from_row,
+            )
+            .optional()?)
+    }
+
+    /// Atomically take the next pending or retry-ready job and mark it running.
+    ///
+    /// The caller owns the surrounding connection mutex. The single UPDATE
+    /// keeps two workers from claiming the same row even if a pool replaces
+    /// the current mutex later.
+    pub fn claim_ready(conn: &Connection, now: &str) -> DbResult<Option<Job>> {
+        Ok(conn
+            .query_row(
+                "UPDATE jobs
+                 SET status = ?1, progress = 0.0, error = NULL,
+                     attempts = attempts + 1, next_retry_at = NULL, updated_at = ?2
+                 WHERE id = (
+                     SELECT id FROM jobs
+                     WHERE status = ?3
+                        OR (status = ?4 AND next_retry_at IS NOT NULL AND next_retry_at <= ?2)
+                     ORDER BY id
+                     LIMIT 1
+                 )
+                 RETURNING id, meeting_id, type, status, progress, error, attempts,
+                           next_retry_at, created_at, updated_at",
+                rusqlite::params![
+                    JobStatus::Running.as_str(),
+                    now,
+                    JobStatus::Pending.as_str(),
+                    JobStatus::Failed.as_str(),
+                ],
+                job_from_row,
+            )
+            .optional()?)
+    }
+
     /// Pending jobs plus failed jobs whose retry deadline has passed.
     pub fn list_ready(conn: &Connection, now: &str, limit: i64) -> DbResult<Vec<Job>> {
         let mut statement = conn.prepare(

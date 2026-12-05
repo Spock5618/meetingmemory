@@ -92,6 +92,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and alignment statistics, and typed errors without transcript text.
 - ADR 0003 records why alignment and segment persistence live in Rust;
   alignment docs, README EN/RU, and the project plan describe the new stage.
+- Rust job queue and pipeline: one active `pipeline` job per meeting, stages
+  `preparing` → `transcribing` → `diarizing` → `matching` → `aligning` → done,
+  persisted progress, three attempts with 30-second exponential backoff, and
+  meeting statuses `processing`/`ready`/`failed`.
+- Cooperative cancellation between stages, restart recovery for jobs left
+  running, atomic claim/complete/fail transitions, and sanitized job errors.
+- Idempotent retries: registered speaker clusters are reused instead of
+  re-matched, and `segments` are replaced atomically; ASR provider, model, and
+  language are stored on the meeting after transcription.
+- `PipelineExecutor` keeps ASR and ONNX diarization out of queue tests;
+  `LocalPipeline` connects the configured clients to identity and alignment.
+- ADR 0004 records why the queue lives in Rust; project docs and README EN/RU
+  describe the queue and the remaining UI/worker work.
 
 ### Changed
 
