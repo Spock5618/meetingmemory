@@ -510,13 +510,13 @@ TASK-012 выполнен 2026-12-05.
 - `git diff --check` — без ошибок.
 - В git нет аудио, моделей, эмбеддингов, PII, БД, ключей и абсолютных путей.
 
-Commit: `—`
+Commit: `46cacceb4ef3ed84aed94853a2d91fe0770dd50b`
 
 ## Состояние (handoff)
 
 ```text
 Этап: 5 (документы, проверки, результат)
-Коммит: —
+Коммит: 46cacceb4ef3ed84aed94853a2d91fe0770dd50b
 Сделано: align/assign/build/persist/error, list_labels, тесты, ADR 0003 и
   обновлённые документы.
 Проверено: npm run ci; cargo fmt/clippy/check/test; tauri build --no-bundle.
