@@ -14,6 +14,18 @@ pub enum IdentityError {
     MeetingNotFound,
     #[error("meeting already has registered speaker clusters")]
     MeetingAlreadyRegistered,
+    #[error("meeting speaker cluster not found")]
+    ClusterNotFound,
+    #[error("meeting speaker cluster cannot be changed in its current status")]
+    ClusterNotAssignable,
+    #[error("person not found")]
+    PersonNotFound,
+    #[error("person is deleted or merged")]
+    PersonUnavailable,
+    #[error("no compatible active voice profile is available")]
+    ProfileUnavailable,
+    #[error("name is invalid")]
+    InvalidName,
     #[error("the registry has profiles but no active embedding model")]
     ActiveModelMissing,
     #[error("invalid diarization: {0}")]

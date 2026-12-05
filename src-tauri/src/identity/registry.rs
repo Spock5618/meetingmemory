@@ -90,6 +90,7 @@ fn register_in(
                 local_label: cluster.local_label.clone(),
                 turns: cluster.turns.clone(),
                 speech_ms: cluster.speech_ms,
+                samples: cluster.samples,
                 embedding: cluster.embedding.clone(),
                 model: model.model.clone(),
                 model_version: model.version.clone(),

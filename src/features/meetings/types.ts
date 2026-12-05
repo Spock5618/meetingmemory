@@ -44,14 +44,45 @@ export interface MeetingView {
   audioDeleteAfter: string | null;
 }
 
+export type ProfileEligibility =
+  | "eligible"
+  | "speech_too_short"
+  | "quality_too_low"
+  | "model_mismatch";
+
+export interface ExcerptView {
+  startMs: number;
+  endMs: number;
+}
+
+export interface CandidateView {
+  personId: string;
+  name: string | null;
+  score: number;
+}
+
 export interface SpeakerView {
+  id: string;
   localLabel: string;
   personId: string | null;
+  profileId: string | null;
   name: string | null;
   status: SpeakerStatus;
   confidence: number | null;
+  margin: number | null;
+  quality: number;
   speechMs: number;
   color: string | null;
+  candidates: CandidateView[];
+  excerpt: ExcerptView | null;
+  profileEligibility: ProfileEligibility;
+}
+
+export interface PersonMatchView {
+  personId: string;
+  name: string | null;
+  color: string | null;
+  score: number;
 }
 
 export interface SegmentView {
@@ -91,6 +122,13 @@ export const uiErrorCodes = [
   "audio_tool_missing",
   "invalid_audio",
   "audio_import_failed",
+  "speaker_not_found",
+  "speaker_not_assignable",
+  "person_not_found",
+  "person_unavailable",
+  "voice_profile_missing",
+  "identity_not_ready",
+  "invalid_name",
   "database_error",
   "internal_error",
   "unknown",

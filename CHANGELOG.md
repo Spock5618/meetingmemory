@@ -145,6 +145,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `JobsRepo::latest_for_meeting`, ADR 0006, and README EN/RU updates for the
   first UI and worker.
 
+- Schema v2 migration `0002_speaker_samples.sql` adds
+  `meeting_speakers.samples`; diarization registration writes the centroid
+  segment count and old v1 rows keep a truthful `0`.
+- Rust `identity/manual` operations: search compatible people, confirm an
+  existing person with a server-recalculated score, create a new person with a
+  gated voice profile, rename a linked person without changing status, and mark
+  a review cluster unknown.
+- Tauri commands `assign_speaker`, `create_speaker_person`,
+  `rename_speaker_person`, `mark_speaker_unknown`, and `search_people`; all
+  mutations return a fresh `MeetingDetail`.
+- Safe speaker DTOs with cluster ID, profile ID, margin, quality, candidates,
+  an up-to-8-second excerpt range, and profile eligibility; no embeddings,
+  profile vectors, audio paths, SQL, or keys.
+- Speaker review block in the meeting card with candidates, name search,
+  new-person form, profile-eligibility hints, confirm/unknown/skip actions,
+  and a short excerpt that reuses the existing player and pauses at its end.
+- New stable error codes and RU/EN translations for speaker, person, profile,
+  identity, and name failures.
+- ADR 0007, README EN/RU, project plan, identity docs, and tests for schema v2,
+  manual decisions, DTOs, the review UI, search, excerpt playback, locking, and
+  error mapping.
+
 ### Changed
 
 - Repository documentation now links the product plan, identity design, JSON

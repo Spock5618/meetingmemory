@@ -1,4 +1,10 @@
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { invoke } from "@tauri-apps/api/core";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
@@ -15,6 +21,7 @@ import type {
   MeetingView,
   RuntimeStatus,
   SegmentView,
+  SpeakerView,
 } from "./types";
 
 type Handler = (args?: Record<string, unknown>) => unknown;
@@ -70,6 +77,26 @@ function detailFor(
     audioDeleteAfter: null,
   };
   return { meeting, speakers: [], segments: [], job: itemJob, ...overrides };
+}
+
+function speakerView(overrides: Partial<SpeakerView> = {}): SpeakerView {
+  return {
+    id: "ms_0001",
+    localLabel: "SPK_00",
+    personId: null,
+    profileId: null,
+    name: null,
+    status: "needs_review",
+    confidence: 0.75,
+    margin: 0.15,
+    quality: 0.9,
+    speechMs: 60_000,
+    color: null,
+    candidates: [],
+    excerpt: { startMs: 5_000, endMs: 12_000 },
+    profileEligibility: "eligible",
+    ...overrides,
+  };
 }
 
 function mockInvoke(handlers: Record<string, Handler>) {
@@ -202,13 +229,20 @@ describe("MeetingsScreen", () => {
     const detail = detailFor(item, {
       speakers: [
         {
+          id: "ms_0001",
           localLabel: "SPK_00",
           personId: "spk_0001",
+          profileId: "vp_0001",
           name: "Person A",
           status: "confirmed",
           confidence: 0.9,
+          margin: null,
+          quality: 0.9,
           speechMs: 2_000,
           color: null,
+          candidates: [],
+          excerpt: { startMs: 0, endMs: 2_000 },
+          profileEligibility: "speech_too_short",
         },
       ],
       segments: [
@@ -436,5 +470,627 @@ describe("MeetingsScreen", () => {
         "ASR не настроен. Задайте MEETINGMEMORY_ASR_URL, чтобы включить обработку.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("shows a speaker review and confirms a candidate", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const speaker = speakerView({
+      candidates: [
+        { personId: "spk_0001", name: "Person A", score: 0.91 },
+      ],
+    });
+    const detail = detailFor(item, { speakers: [speaker] });
+    const confirmed = speakerView({
+      personId: "spk_0001",
+      profileId: "vp_0001",
+      name: "Person A",
+      status: "confirmed",
+      confidence: 0.91,
+    });
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detail,
+      meeting_audio_source: () => "/tmp/audio.wav",
+      assign_speaker: (args?: Record<string, unknown>) => {
+        expect(args).toEqual({
+          meetingId: "mtg_1",
+          localLabel: "SPK_00",
+          personId: "spk_0001",
+        });
+        return detailFor(item, { speakers: [confirmed] });
+      },
+    });
+
+    render(<MeetingsScreen />);
+
+    await user.click(
+      await screen.findByRole("button", { name: /Это Person A/ }),
+    );
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("assign_speaker", {
+        meetingId: "mtg_1",
+        localLabel: "SPK_00",
+        personId: "spk_0001",
+      }),
+    );
+    expect(await screen.findByText("Подтверждено: Person A")).toBeInTheDocument();
+  });
+
+  it("confirms an automatic match", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const auto = speakerView({
+      personId: "spk_0001",
+      profileId: "vp_0001",
+      name: "Person A",
+      status: "auto",
+      confidence: 0.91,
+    });
+    const confirmed = { ...auto, status: "confirmed" as const };
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [auto] }),
+      meeting_audio_source: () => "/tmp/audio.wav",
+      assign_speaker: () => detailFor(item, { speakers: [confirmed] }),
+    });
+
+    render(<MeetingsScreen />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Подтвердить" }),
+    );
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("assign_speaker", {
+        meetingId: "mtg_1",
+        localLabel: "SPK_00",
+        personId: "spk_0001",
+      }),
+    );
+    expect(await screen.findByText("Подтверждено: Person A")).toBeInTheDocument();
+  });
+
+  it("creates a person with a name and explains profile eligibility", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const speaker = speakerView({
+      profileEligibility: "speech_too_short",
+    });
+    const created = speakerView({
+      name: "Person B",
+      status: "new",
+      personId: "spk_0002",
+    });
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => "/tmp/audio.wav",
+      create_speaker_person: (args?: Record<string, unknown>) => {
+        expect(args).toEqual({
+          meetingId: "mtg_1",
+          localLabel: "SPK_00",
+          name: "Person B",
+        });
+        return detailFor(item, { speakers: [created] });
+      },
+    });
+
+    render(<MeetingsScreen />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Новый человек" }),
+    );
+    expect(
+      await screen.findByText("Речь короче 30 с — профиль не создастся."),
+    ).toBeInTheDocument();
+    await user.type(screen.getByLabelText("Имя"), "Person B");
+    await user.click(screen.getByRole("button", { name: "Создать" }));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("create_speaker_person", {
+        meetingId: "mtg_1",
+        localLabel: "SPK_00",
+        name: "Person B",
+      }),
+    );
+    expect(
+      await screen.findByText("Создан новый человек: Person B"),
+    ).toBeInTheDocument();
+  });
+
+  it("creates a person without a name", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const speaker = speakerView({ profileEligibility: "quality_too_low" });
+    const created = speakerView({
+      status: "new",
+      personId: "spk_0002",
+    });
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => "/tmp/audio.wav",
+      create_speaker_person: () => detailFor(item, { speakers: [created] }),
+    });
+
+    render(<MeetingsScreen />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Новый человек" }),
+    );
+    expect(
+      await screen.findByText(
+        "Качество ниже порога — профиль не создастся.",
+      ),
+    ).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Создать без имени" }),
+    );
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("create_speaker_person", {
+        meetingId: "mtg_1",
+        localLabel: "SPK_00",
+        name: null,
+      }),
+    );
+    expect(
+      await screen.findByText("Новый человек без имени"),
+    ).toBeInTheDocument();
+  });
+
+  it("renames a linked person without changing the status", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const confirmed = speakerView({
+      personId: "spk_0001",
+      profileId: "vp_0001",
+      name: "Person A",
+      status: "confirmed",
+    });
+    const renamed = { ...confirmed, name: "Person B" };
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [confirmed] }),
+      meeting_audio_source: () => "/tmp/audio.wav",
+      rename_speaker_person: (args?: Record<string, unknown>) => {
+        expect(args).toEqual({
+          meetingId: "mtg_1",
+          localLabel: "SPK_00",
+          name: "Person B",
+        });
+        return detailFor(item, { speakers: [renamed] });
+      },
+    });
+
+    render(<MeetingsScreen />);
+
+    const input = await screen.findByLabelText("Имя");
+    await user.clear(input);
+    await user.type(input, "Person B");
+    await user.click(screen.getByRole("button", { name: "Сохранить имя" }));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("rename_speaker_person", {
+        meetingId: "mtg_1",
+        localLabel: "SPK_00",
+        name: "Person B",
+      }),
+    );
+    expect(await screen.findByText("Подтверждено: Person B")).toBeInTheDocument();
+    expect(screen.getByText("Подтверждён")).toBeInTheDocument();
+  });
+
+  it("marks a review cluster as unknown", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const speaker = speakerView();
+    const unknown = speakerView({ status: "unknown", confidence: null });
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => "/tmp/audio.wav",
+      mark_speaker_unknown: () => detailFor(item, { speakers: [unknown] }),
+    });
+
+    render(<MeetingsScreen />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Не знаю" }),
+    );
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("mark_speaker_unknown", {
+        meetingId: "mtg_1",
+        localLabel: "SPK_00",
+      }),
+    );
+    expect(await screen.findByText("Неизвестный спикер")).toBeInTheDocument();
+  });
+
+  it("skips a review cluster without calling the API", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const speaker = speakerView();
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => "/tmp/audio.wav",
+    });
+
+    render(<MeetingsScreen />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Пропустить" }),
+    );
+
+    expect(await screen.findByText("Пропущено")).toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      "mark_speaker_unknown",
+      expect.anything(),
+    );
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      "create_speaker_person",
+      expect.anything(),
+    );
+  });
+
+  it("searches people and assigns the selected match", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const speaker = speakerView();
+    const confirmed = speakerView({
+      personId: "spk_0001",
+      profileId: "vp_0001",
+      name: "Person A",
+      status: "confirmed",
+    });
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => "/tmp/audio.wav",
+      search_people: (args?: Record<string, unknown>) => {
+        expect(args).toEqual({
+          meetingId: "mtg_1",
+          localLabel: "SPK_00",
+          query: "Pe",
+        });
+        return [
+          {
+            personId: "spk_0001",
+            name: "Person A",
+            color: null,
+            score: 0.9,
+          },
+        ];
+      },
+      assign_speaker: () => detailFor(item, { speakers: [confirmed] }),
+    });
+
+    render(<MeetingsScreen />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Найти человека" }),
+    );
+    await user.type(
+      screen.getByPlaceholderText("Имя или часть имени"),
+      "Pe",
+    );
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("search_people", {
+        meetingId: "mtg_1",
+        localLabel: "SPK_00",
+        query: "Pe",
+      }),
+    );
+    await user.click(await screen.findByRole("button", { name: /Person A/ }));
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("assign_speaker", {
+        meetingId: "mtg_1",
+        localLabel: "SPK_00",
+        personId: "spk_0001",
+      }),
+    );
+  });
+
+  it("disables speaker actions while processing is active", async () => {
+    const item = meetingItem({
+      status: "processing",
+      job: job({ status: "running" }),
+    });
+    const speaker = speakerView({
+      personId: "spk_0001",
+      profileId: "vp_0001",
+      name: "Person A",
+      status: "auto",
+    });
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => null,
+    });
+
+    render(<MeetingsScreen />);
+
+    expect(
+      await screen.findByRole("button", { name: "Подтвердить" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByText("Дождитесь завершения обработки"),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps speaker actions available after a failed job with a retry", async () => {
+    const item = meetingItem({
+      status: "failed",
+      job: job({
+        status: "failed",
+        nextRetryAt: "2026-12-05T10:05:00Z",
+      }),
+    });
+    const speaker = speakerView({
+      personId: "spk_0001",
+      profileId: "vp_0001",
+      name: "Person A",
+      status: "auto",
+    });
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => null,
+    });
+
+    render(<MeetingsScreen />);
+
+    expect(
+      await screen.findByRole("button", { name: "Подтвердить" }),
+    ).toBeEnabled();
+    expect(
+      screen.queryByText("Дождитесь завершения обработки"),
+    ).not.toBeInTheDocument();
+  });
+
+  it("plays an excerpt and pauses at its end", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const speaker = speakerView({
+      excerpt: { startMs: 5_000, endMs: 12_000 },
+    });
+    const play = vi.fn().mockResolvedValue(undefined);
+    const pause = vi.fn();
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => "/tmp/audio.wav",
+    });
+    Object.defineProperty(window.HTMLMediaElement.prototype, "play", {
+      configurable: true,
+      value: play,
+    });
+    Object.defineProperty(window.HTMLMediaElement.prototype, "pause", {
+      configurable: true,
+      value: pause,
+    });
+    let currentTime = 0;
+    Object.defineProperty(window.HTMLMediaElement.prototype, "currentTime", {
+      configurable: true,
+      get: () => currentTime,
+      set: (value: number) => {
+        currentTime = value;
+      },
+    });
+
+    render(<MeetingsScreen />);
+    const audio = (await screen.findByLabelText(
+      "Аудио встречи",
+    )) as HTMLAudioElement;
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Прослушать вырезку 00:05–00:12",
+      }),
+    );
+    expect(audio.currentTime).toBe(5);
+    expect(play).toHaveBeenCalled();
+
+    currentTime = 12.1;
+    fireEvent.timeUpdate(audio);
+    expect(pause).toHaveBeenCalled();
+  });
+
+  it("disables the excerpt when retention removed the audio", async () => {
+    const item = meetingItem({ audioAvailable: false });
+    const speaker = speakerView();
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () =>
+        detailFor(item, {
+          meeting: {
+            ...detailFor(item).meeting,
+            audioAvailable: false,
+          },
+          speakers: [speaker],
+          segments: [
+            {
+              startMs: 0,
+              endMs: 2_000,
+              localLabel: "SPK_00",
+              speakerId: null,
+              speakerName: null,
+              text: "Synthetic transcript text",
+            },
+          ],
+        }),
+      meeting_audio_source: () => null,
+    });
+
+    render(<MeetingsScreen />);
+
+    expect(
+      await screen.findByText("Аудио удалено — вырезка недоступна"),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Прослушать вырезку/ }),
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("Synthetic transcript text")).toBeInTheDocument();
+  });
+
+  it("shows a localized error for a new speaker code", async () => {
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => {
+        throw { code: "speaker_not_found" };
+      },
+    });
+
+    render(<MeetingsScreen />);
+
+    expect(await screen.findByText("Спикер не найден.")).toBeInTheDocument();
+  });
+
+  it("ignores a stale speaker search response", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const speaker = speakerView();
+    const wait = (ms: number) =>
+      new Promise((resolve) => window.setTimeout(resolve, ms));
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => "/tmp/audio.wav",
+      search_people: async (args?: Record<string, unknown>) => {
+        if (args?.query === "Al") {
+          await wait(500);
+          return [
+            {
+              personId: "spk_0001",
+              name: "Person A",
+              color: null,
+              score: 0.9,
+            },
+          ];
+        }
+        return [
+          {
+            personId: "spk_0002",
+            name: "Person B",
+            color: null,
+            score: 0.8,
+          },
+        ];
+      },
+    });
+
+    render(<MeetingsScreen />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Найти человека" }),
+    );
+    const input = screen.getByPlaceholderText("Имя или часть имени");
+    await user.type(input, "Al");
+    await wait(300);
+    await user.type(input, "p");
+
+    expect(
+      await screen.findByRole("button", { name: /Person B/ }),
+    ).toBeInTheDocument();
+    await wait(500);
+    expect(
+      screen.queryByRole("button", { name: /Person A/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("resets the excerpt when a transcript row is clicked", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const speaker = speakerView({
+      excerpt: { startMs: 5_000, endMs: 12_000 },
+    });
+    const detail = detailFor(item, {
+      speakers: [speaker],
+      segments: [
+        {
+          startMs: 3_000,
+          endMs: 4_000,
+          localLabel: "SPK_00",
+          speakerId: null,
+          speakerName: null,
+          text: "Synthetic transcript text",
+        },
+      ],
+    });
+    const play = vi.fn().mockResolvedValue(undefined);
+    const pause = vi.fn();
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detail,
+      meeting_audio_source: () => "/tmp/audio.wav",
+    });
+    Object.defineProperty(window.HTMLMediaElement.prototype, "play", {
+      configurable: true,
+      value: play,
+    });
+    Object.defineProperty(window.HTMLMediaElement.prototype, "pause", {
+      configurable: true,
+      value: pause,
+    });
+    let currentTime = 0;
+    Object.defineProperty(window.HTMLMediaElement.prototype, "currentTime", {
+      configurable: true,
+      get: () => currentTime,
+      set: (value: number) => {
+        currentTime = value;
+      },
+    });
+
+    render(<MeetingsScreen />);
+    const audio = (await screen.findByLabelText(
+      "Аудио встречи",
+    )) as HTMLAudioElement;
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Прослушать вырезку 00:05–00:12",
+      }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Воспроизвести с 00:03" }),
+    );
+
+    currentTime = 12.1;
+    fireEvent.timeUpdate(audio);
+    expect(pause).not.toHaveBeenCalled();
   });
 });

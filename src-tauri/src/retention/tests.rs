@@ -103,6 +103,7 @@ fn cluster() -> NewMeetingSpeaker {
             end_ms: 10_000,
         }],
         speech_ms: 10_000,
+        samples: 4,
         embedding: vec![1.0, 0.0],
         model: "synthetic-model".to_string(),
         model_version: "1".to_string(),

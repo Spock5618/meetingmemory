@@ -14,6 +14,11 @@ vi.mock("@/features/meetings/api", () => ({
   startMeeting: vi.fn(),
   cancelMeeting: vi.fn(),
   meetingAudioSource: vi.fn(async () => null),
+  assignSpeaker: vi.fn(),
+  createSpeakerPerson: vi.fn(),
+  renameSpeakerPerson: vi.fn(),
+  markSpeakerUnknown: vi.fn(),
+  searchPeople: vi.fn(async () => []),
   runtimeStatus: vi.fn(async () => ({
     asrConfigured: true,
     diarizerConfigured: true,

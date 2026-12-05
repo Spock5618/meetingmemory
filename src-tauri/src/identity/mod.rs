@@ -1,4 +1,5 @@
 pub mod error;
+pub mod manual;
 pub mod matching;
 pub mod math;
 pub mod registry;

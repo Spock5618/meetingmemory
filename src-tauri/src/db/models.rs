@@ -184,6 +184,7 @@ pub struct MeetingSpeaker {
     pub local_label: String,
     pub turns: Vec<TimeRange>,
     pub speech_ms: i64,
+    pub samples: i64,
     pub embedding: Vec<f32>,
     pub dim: i64,
     pub model: String,
@@ -210,6 +211,7 @@ impl std::fmt::Debug for MeetingSpeaker {
             .field("local_label", &self.local_label)
             .field("turns", &self.turns)
             .field("speech_ms", &self.speech_ms)
+            .field("samples", &self.samples)
             .field("embedding", &format_args!("[redacted; dim={}]", self.dim))
             .field("dim", &self.dim)
             .field("model", &self.model)

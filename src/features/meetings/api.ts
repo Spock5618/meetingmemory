@@ -5,6 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type {
   MeetingDetail,
   MeetingListItem,
+  PersonMatchView,
   RuntimeStatus,
 } from "./types";
 
@@ -41,6 +42,64 @@ export function cancelMeeting(meetingId: string): Promise<MeetingDetail> {
 
 export function meetingAudioSource(meetingId: string): Promise<string | null> {
   return invoke<string | null>("meeting_audio_source", { meetingId });
+}
+
+export function assignSpeaker(
+  meetingId: string,
+  localLabel: string,
+  personId: string,
+): Promise<MeetingDetail> {
+  return invoke<MeetingDetail>("assign_speaker", {
+    meetingId,
+    localLabel,
+    personId,
+  });
+}
+
+export function createSpeakerPerson(
+  meetingId: string,
+  localLabel: string,
+  name: string | null,
+): Promise<MeetingDetail> {
+  return invoke<MeetingDetail>("create_speaker_person", {
+    meetingId,
+    localLabel,
+    name,
+  });
+}
+
+export function renameSpeakerPerson(
+  meetingId: string,
+  localLabel: string,
+  name: string,
+): Promise<MeetingDetail> {
+  return invoke<MeetingDetail>("rename_speaker_person", {
+    meetingId,
+    localLabel,
+    name,
+  });
+}
+
+export function markSpeakerUnknown(
+  meetingId: string,
+  localLabel: string,
+): Promise<MeetingDetail> {
+  return invoke<MeetingDetail>("mark_speaker_unknown", {
+    meetingId,
+    localLabel,
+  });
+}
+
+export function searchPeople(
+  meetingId: string,
+  localLabel: string,
+  query: string,
+): Promise<PersonMatchView[]> {
+  return invoke<PersonMatchView[]>("search_people", {
+    meetingId,
+    localLabel,
+    query,
+  });
 }
 
 export function runtimeStatus(): Promise<RuntimeStatus> {

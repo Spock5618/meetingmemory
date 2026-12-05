@@ -1,11 +1,15 @@
 import { create } from "zustand";
 
 import {
+  assignSpeaker as assignSpeakerApi,
   cancelMeeting,
+  createSpeakerPerson as createSpeakerPersonApi,
   getMeeting,
   importMeeting,
   listMeetings,
+  markSpeakerUnknown as markSpeakerUnknownApi,
   meetingAudioSource,
+  renameSpeakerPerson as renameSpeakerPersonApi,
   runtimeStatus,
   startMeeting,
   toAudioUrl,
@@ -27,6 +31,7 @@ interface MeetingsState {
   listLoading: boolean;
   detailLoading: boolean;
   importing: boolean;
+  speakerBusy: string | null;
   error: ErrorCode | null;
   loadRuntime: () => Promise<void>;
   loadMeetings: () => Promise<void>;
@@ -36,22 +41,54 @@ interface MeetingsState {
   importFromPath: (path: string) => Promise<void>;
   startSelected: () => Promise<void>;
   cancelSelected: () => Promise<void>;
+  assignSpeaker: (localLabel: string, personId: string) => Promise<void>;
+  createSpeakerPerson: (
+    localLabel: string,
+    name: string | null,
+  ) => Promise<void>;
+  renameSpeakerPerson: (localLabel: string, name: string) => Promise<void>;
+  markSpeakerUnknown: (localLabel: string) => Promise<void>;
   setError: (code: ErrorCode) => void;
   clearError: () => void;
 }
 
 let detailRequest = 0;
 
-export const useMeetingsStore = create<MeetingsState>((set, get) => ({
-  meetings: [],
-  selectedId: null,
-  detail: null,
-  audioUrl: null,
-  runtime: null,
-  listLoading: false,
-  detailLoading: false,
-  importing: false,
-  error: null,
+export const useMeetingsStore = create<MeetingsState>((set, get) => {
+  const mutateSpeaker = async (
+    localLabel: string,
+    request: (meetingId: string) => Promise<MeetingDetail>,
+  ) => {
+    const meetingId = get().selectedId;
+    if (!meetingId) {
+      return;
+    }
+    set({ speakerBusy: localLabel, error: null });
+    try {
+      const detail = await request(meetingId);
+      if (get().selectedId === meetingId) {
+        set({ detail });
+      }
+    } catch (error) {
+      if (get().selectedId === meetingId) {
+        set({ error: errorCodeFrom(error) });
+      }
+    } finally {
+      set({ speakerBusy: null });
+    }
+  };
+
+  return {
+    meetings: [],
+    selectedId: null,
+    detail: null,
+    audioUrl: null,
+    runtime: null,
+    listLoading: false,
+    detailLoading: false,
+    importing: false,
+    speakerBusy: null,
+    error: null,
 
   loadRuntime: async () => {
     try {
@@ -182,6 +219,31 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => ({
     }
   },
 
+  assignSpeaker: async (localLabel, personId) => {
+    await mutateSpeaker(localLabel, (meetingId) =>
+      assignSpeakerApi(meetingId, localLabel, personId),
+    );
+  },
+
+  createSpeakerPerson: async (localLabel, name) => {
+    await mutateSpeaker(localLabel, (meetingId) =>
+      createSpeakerPersonApi(meetingId, localLabel, name),
+    );
+  },
+
+  renameSpeakerPerson: async (localLabel, name) => {
+    await mutateSpeaker(localLabel, (meetingId) =>
+      renameSpeakerPersonApi(meetingId, localLabel, name),
+    );
+  },
+
+  markSpeakerUnknown: async (localLabel) => {
+    await mutateSpeaker(localLabel, (meetingId) =>
+      markSpeakerUnknownApi(meetingId, localLabel),
+    );
+  },
+
   setError: (code) => set({ error: code }),
   clearError: () => set({ error: null }),
-}));
+  };
+});

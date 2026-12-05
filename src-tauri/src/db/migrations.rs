@@ -4,11 +4,12 @@ use rusqlite_migration::{M, Migrations};
 use super::error::DbResult;
 
 const INIT_SQL: &str = include_str!("../../migrations/0001_init.sql");
+const SAMPLES_SQL: &str = include_str!("../../migrations/0002_speaker_samples.sql");
 
 /// All schema migrations, embedded in the binary. Never edit an applied
 /// migration; append a new one instead.
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(INIT_SQL)])
+    Migrations::new(vec![M::up(INIT_SQL), M::up(SAMPLES_SQL)])
 }
 
 /// Apply pending migrations. Running this repeatedly is a no-op.
@@ -30,8 +31,45 @@ mod tests {
     fn migration_is_idempotent() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply(&mut conn).expect("first apply");
-        assert_eq!(schema_version(&conn).expect("version"), 1);
+        assert_eq!(schema_version(&conn).expect("version"), 2);
         apply(&mut conn).expect("second apply");
+        assert_eq!(schema_version(&conn).expect("version"), 2);
+    }
+
+    #[test]
+    fn upgrade_from_v1_adds_samples_with_zero_default() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        Migrations::new(vec![M::up(INIT_SQL)])
+            .to_latest(&mut conn)
+            .expect("v1");
         assert_eq!(schema_version(&conn).expect("version"), 1);
+
+        conn.execute(
+            "INSERT INTO meetings (id, started_at, duration_ms, status)
+             VALUES ('meeting_01', '2026-12-04T00:00:00Z', 1000, 'imported')",
+            [],
+        )
+        .expect("meeting");
+        conn.execute(
+            "INSERT INTO meeting_speakers
+                (id, meeting_id, local_label, turns_json, speech_ms, embedding, dim, model,
+                 model_version, quality, status, created_at)
+             VALUES ('ms_0001', 'meeting_01', 'SPK_00', '[{\"start_ms\":0,\"end_ms\":1000}]',
+                     1000, x'0000803f00000000', 2, 'synthetic', '1', 0.9, 'unknown',
+                     '2026-12-04T00:00:00Z')",
+            [],
+        )
+        .expect("v1 cluster");
+
+        apply(&mut conn).expect("upgrade");
+        assert_eq!(schema_version(&conn).expect("version"), 2);
+        let samples: i64 = conn
+            .query_row(
+                "SELECT samples FROM meeting_speakers WHERE id = 'ms_0001'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("samples");
+        assert_eq!(samples, 0);
     }
 }

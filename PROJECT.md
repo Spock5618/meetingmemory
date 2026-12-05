@@ -127,7 +127,7 @@ UI (React)
             ├─ diarize/     ONNX: сегментация + эмбеддинги + кластеризация
             ├─ ffmpeg/      нормализация аудио
             ├─ align/       слова ↔ turn'ы (Rust, ADR 0003)
-            ├─ identity/    реестр и матчинг (Rust, ADR 0002)
+            ├─ identity/    реестр, матчинг и ручные решения (Rust, ADR 0002, 0007)
             ├─ queue/       jobs, прогресс, ретраи (Rust, ADR 0004)
             ├─ retention/   дедлайны аудио и cleanup (Rust, ADR 0005)
             ├─ commands/    безопасные DTO и Tauri-команды (ADR 0006)
@@ -225,6 +225,17 @@ best-effort; Tauri-команд, UI и таймера нет. Причины —
 раз в секунду, пока есть активная работа; аудио играет через штатный asset
 protocol со scope `$APPDATA/audio/**`. Причины — ADR 0006.
 
+Проверка спикеров (TASK-016) добавлена в `identity/manual` и расширила
+`commands`: `assign_existing_person`, `create_person_for_cluster`,
+`rename_linked_person` и `mark_unknown` читают настройки и активные профили,
+считают косинус в Rust и пишут кластер, человека, профиль и историю одной
+транзакцией. Tauri-команды `assign_speaker`, `create_speaker_person`,
+`rename_speaker_person`, `mark_speaker_unknown` и `search_people` — тонкий
+слой над сервисами и возвращают свежий `MeetingDetail` или список
+`PersonMatchView`. Вырезка для прослушивания — диапазон времени до 8 секунд
+внутри самого длинного turn'а, а не новый аудиофайл. Причины —
+`docs/adr/0007-speaker-review-in-rust.md`.
+
 ### Пайплайн
 
 1. **Импорт** — ffmpeg приводит к mono/16 kHz WAV.
@@ -289,7 +300,7 @@ people(id, display_name, aliases_json, notes, color, created_at,
 voice_profiles(id, person_id, embedding, dim, model, model_version,
                source_meeting_id, speech_ms, samples, quality, status,
                created_at, rejected_at)
-meeting_speakers(id, meeting_id, local_label, turns_json, speech_ms,
+meeting_speakers(id, meeting_id, local_label, turns_json, speech_ms, samples,
                  embedding, dim, model, model_version, quality,
                  profile_id, person_id, confidence, runner_up, margin,
                  candidates_json, status, link_source, superseded_by_json,
@@ -304,7 +315,9 @@ settings(key, value_json)
 id_sequences(entity, next_value)
 ```
 
-Схема создаётся миграцией `src-tauri/migrations/0001_init.sql`; `settings`
+Схема создаётся миграцией `src-tauri/migrations/0001_init.sql`; TASK-016
+добавил миграцию `0002_speaker_samples.sql` (`meeting_speakers.samples`).
+`settings`
 хранит каждое значение как JSON-текст, `id_sequences` — монотонные счётчики
 `person`/`voice_profile`/`meeting_speaker` (`spk_`, `vp_`, `ms_`). Время в
 репозиториях не читается: `created_at`/`updated_at`/`at` передаёт вызывающий.
@@ -312,7 +325,10 @@ id_sequences(entity, next_value)
 Сегментные эмбеддинги в v1 не хранятся: только центроид кластера и профиля.
 С TASK-011 `settings.active_model` инициализируется при первой регистрации
 диаризации, а `voice_profiles.samples` получает число эксклюзивных сегментов
-центроида, не число turn'ов.
+центроида, не число turn'ов. С TASK-016 `meeting_speakers.samples` хранит то
+же число для кластера: регистрация пишет его из `Cluster.samples`, а ручное
+создание профиля копирует в `voice_profiles.samples`. У старых строк v1
+значение `0` — восстановить его невозможно.
 
 С TASK-012 таблицу `segments` пишет `align::persist_alignment`: он проверяет
 существование встречи и регистрацию всех `local_label` в `meeting_speakers`,
@@ -346,6 +362,12 @@ id_sequences(entity, next_value)
 дополнительно проверяет регулярный файл `audio/<meeting_id>.wav` и строит путь
 из проверенного ID. Ошибки моста — `UiError { code }`, без текста и путей;
 `jobs.error` показывается только как диагностика и уже санитизирован очередью.
+С TASK-016 `SpeakerView` дополнительно содержит `id`, `profile_id`,
+`quality`, `margin`, `candidates` (с именами), `excerpt` и
+`profile_eligibility`; `PersonMatchView` отдаёт только `person_id`, имя, цвет
+и score. Ни эмбеддинги, ни профильные векторы, ни `audio_path`, ни SQL во
+frontend не попадают. Спикеры сортируются по первому turn'у и `local_label`,
+а не по порядку `ms_`-ID.
 
 ### `transcript.json` (v1)
 
@@ -637,6 +659,32 @@ Tauri-команд, UI и постоянного фонового цикла н�
 - Polling `list_meetings`/`get_meeting` раз в секунду работает только при
   активном job или `processing`; повторные запросы не накладываются.
 
+### Проверка спикеров (TASK-016)
+
+- Блок проверки встроен в карточку встречи между метаданными и транскриптом.
+  Для каждого кластера показаны статус, локальная метка или имя, длительность
+  речи, качество, кандидаты и вырезка.
+- Вырезка — диапазон до 8 секунд внутри самого длинного turn'а кластера.
+  Rust возвращает `start_ms`/`end_ms`, frontend перематывает существующий
+  `<audio>` и ставит паузу на `end_ms`; новые файлы не создаются, asset
+  protocol не расширяется. После удаления WAV кнопка недоступна, транскрипт и
+  проверка работают.
+- `auto` подтверждается существующим человеком (`confirmed`, `link_source =
+  user`, история `match`). `needs_review` можно перевести в `confirmed` через
+  кандидата/поиск, в `new` через создание человека или в `unknown`; «Пропустить»
+  не пишет историю.
+- Подтверждение пересчитывает score на сервере по активному совместимому
+  профилю той же тройки `model`/`model_version`/`dim`. Score от клиента не
+  принимается; человек без такого профиля недоступен.
+- Новый человек создаётся с `status = new` и `link_source = user`. Профиль
+  пишется только при `speech_ms >= min_speech_profile_ms`,
+  `quality >= quality_profile_min` и совпадении модели с `active_model`;
+  иначе человек создаётся без профиля, и UI объясняет причину.
+- Имя связанного человека меняется отдельной командой: статус `confirmed`
+  или `new` сохраняется, в историю пишется `rename`.
+- Merge/split кластеров, отмена матча, алиасы и справочник людей остаются
+  TASK-017/TASK-018.
+
 ### Подсказка имени по обращениям (v0.2)
 
 - Детерминированный поиск обращений в репликах: «Person A, …», «спасибо,
@@ -666,6 +714,10 @@ Tauri-команд, UI и постоянного фонового цикла н�
   проверенного `meeting_id`; asset protocol ограничен `$APPDATA/audio/**`, а
   symlink, каталоги и файлы вне `audio/` не отдаются. Ошибки команд содержат
   только стабильный код (ADR 0006).
+- Проверка спикеров не отдаёт эмбеддинги и профильные векторы: score, качество,
+  кандидаты и диапазон вырезки считаются в Rust. Вырезка не сохраняется
+  отдельным файлом и после retention аудио становится недоступной
+  (ADR 0007).
 - Удаление человека удаляет его голосовые профили и обезличивает кластеры
   (`person_id = null`, `status = unknown`); история ID не переписывается.
 
@@ -828,18 +880,19 @@ UI, команды и очередь не входили.
 | TASK-013 | IMPL: очередь задач, прогресс, ретраи | устойчивость |
 | TASK-014 | IMPL: retention аудио + cleanup | настройка |
 
-TASK-007–TASK-015 выполнены: SQLite-слой, Rust-импорт с нормализацией,
+TASK-007–TASK-016 выполнены: SQLite-слой, Rust-импорт с нормализацией,
 ASR-адаптер, локальная диаризация, Rust-матчинг с регистрацией `spk_XXXX`,
 выравнивание слов по turn'ам, очередь с прогрессом/ретраями, retention аудио
-с cleanup, а также первый UI и Tauri-мост с фоновым воркером готовы; следующий
-шаг — TASK-016 (экран проверки спикеров).
+с cleanup, первый UI и Tauri-мост с фоновым воркером, а также проверка
+спикеров с вырезкой, подтверждением, созданием человека и переименованием.
+Следующий шаг — TASK-017 (справочник людей и алиасы).
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
 | ID | Задача | Выход |
 |---|---|---|
 | TASK-015 | IMPL: список встреч, карточка, транскрипт, перемотка | `tasks/TASK-015-meetings-list-worker.md`, просмотр |
-| TASK-016 | IMPL: экран проверки спикеров (вырезка + имя) | подпись голосов |
+| TASK-016 | IMPL: экран проверки спикеров (вырезка + имя) — DONE | `tasks/TASK-016-speaker-review.md`, подпись голосов |
 | TASK-017 | IMPL: раздел «Люди», алиасы, объединение | справочник |
 | TASK-018 | IMPL: слияние/разделение кластеров, отмена матча | управление |
 | TASK-019 | IMPL: экспорт JSON + Markdown | контракт для агентов |
@@ -985,3 +1038,4 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 | 2026-12-05 | TASK-013: очередь и пайплайн — Rust-модуль `queue` (ADR 0004), один активный `pipeline` job на встречу, стадии/progress, ретраи 3× с backoff 30 с…30 мин, cooperative cancel, восстановление `running` после рестарта, идемпотентный повтор (skip регистрации по кластерам, replace `segments`), `PipelineExecutor` для тестов и `LocalPipeline` поверх ASR/ONNX; Tauri-команды/UI/фоновый цикл не входили |
 | 2026-12-05 | TASK-014: retention аудио — Rust-модуль `retention` (ADR 0005), `audio_retention_days` 7 дней/`0` выключает, канонический UTC-дедлайн, удаление только `ready`/терминального `failed` без активного job, очистка `audio_path` без транскрипта/эмбеддингов, orphan/partial cleanup, путь из проверенного `meeting_id`, cleanup в Tauri setup best-effort; UI/команды/таймер не входили |
 | 2026-12-05 | TASK-015: первый UI и Tauri-мост (ADR 0006) — `commands/` с безопасными DTO/кодами ошибок/сервисами и `worker/` с одним фоновым потоком `queue::run_next`; импорт `mtg_`+UUID v4 через `AudioImporter`, список/карточка/транскрипт/плеер, polling только при активной работе, asset protocol `$APPDATA/audio/**`, `tauri-plugin-dialog` и `uuid`; экран проверки спикеров, люди, merge/split и экспорт не входили |
+| 2026-12-05 | TASK-016: проверка спикеров (ADR 0007) — миграция v2 `meeting_speakers.samples`, Rust-модуль `identity/manual` (поиск, подтверждение существующего, создание нового человека с профилем по гейтам, переименование, `unknown`), команды `assign_speaker`/`create_speaker_person`/`rename_speaker_person`/`mark_speaker_unknown`/`search_people`, DTO с кандидатами и вырезкой ≤ 8 с через существующий плеер, RU/EN и тесты; unmatch/merge/split, люди/алиасы и экспорт не входили |

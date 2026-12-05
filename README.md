@@ -248,14 +248,32 @@ diarizations; real runs need a configured ASR endpoint and ONNX models.
 - Processing starts automatically after import when ASR and diarization are
   configured. Otherwise the meeting stays `imported` with a Start button and a
   localized banner.
-- The meeting card shows metadata, speaker clusters (names or local labels),
-  the ASR provider/model, the audio retention deadline, and the transcript.
-  Clicking a transcript row seeks the player and highlights the active row.
+- The meeting card shows metadata, the speaker review block, the ASR
+  provider/model, the audio retention deadline, and the transcript. Clicking a
+  transcript row seeks the player and highlights the active row.
 - Audio is served through the Tauri asset protocol scoped to
   `$APPDATA/audio/**`. After retention removes a WAV, the player is replaced by
   a message and the transcript stays available.
 - Cancel stops the job between pipeline stages; the current ASR request or ONNX
   pass is not interrupted.
+
+### Speaker review
+
+- Every speaker cluster shows its status, local label or person name, speech
+  duration, quality, match candidates, and a short playable excerpt.
+- The excerpt is a time range of up to 8 seconds inside the longest turn of the
+  cluster. It reuses the existing audio player: no new audio files are written
+  and the asset protocol is not widened. If retention already removed the WAV,
+  the button is disabled but the transcript and review stay available.
+- An automatic match can be confirmed. A `needs_review` cluster can be matched
+  to a candidate or to a person found by name, turned into a new person, marked
+  unknown, or skipped. `unknown` and Skip write no history row.
+- Confirmation is limited to a compatible active voice profile of the same
+  model triple; the score is recalculated on the server. A new person gets a
+  voice profile only when speech and quality pass the documented gates, and the
+  UI explains when it will not.
+- A linked person can be renamed without changing `confirmed`/`new` status.
+  Merging/splitting clusters and unmatching remain later tasks.
 
 ### Checks
 
@@ -330,6 +348,9 @@ spike/               Throwaway spike code; never imported by the product
 - [docs/adr/0006-ui-commands-and-worker.md](docs/adr/0006-ui-commands-and-worker.md) —
   why the command bridge and background worker live in Rust, why progress uses
   polling, and how DTOs and audio playback avoid leaking paths.
+- [docs/adr/0007-speaker-review-in-rust.md](docs/adr/0007-speaker-review-in-rust.md) —
+  why manual speaker decisions, gated profile creation, and excerpt playback
+  live in Rust.
 - [docs/speaker-identity.md](docs/speaker-identity.md) — speaker identity
   model, thresholds, merge/split rules.
 - [docs/core-identity.md](docs/core-identity.md) — language-neutral identity

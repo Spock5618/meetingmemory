@@ -1,16 +1,21 @@
 use crate::db::Database;
 use crate::db::history::HistoryRepo;
-use crate::db::meeting_speakers::MeetingSpeakersRepo;
+use crate::db::meeting_speakers::{MeetingSpeakersRepo, NewMeetingSpeaker, SpeakerLinkUpdate};
 use crate::db::meetings::{MeetingsRepo, NewMeeting};
 use crate::db::models::{
-    EmbeddingModel, HistoryAction, HistoryActor, IdentitySettings, LinkSource, MeetingSpeaker,
-    MeetingStatus, ProfileStatus, SpeakerStatus, TimeRange, VoiceProfile,
+    Candidate as DbCandidate, EmbeddingModel, HistoryAction, HistoryActor, IdentitySettings,
+    LinkSource, MeetingSpeaker, MeetingStatus, ProfileStatus, SpeakerStatus, TimeRange,
+    VoiceProfile,
 };
 use crate::db::people::{NewPerson, PeopleRepo};
 use crate::db::profiles::{NewVoiceProfile, VoiceProfilesRepo};
 use crate::db::settings::SettingsRepo;
 use crate::diarize::{Cluster, Diarization, DiarizationModel, DiarizationStats, Turn};
 
+use super::manual::{
+    assign_existing_person, create_person_for_cluster, mark_unknown, rename_linked_person,
+    search_people_for_cluster,
+};
 use super::matching::{Candidate, MatchDecision, MatchReason, MatchResult, match_cluster};
 use super::math::{cosine, round6};
 use super::registry::{RegistrationSummary, register_diarization};
@@ -68,6 +73,7 @@ fn sample_cluster(speech_ms: i64, quality: f64) -> MeetingSpeaker {
             end_ms: speech_ms.max(1),
         }],
         speech_ms,
+        samples: 4,
         embedding: vec![1.0, 0.0],
         dim: 2,
         model: MODEL.to_string(),
@@ -1066,4 +1072,530 @@ fn matching_result_types_are_public_and_have_no_embedding_fields() {
     };
     let debug = format!("{result:?}");
     assert!(!debug.contains("embedding"));
+}
+
+// ---------------------------------------------------------------------------
+// Manual decisions (TASK-016)
+// ---------------------------------------------------------------------------
+
+fn store_person(db: &Database, name: &str, aliases: &[&str]) -> String {
+    db.with_conn(|conn| {
+        PeopleRepo::create(
+            conn,
+            &NewPerson {
+                display_name: Some(name.to_string()),
+                aliases: aliases.iter().map(|alias| alias.to_string()).collect(),
+                notes: Some("Synthetic note".to_string()),
+                color: Some("#112233".to_string()),
+                created_at: AT.to_string(),
+            },
+        )
+        .map(|person| person.id)
+    })
+    .expect("person")
+}
+
+fn store_profile(db: &Database, person_id: &str, embedding: Vec<f32>, speech_ms: i64) {
+    db.with_conn(|conn| {
+        VoiceProfilesRepo::create(
+            conn,
+            &NewVoiceProfile {
+                person_id: person_id.to_string(),
+                embedding,
+                model: MODEL.to_string(),
+                model_version: VERSION.to_string(),
+                source_meeting_id: Some("meeting_01".to_string()),
+                speech_ms,
+                samples: 4,
+                quality: 0.9,
+                status: ProfileStatus::Active,
+                created_at: AT.to_string(),
+                rejected_at: None,
+            },
+        )
+        .map(|_| ())
+    })
+    .expect("profile");
+}
+
+fn store_cluster(
+    db: &Database,
+    label: &str,
+    embedding: Vec<f32>,
+    speech_ms: i64,
+    quality: f64,
+    samples: i64,
+) -> String {
+    db.with_conn(|conn| {
+        MeetingSpeakersRepo::create(
+            conn,
+            &NewMeetingSpeaker {
+                meeting_id: "meeting_01".to_string(),
+                local_label: label.to_string(),
+                turns: vec![TimeRange {
+                    start_ms: 0,
+                    end_ms: speech_ms.max(1),
+                }],
+                speech_ms,
+                samples,
+                embedding,
+                model: MODEL.to_string(),
+                model_version: VERSION.to_string(),
+                quality,
+                created_at: AT.to_string(),
+            },
+        )
+        .map(|cluster| cluster.id)
+    })
+    .expect("cluster")
+}
+
+fn link_cluster(
+    db: &Database,
+    id: &str,
+    status: SpeakerStatus,
+    person_id: Option<&str>,
+    profile_id: Option<&str>,
+    candidates: Vec<DbCandidate>,
+) {
+    let source = match status {
+        SpeakerStatus::Auto => Some(LinkSource::Auto),
+        SpeakerStatus::Confirmed | SpeakerStatus::New => Some(LinkSource::User),
+        _ => None,
+    };
+    db.with_conn(|conn| {
+        MeetingSpeakersRepo::update_link_in(
+            conn,
+            id,
+            &SpeakerLinkUpdate {
+                profile_id: profile_id.map(str::to_string),
+                person_id: person_id.map(str::to_string),
+                confidence: Some(0.75),
+                runner_up: Some(0.6),
+                margin: Some(0.15),
+                candidates,
+                status,
+                link_source: source,
+                updated_at: AT.to_string(),
+            },
+            None,
+        )
+        .map(|_| ())
+    })
+    .expect("link");
+}
+
+fn seed_meeting(db: &Database) {
+    create_meeting(db, "meeting_01");
+}
+
+#[test]
+fn assign_confirms_review_and_writes_user_history() {
+    let db = Database::open_in_memory().expect("open");
+    seed_meeting(&db);
+    let person = store_person(&db, "Person A", &[]);
+    store_profile(&db, &person, vec![1.0, 0.0], 130_000);
+    let cluster = store_cluster(&db, "SPK_00", vec![0.8, 0.6], 130_000, 0.9, 4);
+    link_cluster(
+        &db,
+        &cluster,
+        SpeakerStatus::NeedsReview,
+        None,
+        None,
+        vec![DbCandidate {
+            person_id: person.clone(),
+            profile_id: "vp_0001".to_string(),
+            score: 0.9,
+        }],
+    );
+
+    assign_existing_person(&db, "meeting_01", "SPK_00", &person, AT).expect("assign");
+
+    db.with_conn(|conn| {
+        let stored =
+            MeetingSpeakersRepo::get_by_label(conn, "meeting_01", "SPK_00")?.expect("cluster");
+        assert_eq!(stored.status, SpeakerStatus::Confirmed);
+        assert_eq!(stored.link_source, Some(LinkSource::User));
+        assert_eq!(stored.person_id.as_deref(), Some(person.as_str()));
+        assert_eq!(stored.profile_id.as_deref(), Some("vp_0001"));
+        assert!((stored.confidence.expect("confidence") - 0.8).abs() < 1e-6);
+        assert!(stored.candidates.is_empty());
+        assert!(stored.runner_up.is_none());
+        assert!(stored.margin.is_none());
+
+        let events = HistoryRepo::list_by_meeting_speaker(conn, &stored.id, 10)?;
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].action, HistoryAction::Match);
+        assert_eq!(events[0].actor, HistoryActor::User);
+        assert_eq!(events[0].payload["source"], "user");
+        Ok(())
+    })
+    .expect("inspect");
+}
+
+#[test]
+fn assign_confirms_auto_and_is_idempotent_for_confirmed() {
+    let db = Database::open_in_memory().expect("open");
+    seed_meeting(&db);
+    let person = store_person(&db, "Person A", &[]);
+    store_profile(&db, &person, vec![1.0, 0.0], 130_000);
+    let cluster = store_cluster(&db, "SPK_00", vec![1.0, 0.0], 130_000, 0.9, 4);
+    link_cluster(
+        &db,
+        &cluster,
+        SpeakerStatus::Auto,
+        Some(&person),
+        Some("vp_0001"),
+        Vec::new(),
+    );
+
+    assign_existing_person(&db, "meeting_01", "SPK_00", &person, AT).expect("confirm auto");
+    db.with_conn(|conn| {
+        let stored =
+            MeetingSpeakersRepo::get_by_label(conn, "meeting_01", "SPK_00")?.expect("cluster");
+        assert_eq!(stored.status, SpeakerStatus::Confirmed);
+        assert_eq!(HistoryRepo::count(conn)?, 1);
+        Ok(())
+    })
+    .expect("inspect");
+
+    assign_existing_person(&db, "meeting_01", "SPK_00", &person, AT).expect("idempotent");
+    db.with_conn(|conn| {
+        assert_eq!(HistoryRepo::count(conn)?, 1);
+        Ok(())
+    })
+    .expect("inspect idempotent");
+}
+
+#[test]
+fn assign_rejects_missing_profile_and_unavailable_person() {
+    let db = Database::open_in_memory().expect("open");
+    seed_meeting(&db);
+    let person = store_person(&db, "Person A", &[]);
+    let cluster = store_cluster(&db, "SPK_00", vec![1.0, 0.0], 130_000, 0.9, 4);
+    link_cluster(
+        &db,
+        &cluster,
+        SpeakerStatus::NeedsReview,
+        None,
+        None,
+        Vec::new(),
+    );
+
+    let error =
+        assign_existing_person(&db, "meeting_01", "SPK_00", &person, AT).expect_err("no profile");
+    assert!(matches!(
+        error,
+        super::error::IdentityError::ProfileUnavailable
+    ));
+    db.with_conn(|conn| {
+        let stored =
+            MeetingSpeakersRepo::get_by_label(conn, "meeting_01", "SPK_00")?.expect("cluster");
+        assert_eq!(stored.status, SpeakerStatus::NeedsReview);
+        Ok(())
+    })
+    .expect("unchanged");
+
+    store_profile(&db, &person, vec![1.0, 0.0], 130_000);
+    db.with_conn(|conn| PeopleRepo::soft_delete(conn, &person, AT))
+        .expect("delete");
+    let error =
+        assign_existing_person(&db, "meeting_01", "SPK_00", &person, AT).expect_err("deleted");
+    assert!(matches!(
+        error,
+        super::error::IdentityError::PersonUnavailable
+    ));
+}
+
+#[test]
+fn create_person_writes_profile_and_history_by_gates() {
+    let db = Database::open_in_memory().expect("open");
+    seed_meeting(&db);
+    let cluster = store_cluster(&db, "SPK_00", vec![1.0, 0.0], 130_000, 0.9, 7);
+    link_cluster(
+        &db,
+        &cluster,
+        SpeakerStatus::NeedsReview,
+        None,
+        None,
+        Vec::new(),
+    );
+
+    create_person_for_cluster(&db, "meeting_01", "SPK_00", Some("Person A"), AT)
+        .expect("create with profile");
+
+    db.with_conn(|conn| {
+        let people = PeopleRepo::list(conn, false)?;
+        assert_eq!(people.len(), 1);
+        assert_eq!(people[0].display_name.as_deref(), Some("Person A"));
+        let profiles = VoiceProfilesRepo::list_all(conn)?;
+        assert_eq!(profiles.len(), 1);
+        assert_eq!(profiles[0].samples, 7);
+        assert_eq!(profiles[0].source_meeting_id.as_deref(), Some("meeting_01"));
+        let stored =
+            MeetingSpeakersRepo::get_by_label(conn, "meeting_01", "SPK_00")?.expect("cluster");
+        assert_eq!(stored.status, SpeakerStatus::New);
+        assert_eq!(stored.link_source, Some(LinkSource::User));
+        assert_eq!(stored.profile_id.as_deref(), Some(profiles[0].id.as_str()));
+        let events = HistoryRepo::list_by_meeting_speaker(conn, &stored.id, 10)?;
+        let actions: Vec<HistoryAction> = events.iter().map(|event| event.action).collect();
+        assert_eq!(
+            actions,
+            vec![HistoryAction::NewPerson, HistoryAction::ProfileCreate]
+        );
+        assert!(events.iter().all(|event| event.actor == HistoryActor::User));
+        Ok(())
+    })
+    .expect("inspect");
+}
+
+#[test]
+fn create_person_skips_profile_when_speech_or_quality_is_low() {
+    for (speech_ms, quality, expected) in [(20_000, 0.9, false), (130_000, 0.5, false)] {
+        let db = Database::open_in_memory().expect("open");
+        seed_meeting(&db);
+        let cluster = store_cluster(&db, "SPK_00", vec![1.0, 0.0], speech_ms, quality, 3);
+        link_cluster(
+            &db,
+            &cluster,
+            SpeakerStatus::NeedsReview,
+            None,
+            None,
+            Vec::new(),
+        );
+
+        create_person_for_cluster(&db, "meeting_01", "SPK_00", None, AT).expect("create");
+        db.with_conn(|conn| {
+            let profiles = VoiceProfilesRepo::list_all(conn)?;
+            assert_eq!(!profiles.is_empty(), expected);
+            let stored =
+                MeetingSpeakersRepo::get_by_label(conn, "meeting_01", "SPK_00")?.expect("cluster");
+            assert!(stored.profile_id.is_none());
+            let events = HistoryRepo::list_by_meeting_speaker(conn, &stored.id, 10)?;
+            assert_eq!(events.len(), 1);
+            assert_eq!(events[0].action, HistoryAction::NewPerson);
+            assert!(events[0].actor == HistoryActor::User);
+            let people = PeopleRepo::list(conn, false)?;
+            assert!(people[0].display_name.is_none());
+            Ok(())
+        })
+        .expect("inspect");
+    }
+}
+
+#[test]
+fn create_person_cleans_the_name() {
+    let db = Database::open_in_memory().expect("open");
+    seed_meeting(&db);
+    let cluster = store_cluster(&db, "SPK_00", vec![1.0, 0.0], 20_000, 0.9, 1);
+    link_cluster(
+        &db,
+        &cluster,
+        SpeakerStatus::Unknown,
+        None,
+        None,
+        Vec::new(),
+    );
+
+    create_person_for_cluster(&db, "meeting_01", "SPK_00", Some("\u{1} Person A \n"), AT)
+        .expect("create");
+    db.with_conn(|conn| {
+        let people = PeopleRepo::list(conn, false)?;
+        assert_eq!(people[0].display_name.as_deref(), Some("Person A"));
+        Ok(())
+    })
+    .expect("inspect");
+}
+
+#[test]
+fn rename_keeps_status_fields_and_history() {
+    let db = Database::open_in_memory().expect("open");
+    seed_meeting(&db);
+    let cluster = store_cluster(&db, "SPK_00", vec![1.0, 0.0], 20_000, 0.9, 1);
+    link_cluster(
+        &db,
+        &cluster,
+        SpeakerStatus::NeedsReview,
+        None,
+        None,
+        Vec::new(),
+    );
+    create_person_for_cluster(&db, "meeting_01", "SPK_00", Some("Person A"), AT).expect("create");
+    db.with_conn(|conn| {
+        let person = PeopleRepo::list(conn, false)?.remove(0);
+        PeopleRepo::update(
+            conn,
+            &person.id,
+            Some("Person A"),
+            &["Alias".to_string()],
+            Some("Synthetic note"),
+            Some("#112233"),
+        )
+        .map(|_| ())
+    })
+    .expect("seed editable fields");
+
+    rename_linked_person(&db, "meeting_01", "SPK_00", "Person B", AT).expect("rename");
+    db.with_conn(|conn| {
+        let people = PeopleRepo::list(conn, false)?;
+        assert_eq!(people[0].display_name.as_deref(), Some("Person B"));
+        assert_eq!(people[0].aliases, vec!["Alias".to_string()]);
+        assert_eq!(people[0].notes.as_deref(), Some("Synthetic note"));
+        assert_eq!(people[0].color.as_deref(), Some("#112233"));
+        let stored =
+            MeetingSpeakersRepo::get_by_label(conn, "meeting_01", "SPK_00")?.expect("cluster");
+        assert_eq!(stored.status, SpeakerStatus::New);
+        let events = HistoryRepo::list_by_meeting_speaker(conn, &stored.id, 10)?;
+        assert_eq!(events.last().expect("rename").action, HistoryAction::Rename);
+        assert_eq!(
+            events.last().expect("rename").payload["old_name"],
+            "Person A"
+        );
+        assert_eq!(
+            events.last().expect("rename").payload["new_name"],
+            "Person B"
+        );
+        Ok(())
+    })
+    .expect("inspect");
+
+    let empty =
+        rename_linked_person(&db, "meeting_01", "SPK_00", "  ", AT).expect_err("empty name");
+    assert!(matches!(empty, super::error::IdentityError::InvalidName));
+}
+
+#[test]
+fn mark_unknown_clears_candidates_without_history() {
+    let db = Database::open_in_memory().expect("open");
+    seed_meeting(&db);
+    let person = store_person(&db, "Person A", &[]);
+    let cluster = store_cluster(&db, "SPK_00", vec![1.0, 0.0], 20_000, 0.9, 1);
+    link_cluster(
+        &db,
+        &cluster,
+        SpeakerStatus::NeedsReview,
+        None,
+        None,
+        vec![DbCandidate {
+            person_id: person.clone(),
+            profile_id: "vp_0001".to_string(),
+            score: 0.75,
+        }],
+    );
+
+    mark_unknown(&db, "meeting_01", "SPK_00", AT).expect("unknown");
+    db.with_conn(|conn| {
+        let stored =
+            MeetingSpeakersRepo::get_by_label(conn, "meeting_01", "SPK_00")?.expect("cluster");
+        assert_eq!(stored.status, SpeakerStatus::Unknown);
+        assert!(stored.candidates.is_empty());
+        assert!(stored.confidence.is_none());
+        assert!(stored.runner_up.is_none());
+        assert!(stored.margin.is_none());
+        assert_eq!(HistoryRepo::count(conn)?, 0);
+        Ok(())
+    })
+    .expect("inspect");
+
+    mark_unknown(&db, "meeting_01", "SPK_00", AT).expect("idempotent");
+
+    store_profile(&db, &person, vec![0.0, 1.0], 130_000);
+    let auto = store_cluster(&db, "SPK_01", vec![0.0, 1.0], 130_000, 0.9, 4);
+    link_cluster(
+        &db,
+        &auto,
+        SpeakerStatus::Auto,
+        Some(&person),
+        Some("vp_0001"),
+        Vec::new(),
+    );
+    let error = mark_unknown(&db, "meeting_01", "SPK_01", AT).expect_err("auto");
+    assert!(matches!(
+        error,
+        super::error::IdentityError::ClusterNotAssignable
+    ));
+}
+
+#[test]
+fn search_people_filters_and_sorts_compatible_profiles() {
+    let db = Database::open_in_memory().expect("open");
+    seed_meeting(&db);
+    let person_a = store_person(&db, "Person A", &["Alpha"]);
+    let person_b = store_person(&db, "Person B", &[]);
+    let person_c = store_person(&db, "Person C", &[]);
+    store_profile(&db, &person_a, embedding_for(0.95), 130_000);
+    store_profile(&db, &person_b, embedding_for(0.85), 130_000);
+    db.with_conn(|conn| {
+        VoiceProfilesRepo::create(
+            conn,
+            &NewVoiceProfile {
+                person_id: person_c.clone(),
+                embedding: vec![1.0, 0.0],
+                model: "other-model".to_string(),
+                model_version: VERSION.to_string(),
+                source_meeting_id: None,
+                speech_ms: 130_000,
+                samples: 4,
+                quality: 0.9,
+                status: ProfileStatus::Active,
+                created_at: AT.to_string(),
+                rejected_at: None,
+            },
+        )
+        .map(|_| ())
+    })
+    .expect("foreign profile");
+    let cluster = store_cluster(&db, "SPK_00", vec![1.0, 0.0], 130_000, 0.9, 4);
+
+    let all = search_people_for_cluster(&db, "meeting_01", "SPK_00", "", 20).expect("search");
+    let ids: Vec<&str> = all.iter().map(|entry| entry.person_id.as_str()).collect();
+    assert_eq!(ids, vec![person_a.as_str(), person_b.as_str()]);
+    assert!(all[0].score > all[1].score);
+
+    let alpha =
+        search_people_for_cluster(&db, "meeting_01", "SPK_00", "alpha", 20).expect("alias search");
+    assert_eq!(alpha.len(), 1);
+    assert_eq!(alpha[0].person_id, person_a);
+
+    let by_name = search_people_for_cluster(&db, "meeting_01", "SPK_00", "PERSON B", 20)
+        .expect("name search");
+    assert_eq!(by_name.len(), 1);
+    assert_eq!(by_name[0].person_id, person_b);
+
+    let limited = search_people_for_cluster(&db, "meeting_01", "SPK_00", "", 1).expect("limit");
+    assert_eq!(limited.len(), 1);
+    assert_eq!(limited[0].person_id, person_a);
+
+    db.with_conn(|conn| PeopleRepo::soft_delete(conn, &person_a, AT))
+        .expect("delete");
+    let after_delete =
+        search_people_for_cluster(&db, "meeting_01", "SPK_00", "", 20).expect("deleted");
+    assert_eq!(after_delete.len(), 1);
+    assert_eq!(after_delete[0].person_id, person_b);
+
+    let _ = cluster;
+}
+
+#[test]
+fn search_people_returns_empty_for_zero_centroid() {
+    let db = Database::open_in_memory().expect("open");
+    seed_meeting(&db);
+    let person = store_person(&db, "Person A", &[]);
+    store_profile(&db, &person, vec![1.0, 0.0], 130_000);
+    store_cluster(&db, "SPK_UNKNOWN", vec![0.0, 0.0], 40_000, 0.0, 0);
+
+    let matches =
+        search_people_for_cluster(&db, "meeting_01", "SPK_UNKNOWN", "", 20).expect("search");
+    assert!(matches.is_empty());
+}
+
+#[test]
+fn manual_operations_require_a_known_cluster() {
+    let db = Database::open_in_memory().expect("open");
+    seed_meeting(&db);
+    let error = mark_unknown(&db, "meeting_01", "SPK_99", AT).expect_err("missing");
+    assert!(matches!(
+        error,
+        super::error::IdentityError::ClusterNotFound
+    ));
 }

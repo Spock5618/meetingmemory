@@ -107,8 +107,11 @@ TASK-014 — IMPL: retention аудио + cleanup — DONE. Задание —
 TASK-015 — IMPL: список встреч, карточка, транскрипт и запуск воркера —
 DONE. Задание — `tasks/TASK-015-meetings-list-worker.md`.
 
-Открытые задачи: TASK-016 (проверка спикеров), TASK-017 (люди),
-TASK-018 (merge/split), TASK-019 (экспорт), TASK-020 (настройки и модели).
+TASK-016 — IMPL: экран проверки спикеров (вырезка + имя) — DONE. Задание —
+`tasks/TASK-016-speaker-review.md`.
+
+Открытые задачи: TASK-017 (люди), TASK-018 (merge/split), TASK-019
+(экспорт), TASK-020 (настройки и модели). Следующая — TASK-017.
 
 TASK-011 — IMPL: эмбеддинги + реестр + матчинг — DONE. Задание —
 `tasks/TASK-011-embeddings-registry-matching.md`.

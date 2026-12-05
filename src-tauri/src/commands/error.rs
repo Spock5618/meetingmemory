@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::audio::AudioError;
 use crate::db::DbError;
+use crate::identity::IdentityError;
 use crate::queue::QueueError;
 use crate::retention::RetentionError;
 
@@ -28,6 +29,13 @@ pub enum UiErrorCode {
     AudioToolMissing,
     InvalidAudio,
     AudioImportFailed,
+    SpeakerNotFound,
+    SpeakerNotAssignable,
+    PersonNotFound,
+    PersonUnavailable,
+    VoiceProfileMissing,
+    IdentityNotReady,
+    InvalidName,
     DatabaseError,
     InternalError,
 }
@@ -80,6 +88,24 @@ impl UiError {
             | QueueError::InvalidRetryPolicy
             | QueueError::InvalidTimestamp
             | QueueError::ProgressRegression => UiErrorCode::InternalError,
+        };
+        Self::new(code)
+    }
+
+    pub fn from_identity(error: IdentityError) -> Self {
+        let code = match error {
+            IdentityError::ClusterNotFound => UiErrorCode::SpeakerNotFound,
+            IdentityError::ClusterNotAssignable => UiErrorCode::SpeakerNotAssignable,
+            IdentityError::PersonNotFound => UiErrorCode::PersonNotFound,
+            IdentityError::PersonUnavailable => UiErrorCode::PersonUnavailable,
+            IdentityError::ProfileUnavailable => UiErrorCode::VoiceProfileMissing,
+            IdentityError::InvalidName => UiErrorCode::InvalidName,
+            IdentityError::ActiveModelMissing => UiErrorCode::IdentityNotReady,
+            IdentityError::Db(_) => UiErrorCode::DatabaseError,
+            IdentityError::MeetingNotFound
+            | IdentityError::MeetingAlreadyRegistered
+            | IdentityError::InvalidDiarization(_)
+            | IdentityError::InvalidData(_) => UiErrorCode::InternalError,
         };
         Self::new(code)
     }

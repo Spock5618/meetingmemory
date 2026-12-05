@@ -4,11 +4,11 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 
 import { AudioPlayer } from "./AudioPlayer";
+import { SpeakerReview } from "./SpeakerReview";
 import { TranscriptList } from "./TranscriptList";
 import { formatDate, formatDuration } from "./format";
 import { meetingStatusKey, progressPercent, progressStageKey } from "./status";
 import { useMeetingsStore } from "./useMeetingsStore";
-import type { SpeakerView } from "./types";
 
 export function MeetingDetail() {
   const { t, i18n } = useTranslation();
@@ -18,13 +18,30 @@ export function MeetingDetail() {
   const audioUrl = useMeetingsStore((state) => state.audioUrl);
   const startSelected = useMeetingsStore((state) => state.startSelected);
   const cancelSelected = useMeetingsStore((state) => state.cancelSelected);
+  const speakerBusy = useMeetingsStore((state) => state.speakerBusy);
+  const assignSpeaker = useMeetingsStore((state) => state.assignSpeaker);
+  const createSpeakerPerson = useMeetingsStore(
+    (state) => state.createSpeakerPerson,
+  );
+  const renameSpeakerPerson = useMeetingsStore(
+    (state) => state.renameSpeakerPerson,
+  );
+  const markSpeakerUnknown = useMeetingsStore(
+    (state) => state.markSpeakerUnknown,
+  );
   const audioRef = useRef<HTMLAudioElement>(null);
   const [position, setPosition] = useState<{
     meetingId: string | undefined;
     ms: number;
   }>({ meetingId: undefined, ms: -1 });
+  const [clip, setClip] = useState<{
+    key: string | null;
+    endMs: number | null;
+  }>({ key: null, endMs: null });
 
   const meetingId = detail?.meeting.id;
+  const clipKey = `${meetingId ?? ""}:${audioUrl ?? ""}`;
+  const clipEndMs = clip.key === clipKey ? clip.endMs : null;
   const currentMs = position.meetingId === meetingId ? position.ms : -1;
   const setCurrentMs = (ms: number) => setPosition({ meetingId, ms });
 
@@ -55,6 +72,7 @@ export function MeetingDetail() {
   );
 
   const playFrom = (positionMs: number) => {
+    setClip({ key: clipKey, endMs: null });
     setCurrentMs(positionMs);
     const audio = audioRef.current;
     if (!audio) {
@@ -64,6 +82,28 @@ export function MeetingDetail() {
     const result = audio.play();
     if (result) {
       void result.catch(() => undefined);
+    }
+  };
+
+  const playExcerpt = (startMs: number, endMs: number) => {
+    setClip({ key: clipKey, endMs });
+    setCurrentMs(startMs);
+    const audio = audioRef.current;
+    if (!audio) {
+      return;
+    }
+    audio.currentTime = startMs / 1000;
+    const result = audio.play();
+    if (result) {
+      void result.catch(() => undefined);
+    }
+  };
+
+  const handleTimeUpdate = (positionMs: number) => {
+    setCurrentMs(positionMs);
+    if (clipEndMs !== null && positionMs >= clipEndMs) {
+      audioRef.current?.pause();
+      setClip({ key: clipKey, endMs: null });
     }
   };
 
@@ -159,20 +199,24 @@ export function MeetingDetail() {
         </details>
       ) : null}
 
-      <section className="flex flex-col gap-2">
-        <h3 className="text-lg font-semibold">{t("meetings.speakers")}</h3>
-        {speakers.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            {t("meetings.noSpeakers")}
-          </p>
-        ) : (
-          <ul className="flex flex-wrap gap-2">
-            {speakers.map((speaker) => (
-              <SpeakerChip key={speaker.localLabel} speaker={speaker} />
-            ))}
-          </ul>
-        )}
-      </section>
+      <SpeakerReview
+        meetingId={meeting.id}
+        speakers={speakers}
+        audioAvailable={Boolean(audioUrl)}
+        busyLabel={speakerBusy}
+        blocked={job?.status === "pending" || job?.status === "running"}
+        onAssign={(localLabel, personId) =>
+          void assignSpeaker(localLabel, personId)
+        }
+        onCreate={(localLabel, name) =>
+          void createSpeakerPerson(localLabel, name)
+        }
+        onRename={(localLabel, name) =>
+          void renameSpeakerPerson(localLabel, name)
+        }
+        onUnknown={(localLabel) => void markSpeakerUnknown(localLabel)}
+        onPlayExcerpt={playExcerpt}
+      />
 
       <section className="flex flex-col gap-3">
         <h3 className="text-lg font-semibold">{t("meetings.transcript")}</h3>
@@ -182,7 +226,7 @@ export function MeetingDetail() {
               src={audioUrl}
               label={t("audio.playerLabel")}
               audioRef={audioRef}
-              onTimeUpdate={setCurrentMs}
+              onTimeUpdate={handleTimeUpdate}
             />
           ) : (
             <p className="text-sm text-muted-foreground" role="note">
@@ -217,31 +261,5 @@ function MetadataRow({ label, value }: { label: string; value: string }) {
       </dt>
       <dd>{value}</dd>
     </div>
-  );
-}
-
-function SpeakerChip({ speaker }: { speaker: SpeakerView }) {
-  const { t } = useTranslation();
-  const name = speaker.name ?? speaker.localLabel;
-  const confidence =
-    speaker.confidence === null
-      ? null
-      : `${Math.round(speaker.confidence * 100)}%`;
-
-  return (
-    <li className="flex items-center gap-2 rounded-full border px-3 py-1 text-sm">
-      <span
-        aria-hidden="true"
-        className="h-2.5 w-2.5 rounded-full bg-slate-400"
-        style={speaker.color ? { backgroundColor: speaker.color } : undefined}
-      />
-      <span className="font-medium">{name}</span>
-      <span className="text-xs text-muted-foreground">
-        {t(`status.${speaker.status}`)}
-      </span>
-      {confidence ? (
-        <span className="text-xs text-muted-foreground">{confidence}</span>
-      ) : null}
-    </li>
   );
 }

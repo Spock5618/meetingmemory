@@ -46,6 +46,11 @@ pub fn run() {
             commands::start_meeting,
             commands::cancel_meeting,
             commands::meeting_audio_source,
+            commands::assign_speaker,
+            commands::create_speaker_person,
+            commands::rename_speaker_person,
+            commands::mark_speaker_unknown,
+            commands::search_people,
             commands::runtime_status,
         ])
         .run(tauri::generate_context!())

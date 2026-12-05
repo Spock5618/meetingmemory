@@ -15,14 +15,19 @@ use crate::db::codec::validate_meeting_id;
 use crate::db::jobs::JobsRepo;
 use crate::db::meeting_speakers::MeetingSpeakersRepo;
 use crate::db::meetings::{MeetingsRepo, NewMeeting};
-use crate::db::models::{Job, JobStatus, Meeting, MeetingStatus};
+use crate::db::models::{
+    EmbeddingModel, IdentitySettings, Job, JobStatus, Meeting, MeetingSpeaker, MeetingStatus,
+};
 use crate::db::people::PeopleRepo;
 use crate::db::segments::SegmentsRepo;
+use crate::db::settings::SettingsRepo;
+use crate::identity::manual;
 use crate::queue;
 use crate::retention::{self, RetentionSettings};
 
 use super::dto::{
-    JobView, MeetingDetail, MeetingListItem, MeetingView, RuntimeStatus, SegmentView, SpeakerView,
+    CandidateView, ExcerptView, JobView, MeetingDetail, MeetingListItem, MeetingView,
+    PersonMatchView, ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView,
 };
 use super::error::{UiError, UiErrorCode};
 
@@ -42,70 +47,236 @@ pub fn list_meetings(db: &Database) -> Result<Vec<MeetingListItem>, UiError> {
 /// Load the meeting card with speakers, transcript, and latest job.
 pub fn meeting_detail(db: &Database, meeting_id: &str) -> Result<MeetingDetail, UiError> {
     ensure_valid_id(meeting_id)?;
+    let detail = db.with_conn(|conn| build_meeting_detail(conn, meeting_id))?;
+    detail.ok_or_else(|| UiError::new(UiErrorCode::MeetingNotFound))
+}
 
-    let detail = db.with_conn(|conn| {
-        let Some(meeting) = MeetingsRepo::get(conn, meeting_id)? else {
-            return Err(crate::db::DbError::not_found("meeting", meeting_id));
-        };
+/// Confirm an existing person for one speaker cluster.
+pub fn assign_speaker(
+    db: &Database,
+    meeting_id: &str,
+    local_label: &str,
+    person_id: &str,
+    now: &str,
+) -> Result<MeetingDetail, UiError> {
+    ensure_valid_id(meeting_id)?;
+    manual::assign_existing_person(db, meeting_id, local_label, person_id, now)
+        .map_err(UiError::from_identity)?;
+    meeting_detail(db, meeting_id)
+}
 
-        let mut speakers = Vec::new();
-        let mut speaker_links: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
-        for cluster in MeetingSpeakersRepo::list_by_meeting(conn, meeting_id)? {
-            let person = match cluster.person_id.as_deref() {
-                Some(person_id) => PeopleRepo::get(conn, person_id)?,
-                None => None,
-            };
-            let name = person
-                .as_ref()
-                .and_then(|person| person.display_name.clone());
-            let color = person.as_ref().and_then(|person| person.color.clone());
-            speaker_links.insert(
-                cluster.local_label.clone(),
-                (cluster.person_id.clone(), name.clone()),
-            );
-            speakers.push(SpeakerView {
-                local_label: cluster.local_label,
-                person_id: cluster.person_id,
-                name,
-                status: cluster.status,
-                confidence: cluster.confidence,
-                speech_ms: cluster.speech_ms,
-                color,
+/// Create a new person for one speaker cluster.
+pub fn create_speaker_person(
+    db: &Database,
+    meeting_id: &str,
+    local_label: &str,
+    name: Option<&str>,
+    now: &str,
+) -> Result<MeetingDetail, UiError> {
+    ensure_valid_id(meeting_id)?;
+    manual::create_person_for_cluster(db, meeting_id, local_label, name, now)
+        .map_err(UiError::from_identity)?;
+    meeting_detail(db, meeting_id)
+}
+
+/// Rename the person linked to one cluster without changing its status.
+pub fn rename_speaker_person(
+    db: &Database,
+    meeting_id: &str,
+    local_label: &str,
+    name: &str,
+    now: &str,
+) -> Result<MeetingDetail, UiError> {
+    ensure_valid_id(meeting_id)?;
+    manual::rename_linked_person(db, meeting_id, local_label, name, now)
+        .map_err(UiError::from_identity)?;
+    meeting_detail(db, meeting_id)
+}
+
+/// Mark a `needs_review` cluster as unknown.
+pub fn mark_speaker_unknown(
+    db: &Database,
+    meeting_id: &str,
+    local_label: &str,
+    now: &str,
+) -> Result<MeetingDetail, UiError> {
+    ensure_valid_id(meeting_id)?;
+    manual::mark_unknown(db, meeting_id, local_label, now).map_err(UiError::from_identity)?;
+    meeting_detail(db, meeting_id)
+}
+
+/// Search compatible people for manual assignment.
+pub fn search_people(
+    db: &Database,
+    meeting_id: &str,
+    local_label: &str,
+    query: &str,
+) -> Result<Vec<PersonMatchView>, UiError> {
+    ensure_valid_id(meeting_id)?;
+    let matches = manual::search_people_for_cluster(db, meeting_id, local_label, query, 20)
+        .map_err(UiError::from_identity)?;
+    let views = db.with_conn(|conn| {
+        let mut views = Vec::new();
+        for entry in matches {
+            let person = PeopleRepo::get(conn, &entry.person_id)?;
+            views.push(PersonMatchView {
+                person_id: entry.person_id,
+                name: person
+                    .as_ref()
+                    .and_then(|person| person.display_name.clone()),
+                color: person.as_ref().and_then(|person| person.color.clone()),
+                score: entry.score,
             });
         }
+        Ok(views)
+    })?;
+    Ok(views)
+}
 
-        let mut segments = Vec::new();
-        for segment in SegmentsRepo::list_by_meeting(conn, meeting_id)? {
-            let (speaker_id, speaker_name) = speaker_links
-                .get(&segment.local_label)
-                .cloned()
-                .unwrap_or((None, None));
-            segments.push(SegmentView {
-                start_ms: segment.start_ms,
-                end_ms: segment.end_ms,
-                local_label: segment.local_label,
-                speaker_id,
-                speaker_name,
-                text: segment.text,
-            });
-        }
+fn build_meeting_detail(
+    conn: &rusqlite::Connection,
+    meeting_id: &str,
+) -> crate::db::DbResult<Option<MeetingDetail>> {
+    let Some(meeting) = MeetingsRepo::get(conn, meeting_id)? else {
+        return Ok(None);
+    };
 
-        let job = JobsRepo::latest_for_meeting(conn, meeting_id)?;
-        Ok(MeetingDetail {
-            meeting: meeting_view(meeting),
-            speakers,
-            segments,
-            job: job.as_ref().map(job_view),
-        })
+    let settings = SettingsRepo::identity_settings(conn)?;
+    let active_model = SettingsRepo::active_model(conn)?;
+
+    let mut clusters = MeetingSpeakersRepo::list_by_meeting(conn, meeting_id)?;
+    clusters.sort_by(|left, right| {
+        first_turn_start(left)
+            .cmp(&first_turn_start(right))
+            .then_with(|| left.local_label.cmp(&right.local_label))
     });
 
-    match detail {
-        Ok(detail) => Ok(detail),
-        Err(crate::db::DbError::NotFound {
-            entity: "meeting", ..
-        }) => Err(UiError::new(UiErrorCode::MeetingNotFound)),
-        Err(error) => Err(UiError::from(error)),
+    let mut speakers = Vec::new();
+    let mut speaker_links: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
+    for cluster in clusters {
+        let person = match cluster.person_id.as_deref() {
+            Some(person_id) => PeopleRepo::get(conn, person_id)?,
+            None => None,
+        };
+        let name = person
+            .as_ref()
+            .and_then(|person| person.display_name.clone());
+        let color = person.as_ref().and_then(|person| person.color.clone());
+        speaker_links.insert(
+            cluster.local_label.clone(),
+            (cluster.person_id.clone(), name.clone()),
+        );
+
+        let mut candidates = Vec::new();
+        for candidate in &cluster.candidates {
+            let candidate_person = PeopleRepo::get(conn, &candidate.person_id)?;
+            candidates.push(CandidateView {
+                person_id: candidate.person_id.clone(),
+                name: candidate_person
+                    .as_ref()
+                    .and_then(|person| person.display_name.clone()),
+                score: candidate.score,
+            });
+        }
+
+        let excerpt = excerpt_for(&cluster);
+        let profile_eligibility = profile_eligibility(&cluster, &settings, active_model.as_ref());
+
+        speakers.push(SpeakerView {
+            id: cluster.id,
+            local_label: cluster.local_label,
+            person_id: cluster.person_id,
+            profile_id: cluster.profile_id,
+            name,
+            status: cluster.status,
+            confidence: cluster.confidence,
+            margin: cluster.margin,
+            quality: cluster.quality,
+            speech_ms: cluster.speech_ms,
+            color,
+            candidates,
+            excerpt,
+            profile_eligibility,
+        });
     }
+
+    let mut segments = Vec::new();
+    for segment in SegmentsRepo::list_by_meeting(conn, meeting_id)? {
+        let (speaker_id, speaker_name) = speaker_links
+            .get(&segment.local_label)
+            .cloned()
+            .unwrap_or((None, None));
+        segments.push(SegmentView {
+            start_ms: segment.start_ms,
+            end_ms: segment.end_ms,
+            local_label: segment.local_label,
+            speaker_id,
+            speaker_name,
+            text: segment.text,
+        });
+    }
+
+    let job = JobsRepo::latest_for_meeting(conn, meeting_id)?;
+    Ok(Some(MeetingDetail {
+        meeting: meeting_view(meeting),
+        speakers,
+        segments,
+        job: job.as_ref().map(job_view),
+    }))
+}
+
+const EXCERPT_MAX_MS: i64 = 8_000;
+
+fn first_turn_start(cluster: &MeetingSpeaker) -> i64 {
+    cluster
+        .turns
+        .iter()
+        .map(|turn| turn.start_ms)
+        .min()
+        .unwrap_or(i64::MAX)
+}
+
+fn excerpt_for(cluster: &MeetingSpeaker) -> Option<ExcerptView> {
+    let turn = cluster.turns.iter().max_by(|left, right| {
+        let left_len = left.end_ms - left.start_ms;
+        let right_len = right.end_ms - right.start_ms;
+        left_len
+            .cmp(&right_len)
+            .then_with(|| right.start_ms.cmp(&left.start_ms))
+    })?;
+    let length = turn.end_ms - turn.start_ms;
+    if length <= EXCERPT_MAX_MS {
+        return Some(ExcerptView {
+            start_ms: turn.start_ms,
+            end_ms: turn.end_ms,
+        });
+    }
+    let start_ms = turn.start_ms + (length - EXCERPT_MAX_MS) / 2;
+    Some(ExcerptView {
+        start_ms,
+        end_ms: start_ms + EXCERPT_MAX_MS,
+    })
+}
+
+fn profile_eligibility(
+    cluster: &MeetingSpeaker,
+    settings: &IdentitySettings,
+    active_model: Option<&EmbeddingModel>,
+) -> ProfileEligibility {
+    if let Some(model) = active_model
+        && (model.model != cluster.model
+            || model.version != cluster.model_version
+            || model.dim != cluster.dim)
+    {
+        return ProfileEligibility::ModelMismatch;
+    }
+    if cluster.speech_ms < settings.min_speech_profile_ms {
+        return ProfileEligibility::SpeechTooShort;
+    }
+    if cluster.quality < settings.quality_profile_min {
+        return ProfileEligibility::QualityTooLow;
+    }
+    ProfileEligibility::Eligible
 }
 
 /// Normalize a source recording, create its meeting row, and return the list

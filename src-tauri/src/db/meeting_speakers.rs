@@ -19,6 +19,7 @@ pub struct NewMeetingSpeaker {
     pub local_label: String,
     pub turns: Vec<TimeRange>,
     pub speech_ms: i64,
+    pub samples: i64,
     pub embedding: Vec<f32>,
     pub model: String,
     pub model_version: String,
@@ -57,15 +58,16 @@ impl MeetingSpeakersRepo {
         let id = ids::allocate(conn, IdEntity::MeetingSpeaker)?;
         conn.execute(
             "INSERT INTO meeting_speakers
-                (id, meeting_id, local_label, turns_json, speech_ms, embedding, dim, model,
+                (id, meeting_id, local_label, turns_json, speech_ms, samples, embedding, dim, model,
                  model_version, quality, candidates_json, status, superseded_by_json, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, '[]', 'unknown', '[]', ?11)",
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, '[]', 'unknown', '[]', ?12)",
             rusqlite::params![
                 id,
                 new.meeting_id,
                 new.local_label,
                 encode_json(&new.turns)?,
                 new.speech_ms,
+                new.samples,
                 encode_embedding(&new.embedding)?,
                 dim,
                 new.model,
@@ -83,8 +85,8 @@ impl MeetingSpeakersRepo {
 
     pub fn list_by_meeting(conn: &Connection, meeting_id: &str) -> DbResult<Vec<MeetingSpeaker>> {
         let mut statement = conn.prepare(
-            "SELECT id, meeting_id, local_label, turns_json, speech_ms, embedding, dim, model,
-                    model_version, quality, profile_id, person_id, confidence, runner_up,
+            "SELECT id, meeting_id, local_label, turns_json, speech_ms, samples, embedding, dim,
+                    model, model_version, quality, profile_id, person_id, confidence, runner_up,
                     margin, candidates_json, status, link_source, superseded_by_json,
                     created_at, updated_at
              FROM meeting_speakers WHERE meeting_id = ?1 ORDER BY id",
@@ -95,6 +97,25 @@ impl MeetingSpeakersRepo {
             clusters.push(row?);
         }
         Ok(clusters)
+    }
+
+    /// One cluster of a meeting addressed by its local label.
+    pub fn get_by_label(
+        conn: &Connection,
+        meeting_id: &str,
+        local_label: &str,
+    ) -> DbResult<Option<MeetingSpeaker>> {
+        Ok(conn
+            .query_row(
+                "SELECT id, meeting_id, local_label, turns_json, speech_ms, samples, embedding, dim,
+                        model, model_version, quality, profile_id, person_id, confidence, runner_up,
+                        margin, candidates_json, status, link_source, superseded_by_json,
+                        created_at, updated_at
+                 FROM meeting_speakers WHERE meeting_id = ?1 AND local_label = ?2",
+                rusqlite::params![meeting_id, local_label],
+                cluster_from_row,
+            )
+            .optional()?)
     }
 
     /// Registered local labels of a meeting, ordered for deterministic checks.
@@ -232,6 +253,9 @@ fn validate_cluster(new: &NewMeetingSpeaker) -> DbResult<i64> {
     if new.speech_ms < 0 {
         return Err(DbError::invalid("speech_ms must be non-negative"));
     }
+    if new.samples < 0 {
+        return Err(DbError::invalid("samples must be non-negative"));
+    }
     if new.model.trim().is_empty() || new.model_version.trim().is_empty() {
         return Err(DbError::invalid("model and model_version are required"));
     }
@@ -295,8 +319,8 @@ fn validate_event_target(event: &SpeakerLinkEventDraft, id: &str) -> DbResult<()
 fn get(conn: &Connection, id: &str) -> DbResult<Option<MeetingSpeaker>> {
     Ok(conn
         .query_row(
-            "SELECT id, meeting_id, local_label, turns_json, speech_ms, embedding, dim, model,
-                    model_version, quality, profile_id, person_id, confidence, runner_up,
+            "SELECT id, meeting_id, local_label, turns_json, speech_ms, samples, embedding, dim,
+                    model, model_version, quality, profile_id, person_id, confidence, runner_up,
                     margin, candidates_json, status, link_source, superseded_by_json,
                     created_at, updated_at
              FROM meeting_speakers WHERE id = ?1",
@@ -307,29 +331,30 @@ fn get(conn: &Connection, id: &str) -> DbResult<Option<MeetingSpeaker>> {
 }
 
 fn cluster_from_row(row: &Row<'_>) -> rusqlite::Result<MeetingSpeaker> {
-    let dim: i64 = row.get(6)?;
+    let dim: i64 = row.get(7)?;
     Ok(MeetingSpeaker {
         id: row.get(0)?,
         meeting_id: row.get(1)?,
         local_label: row.get(2)?,
         turns: row_json(row, 3)?,
         speech_ms: row.get(4)?,
-        embedding: row_embedding(row, 5, dim)?,
+        samples: row.get(5)?,
+        embedding: row_embedding(row, 6, dim)?,
         dim,
-        model: row.get(7)?,
-        model_version: row.get(8)?,
-        quality: row.get(9)?,
-        profile_id: row.get(10)?,
-        person_id: row.get(11)?,
-        confidence: row.get(12)?,
-        runner_up: row.get(13)?,
-        margin: row.get(14)?,
-        candidates: row_json(row, 15)?,
-        status: row_enum(row, 16)?,
-        link_source: row_optional_enum(row, 17)?,
-        superseded_by: row_json(row, 18)?,
-        created_at: row.get(19)?,
-        updated_at: row.get(20)?,
+        model: row.get(8)?,
+        model_version: row.get(9)?,
+        quality: row.get(10)?,
+        profile_id: row.get(11)?,
+        person_id: row.get(12)?,
+        confidence: row.get(13)?,
+        runner_up: row.get(14)?,
+        margin: row.get(15)?,
+        candidates: row_json(row, 16)?,
+        status: row_enum(row, 17)?,
+        link_source: row_optional_enum(row, 18)?,
+        superseded_by: row_json(row, 19)?,
+        created_at: row.get(20)?,
+        updated_at: row.get(21)?,
     })
 }
 
@@ -346,6 +371,7 @@ mod tests {
                 end_ms: 1_000,
             }],
             speech_ms: 1_000,
+            samples: 3,
             embedding: vec![1.0, 0.0],
             model: "synthetic".to_string(),
             model_version: "1".to_string(),

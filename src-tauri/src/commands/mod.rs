@@ -22,7 +22,8 @@ use crate::queue;
 use crate::worker::Worker;
 
 pub use dto::{
-    JobView, MeetingDetail, MeetingListItem, MeetingView, RuntimeStatus, SegmentView, SpeakerView,
+    CandidateView, ExcerptView, JobView, MeetingDetail, MeetingListItem, MeetingView,
+    PersonMatchView, ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView,
 };
 pub use error::{UiError, UiErrorCode};
 
@@ -87,6 +88,67 @@ pub fn meeting_audio_source(
     audio: tauri::State<'_, AudioImporter>,
 ) -> Result<Option<String>, UiError> {
     service::audio_source(&db, &audio, &meeting_id)
+}
+
+#[tauri::command]
+pub fn assign_speaker(
+    meeting_id: String,
+    local_label: String,
+    person_id: String,
+    db: tauri::State<'_, Database>,
+) -> Result<MeetingDetail, UiError> {
+    service::assign_speaker(
+        &db,
+        &meeting_id,
+        &local_label,
+        &person_id,
+        &queue::now_rfc3339(),
+    )
+}
+
+#[tauri::command]
+pub fn create_speaker_person(
+    meeting_id: String,
+    local_label: String,
+    name: Option<String>,
+    db: tauri::State<'_, Database>,
+) -> Result<MeetingDetail, UiError> {
+    service::create_speaker_person(
+        &db,
+        &meeting_id,
+        &local_label,
+        name.as_deref(),
+        &queue::now_rfc3339(),
+    )
+}
+
+#[tauri::command]
+pub fn rename_speaker_person(
+    meeting_id: String,
+    local_label: String,
+    name: String,
+    db: tauri::State<'_, Database>,
+) -> Result<MeetingDetail, UiError> {
+    service::rename_speaker_person(&db, &meeting_id, &local_label, &name, &queue::now_rfc3339())
+}
+
+#[tauri::command]
+pub fn mark_speaker_unknown(
+    meeting_id: String,
+    local_label: String,
+    db: tauri::State<'_, Database>,
+) -> Result<MeetingDetail, UiError> {
+    service::mark_speaker_unknown(&db, &meeting_id, &local_label, &queue::now_rfc3339())
+}
+
+#[tauri::command]
+pub fn search_people(
+    meeting_id: String,
+    local_label: String,
+    query: String,
+    db: tauri::State<'_, Database>,
+) -> Result<Vec<PersonMatchView>, UiError> {
+    service::search_people(&db, &meeting_id, &local_label, &query)
 }
 
 #[tauri::command]

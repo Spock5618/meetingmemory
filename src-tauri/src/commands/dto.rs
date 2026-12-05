@@ -51,17 +51,61 @@ pub struct MeetingView {
     pub audio_delete_after: Option<String>,
 }
 
+/// Playable excerpt range for a speaker cluster.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExcerptView {
+    pub start_ms: i64,
+    pub end_ms: i64,
+}
+
+/// Whether a new person for this cluster may get a voice profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProfileEligibility {
+    Eligible,
+    SpeechTooShort,
+    QualityTooLow,
+    ModelMismatch,
+}
+
+/// One suggested person for `needs_review`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CandidateView {
+    pub person_id: String,
+    pub name: Option<String>,
+    pub score: f64,
+}
+
 /// A speaker cluster with its optional person link.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpeakerView {
+    pub id: String,
     pub local_label: String,
     pub person_id: Option<String>,
+    pub profile_id: Option<String>,
     pub name: Option<String>,
     pub status: SpeakerStatus,
     pub confidence: Option<f64>,
+    pub margin: Option<f64>,
+    pub quality: f64,
     pub speech_ms: i64,
     pub color: Option<String>,
+    pub candidates: Vec<CandidateView>,
+    pub excerpt: Option<ExcerptView>,
+    pub profile_eligibility: ProfileEligibility,
+}
+
+/// A compatible person offered by manual speaker search.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonMatchView {
+    pub person_id: String,
+    pub name: Option<String>,
+    pub color: Option<String>,
+    pub score: f64,
 }
 
 /// One transcript turn. Word-level timestamps stay in Rust.

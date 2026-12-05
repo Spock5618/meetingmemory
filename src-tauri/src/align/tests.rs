@@ -528,6 +528,7 @@ fn new_cluster(local_label: &str, index: i64) -> NewMeetingSpeaker {
             end_ms: index * 1_000 + 500,
         }],
         speech_ms: 500,
+        samples: 1,
         embedding: vec![1.0, 0.0],
         model: MODEL.to_string(),
         model_version: VERSION.to_string(),

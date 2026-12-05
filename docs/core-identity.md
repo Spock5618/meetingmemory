@@ -400,6 +400,15 @@ auto_profile_allowed = true
 
 ---
 
+## Примечание к реализации TASK-016
+
+Ручные операции `assign` (подтверждение существующего человека), `new`
+(создание нового человека) и `rename` (подпись имени) реализованы в Rust
+`identity/manual.rs` вместе с `mark_unknown`; команды моста —
+`assign_speaker`, `create_speaker_person`, `rename_speaker_person`,
+`mark_speaker_unknown` и `search_people`. Merge/split кластеров, `unmatch` и
+merge людей остаются вне TASK-016 и относятся к TASK-018.
+
 ## 4. `mergeClusters`
 
 ```ts
