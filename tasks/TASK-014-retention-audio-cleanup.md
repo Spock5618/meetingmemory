@@ -414,3 +414,71 @@ AGENTS.md и результат задачи; прогони npm run ci, cargo
 fmt/clippy/check/test и сборку Tauri. Работай этапами из файла задачи, после
 каждого этапа обновляй «Состояние (handoff)» и коммить.
 ```
+
+## Результат
+
+TASK-014 выполнен 2026-12-05.
+
+Сделано:
+
+- Rust-модуль `src-tauri/src/retention/`: `mod.rs` (константы,
+  `RetentionSettings`, `CleanupReport`, `cleanup`), `deadline.rs`
+  (`deadline_for`), `files.rs` (безопасное удаление, orphan/partial cleanup),
+  `error.rs` (типизированные ошибки без путей), `tests.rs`.
+- `settings.audio_retention_days` читается/пишется как JSON-число; отсутствие
+  ключа означает 7 дней, допустимо `0..=3650`, `0` выключает автоудаление.
+  Отрицательные, дробные и битые значения отклоняются.
+- `deadline_for` считает канонический UTC `now + days * 24 ч` через хелперы
+  `queue::time`, корректно переходит через сутки, год и 29 февраля; при `0`
+  возвращает `None`.
+- `MeetingsRepo::clear_audio_path`, `list_audio_cleanup_candidates` и
+  `list_audio_references` добавлены. Кандидаты — только `ready`/терминальный
+  `failed`, с непустым `audio_path`, истёкшим `audio_delete_after` и без
+  активного job.
+- `cleanup` сначала удаляет файл, затем очищает `audio_path`; отсутствующий
+  файл считается `missing` и тоже очищает ссылку. Невалидный дедлайн не
+  удаляет файл. Ошибка одного файла не прерывает остальные.
+- Удаляются только регулярные файлы внутри app data `audio/`; путь строится
+  из проверенного `meeting_id`, а не из `audio_path`. Symlink, каталоги,
+  вложенные пути и внешние файлы не затрагиваются.
+- Orphan-скан удаляет `<id>.wav` без ссылки в БД и `.wav.part` старше 24
+  часов; свежие `.part`, файлы со ссылкой и незнакомые имена остаются.
+- Cleanup вызывается в Tauri `setup` после `recover_interrupted`
+  best-effort; ошибка не прерывает запуск и не печатает пути. Tauri-команд,
+  state, UI и таймера нет.
+- Тесты: 16 новых на настройки, дедлайн, фильтрацию статусов/job'ов,
+  идемпотентность, отсутствующий файл, symlink/каталог, внешний `audio_path`,
+  orphan/partial и отсутствие путей в ошибках.
+- Документы: ADR 0005, PROJECT §4–§7/§9/§14, README EN/RU, CHANGELOG,
+  `docs/speaker-identity.md` §2/§14, AGENTS.
+
+Проверки:
+
+- `cargo test --all-targets` — 196 тестов прошли, 1 ignored (реальные модели).
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`,
+  `cargo check --all-targets` — зелёные.
+- `npm run ci` — зелёный.
+- `npm run tauri build -- --no-bundle` — собрано.
+- Приложение запущено с временным `XDG_DATA_HOME`: окно работало до
+  `timeout`, БД создана, cleanup на пустом `audio/` не упал.
+- `git diff --check` — без ошибок.
+- В git нет реальных аудио, транскриптов, моделей, эмбеддингов, PII, баз,
+  ключей и абсолютных путей.
+
+Commit: `d51042904ebf5aa9c9044da4f32187fd32793193`
+
+## Состояние (handoff)
+
+```text
+Этап: 5 (документы, проверки, результат)
+Коммит: d51042904ebf5aa9c9044da4f32187fd32793193
+Сделано: retention/deadline/files/error/tests, настройка audio_retention_days,
+  DB-методы кандидатов/ссылок/очистки, безопасный orphan/partial cleanup,
+  cleanup в Tauri setup, ADR 0005 и обновлённые документы.
+Проверено: cargo fmt/clippy/check/test (196 passed, 1 ignored); npm run ci;
+  tauri build --no-bundle; запуск с временным XDG_DATA_HOME.
+Осталось: TASK-015 (UI списка встреч и запуск воркера); TASK-018
+  (merge/split/unmatch); TASK-019 (экспорт); TASK-020 (настройки и массовый
+  пересчёт retention); TASK-022 (сборки).
+Следующий шаг: начать TASK-015.
+```
