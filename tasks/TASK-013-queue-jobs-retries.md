@@ -358,13 +358,13 @@ TASK-013 выполнен 2026-12-05.
 - `git diff --check` — без ошибок.
 - В git нет аудио, моделей, эмбеддингов, PII, БД, ключей и абсолютных путей.
 
-Commit: `<fill-after-commit>`
+Commit: `3fc126e93ff0bdc30ac42ce42853bf8d89d8e531`
 
 ## Состояние (handoff)
 
 ```text
 Этап: 5 (документы, проверки, результат)
-Коммит: <fill-after-commit>
+Коммит: 3fc126e93ff0bdc30ac42ce42853bf8d89d8e531
 Сделано: queue/time/lifecycle/pipeline/runner/error, DB-методы claim/list/
   active/ASR-метаданные, восстановление в Tauri setup, тесты, ADR 0004 и
   обновлённые документы.
