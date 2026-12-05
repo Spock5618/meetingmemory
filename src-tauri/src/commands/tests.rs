@@ -673,6 +673,31 @@ fn set_review(conn: &rusqlite::Connection, id: &str, candidates: Vec<DbCandidate
     .expect("review link");
 }
 
+fn confirm_cluster(
+    conn: &rusqlite::Connection,
+    id: &str,
+    person_id: &str,
+    profile_id: Option<&str>,
+) {
+    MeetingSpeakersRepo::update_link_in(
+        conn,
+        id,
+        &SpeakerLinkUpdate {
+            profile_id: profile_id.map(str::to_string),
+            person_id: Some(person_id.to_string()),
+            confidence: Some(0.9),
+            runner_up: None,
+            margin: None,
+            candidates: Vec::new(),
+            status: SpeakerStatus::Confirmed,
+            link_source: Some(LinkSource::User),
+            updated_at: AT.to_string(),
+        },
+        None,
+    )
+    .expect("confirm cluster");
+}
+
 #[test]
 fn speaker_view_has_excerpt_candidates_and_deterministic_order() {
     let db = Database::open_in_memory().expect("open db");
@@ -921,6 +946,358 @@ fn speaker_search_and_errors_are_safe() {
 }
 
 #[test]
+fn people_directory_commands_return_safe_dtos() {
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(&db, new_meeting(MEETING, AT, MeetingStatus::Ready, None));
+    let person_id = db
+        .with_conn(|conn| {
+            let person = PeopleRepo::create(
+                conn,
+                &NewPerson {
+                    display_name: Some("Person A".to_string()),
+                    aliases: vec!["Alpha".to_string()],
+                    notes: Some("Synthetic note".to_string()),
+                    color: Some("#112233".to_string()),
+                    created_at: AT.to_string(),
+                },
+            )?;
+            let profile = VoiceProfilesRepo::create(
+                conn,
+                &NewVoiceProfile {
+                    person_id: person.id.clone(),
+                    embedding: vec![1.0, 0.0],
+                    model: "synthetic".to_string(),
+                    model_version: "1".to_string(),
+                    source_meeting_id: Some(MEETING.to_string()),
+                    speech_ms: 60_000,
+                    samples: 4,
+                    quality: 0.9,
+                    status: ProfileStatus::Active,
+                    created_at: AT.to_string(),
+                    rejected_at: None,
+                },
+            )?;
+            let cluster = MeetingSpeakersRepo::create(
+                conn,
+                &cluster_with_turns(
+                    "SPK_00",
+                    vec![TimeRange {
+                        start_ms: 0,
+                        end_ms: 1_000,
+                    }],
+                    60_000,
+                    0.9,
+                ),
+            )?;
+            confirm_cluster(conn, &cluster.id, &person.id, Some(&profile.id));
+            Ok(person.id)
+        })
+        .expect("fixture");
+
+    let items = service::list_people(&db, "alpha").expect("search by alias");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].id, person_id);
+    assert_eq!(items[0].name.as_deref(), Some("Person A"));
+    assert_eq!(items[0].active_profiles, 1);
+    assert_eq!(items[0].meetings, 1);
+
+    let detail = service::get_person(&db, &person_id).expect("detail");
+    assert_eq!(detail.profiles.len(), 1);
+    assert_eq!(detail.profiles[0].speech_ms, 60_000);
+    assert_eq!(
+        detail.profiles[0].source_meeting_title.as_deref(),
+        Some("Synthetic meeting_01")
+    );
+    assert_eq!(detail.meetings.len(), 1);
+    assert_eq!(detail.meetings[0].clusters.len(), 1);
+
+    let updated = service::update_person(
+        &db,
+        &person_id,
+        super::dto::PersonUpdateInput {
+            name: Some("Person B".to_string()),
+            aliases: vec!["Beta".to_string()],
+            notes: None,
+            color: Some("#abcdef".to_string()),
+        },
+        LATER,
+    )
+    .expect("update");
+    assert_eq!(updated.person.name.as_deref(), Some("Person B"));
+    assert_eq!(updated.person.aliases, vec!["Beta".to_string()]);
+    assert_eq!(updated.person.color.as_deref(), Some("#ABCDEF"));
+
+    let serialized = serde_json::to_string(&updated).expect("serialize");
+    assert!(!serialized.contains("embedding"));
+    assert!(!serialized.contains("audioPath"));
+    assert!(!serialized.contains("audio_path"));
+    assert!(!serialized.contains("words"));
+    assert!(!serialized.contains("sqlite"));
+
+    let error = service::update_person(
+        &db,
+        &person_id,
+        super::dto::PersonUpdateInput {
+            name: None,
+            aliases: vec!["".to_string()],
+            notes: None,
+            color: None,
+        },
+        LATER,
+    )
+    .expect_err("invalid alias");
+    assert_eq!(error.code, UiErrorCode::InvalidAlias);
+
+    service::delete_person(&db, &person_id, LATER).expect("delete");
+    assert!(service::list_people(&db, "").expect("list").is_empty());
+    assert_eq!(
+        service::get_person(&db, &person_id)
+            .expect_err("deleted")
+            .code,
+        UiErrorCode::PersonUnavailable
+    );
+    assert_eq!(
+        service::get_person(&db, "bad").expect_err("invalid").code,
+        UiErrorCode::PersonNotFound
+    );
+}
+
+#[test]
+fn merge_people_service_returns_the_target_card() {
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(&db, new_meeting(MEETING, AT, MeetingStatus::Ready, None));
+    let (source_id, target_id) = db
+        .with_conn(|conn| {
+            let source = PeopleRepo::create(
+                conn,
+                &NewPerson {
+                    display_name: Some("Person A".to_string()),
+                    aliases: vec!["Alpha".to_string()],
+                    notes: None,
+                    color: None,
+                    created_at: AT.to_string(),
+                },
+            )?;
+            let target = PeopleRepo::create(
+                conn,
+                &NewPerson {
+                    display_name: Some("Person B".to_string()),
+                    aliases: Vec::new(),
+                    notes: None,
+                    color: None,
+                    created_at: AT.to_string(),
+                },
+            )?;
+            let cluster = MeetingSpeakersRepo::create(
+                conn,
+                &cluster_with_turns(
+                    "SPK_00",
+                    vec![TimeRange {
+                        start_ms: 0,
+                        end_ms: 1_000,
+                    }],
+                    60_000,
+                    0.9,
+                ),
+            )?;
+            confirm_cluster(conn, &cluster.id, &source.id, None);
+            Ok((source.id, target.id))
+        })
+        .expect("fixture");
+
+    let result = service::merge_people(&db, &source_id, &target_id, LATER).expect("merge");
+    assert_eq!(result.person.person.id, target_id);
+    assert_eq!(result.moved_clusters, 1);
+    assert_eq!(result.adopted_name.as_deref(), Some("Person A"));
+    assert_eq!(
+        result.person.person.aliases,
+        vec!["Person A".to_string(), "Alpha".to_string()]
+    );
+    assert_eq!(
+        service::get_person(&db, &source_id)
+            .expect_err("merged source")
+            .code,
+        UiErrorCode::PersonUnavailable
+    );
+    assert_eq!(
+        service::merge_people(&db, &target_id, &target_id, LATER)
+            .expect_err("same")
+            .code,
+        UiErrorCode::SamePerson
+    );
+}
+
+#[test]
+fn profile_add_status_and_command_follow_gates() {
+    use super::dto::ProfileAddStatus;
+
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(&db, new_meeting(MEETING, AT, MeetingStatus::Ready, None));
+    db.with_conn(|conn| {
+        SettingsRepo::set_active_model(
+            conn,
+            Some(&EmbeddingModel {
+                model: "synthetic".to_string(),
+                version: "1".to_string(),
+                dim: 2,
+            }),
+        )
+    })
+    .expect("active model");
+
+    let (person_a, _cluster_a) = db
+        .with_conn(|conn| {
+            let person = PeopleRepo::create(
+                conn,
+                &NewPerson {
+                    display_name: Some("Person A".to_string()),
+                    aliases: Vec::new(),
+                    notes: None,
+                    color: None,
+                    created_at: AT.to_string(),
+                },
+            )?;
+            let cluster = MeetingSpeakersRepo::create(
+                conn,
+                &cluster_with_turns(
+                    "SPK_00",
+                    vec![TimeRange {
+                        start_ms: 0,
+                        end_ms: 60_000,
+                    }],
+                    60_000,
+                    0.9,
+                ),
+            )?;
+            confirm_cluster(conn, &cluster.id, &person.id, None);
+            Ok((person.id, cluster.id))
+        })
+        .expect("eligible");
+
+    let detail = service::meeting_detail(&db, MEETING).expect("detail");
+    assert_eq!(detail.speakers[0].profile_add, ProfileAddStatus::Available);
+
+    let result = service::add_speaker_profile(&db, MEETING, "SPK_00", LATER).expect("add");
+    assert!(result.active);
+    assert!(result.archived_profile_id.is_none());
+    assert_eq!(
+        result.detail.speakers[0].profile_add,
+        ProfileAddStatus::Recorded
+    );
+    let serialized = serde_json::to_string(&result).expect("serialize");
+    assert!(!serialized.contains("embedding"));
+    assert!(!serialized.contains("audio_path"));
+    assert!(!serialized.contains("audioPath"));
+    assert_eq!(
+        service::add_speaker_profile(&db, MEETING, "SPK_00", LATER)
+            .expect_err("duplicate")
+            .code,
+        UiErrorCode::ProfileAlreadyRecorded
+    );
+
+    // Similarity high: an existing active profile recognizes the cluster.
+    db.with_conn(|conn| {
+        VoiceProfilesRepo::create(
+            conn,
+            &NewVoiceProfile {
+                person_id: person_a.clone(),
+                embedding: vec![1.0, 0.0],
+                model: "synthetic".to_string(),
+                model_version: "1".to_string(),
+                source_meeting_id: Some(MEETING.to_string()),
+                speech_ms: 120_000,
+                samples: 8,
+                quality: 0.9,
+                status: ProfileStatus::Active,
+                created_at: AT.to_string(),
+                rejected_at: None,
+            },
+        )?;
+        let cluster = MeetingSpeakersRepo::create(
+            conn,
+            &cluster_with_turns(
+                "SPK_01",
+                vec![TimeRange {
+                    start_ms: 2_000,
+                    end_ms: 3_000,
+                }],
+                60_000,
+                0.9,
+            ),
+        )?;
+        confirm_cluster(conn, &cluster.id, &person_a, None);
+        Ok(())
+    })
+    .expect("similarity fixture");
+
+    let detail = service::meeting_detail(&db, MEETING).expect("detail");
+    let similar = detail
+        .speakers
+        .iter()
+        .find(|speaker| speaker.local_label == "SPK_01")
+        .expect("speaker");
+    assert_eq!(similar.profile_add, ProfileAddStatus::SimilarityHigh);
+
+    // Short speech and model mismatch.
+    db.with_conn(|conn| {
+        let person = PeopleRepo::create(
+            conn,
+            &NewPerson {
+                display_name: Some("Person B".to_string()),
+                aliases: Vec::new(),
+                notes: None,
+                color: None,
+                created_at: AT.to_string(),
+            },
+        )?;
+        let short = MeetingSpeakersRepo::create(
+            conn,
+            &cluster_with_turns(
+                "SPK_02",
+                vec![TimeRange {
+                    start_ms: 4_000,
+                    end_ms: 5_000,
+                }],
+                1_000,
+                0.9,
+            ),
+        )?;
+        confirm_cluster(conn, &short.id, &person.id, None);
+        Ok(())
+    })
+    .expect("short fixture");
+
+    let detail = service::meeting_detail(&db, MEETING).expect("detail");
+    let short = detail
+        .speakers
+        .iter()
+        .find(|speaker| speaker.local_label == "SPK_02")
+        .expect("speaker");
+    assert_eq!(short.profile_add, ProfileAddStatus::SpeechTooShort);
+
+    db.with_conn(|conn| {
+        SettingsRepo::set_active_model(
+            conn,
+            Some(&EmbeddingModel {
+                model: "other-model".to_string(),
+                version: "2".to_string(),
+                dim: 2,
+            }),
+        )
+    })
+    .expect("other model");
+    let detail = service::meeting_detail(&db, MEETING).expect("detail");
+    for speaker in &detail.speakers {
+        let expected = if speaker.local_label == "SPK_00" {
+            ProfileAddStatus::Recorded
+        } else {
+            ProfileAddStatus::ModelMismatch
+        };
+        assert_eq!(speaker.profile_add, expected);
+    }
+}
+
+#[test]
 fn identity_errors_map_to_stable_ui_codes() {
     use crate::identity::IdentityError;
 
@@ -940,6 +1317,18 @@ fn identity_errors_map_to_stable_ui_codes() {
             UiErrorCode::VoiceProfileMissing,
         ),
         (IdentityError::InvalidName, UiErrorCode::InvalidName),
+        (IdentityError::InvalidAlias, UiErrorCode::InvalidAlias),
+        (IdentityError::InvalidColor, UiErrorCode::InvalidColor),
+        (IdentityError::InvalidNotes, UiErrorCode::InvalidNotes),
+        (IdentityError::SamePerson, UiErrorCode::SamePerson),
+        (
+            IdentityError::ProfileAlreadyRecorded,
+            UiErrorCode::ProfileAlreadyRecorded,
+        ),
+        (
+            IdentityError::ProfileNotEligible,
+            UiErrorCode::ProfileNotEligible,
+        ),
         (
             IdentityError::ActiveModelMissing,
             UiErrorCode::IdentityNotReady,

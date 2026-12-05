@@ -29,7 +29,14 @@ export function MeetingDetail() {
   const markSpeakerUnknown = useMeetingsStore(
     (state) => state.markSpeakerUnknown,
   );
+  const addSpeakerProfile = useMeetingsStore(
+    (state) => state.addSpeakerProfile,
+  );
   const audioRef = useRef<HTMLAudioElement>(null);
+  const [profileNotice, setProfileNotice] = useState<{
+    meetingId: string;
+    archived: boolean;
+  } | null>(null);
   const [position, setPosition] = useState<{
     meetingId: string | undefined;
     ms: number;
@@ -104,6 +111,16 @@ export function MeetingDetail() {
     if (clipEndMs !== null && positionMs >= clipEndMs) {
       audioRef.current?.pause();
       setClip({ key: clipKey, endMs: null });
+    }
+  };
+
+  const handleAddProfile = async (localLabel: string) => {
+    const result = await addSpeakerProfile(localLabel);
+    if (result) {
+      setProfileNotice({
+        meetingId: result.detail.meeting.id,
+        archived: result.archivedProfileId !== null,
+      });
     }
   };
 
@@ -215,8 +232,18 @@ export function MeetingDetail() {
           void renameSpeakerPerson(localLabel, name)
         }
         onUnknown={(localLabel) => void markSpeakerUnknown(localLabel)}
+        onAddProfile={(localLabel) => void handleAddProfile(localLabel)}
         onPlayExcerpt={playExcerpt}
       />
+
+      {profileNotice && profileNotice.meetingId === meeting.id ? (
+        <p className="text-sm" role="status">
+          {t("speakerReview.addProfileSuccess")}
+          {profileNotice.archived
+            ? ` ${t("speakerReview.addProfileArchived")}`
+            : ""}
+        </p>
+      ) : null}
 
       <section className="flex flex-col gap-3">
         <h3 className="text-lg font-semibold">{t("meetings.transcript")}</h3>

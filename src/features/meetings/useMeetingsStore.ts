@@ -1,6 +1,7 @@
 import { create } from "zustand";
 
 import {
+  addSpeakerProfile as addSpeakerProfileApi,
   assignSpeaker as assignSpeakerApi,
   cancelMeeting,
   createSpeakerPerson as createSpeakerPersonApi,
@@ -16,6 +17,7 @@ import {
 } from "./api";
 import {
   errorCodeFrom,
+  type AddSpeakerProfileResult,
   type ErrorCode,
   type MeetingDetail,
   type MeetingListItem,
@@ -48,6 +50,9 @@ interface MeetingsState {
   ) => Promise<void>;
   renameSpeakerPerson: (localLabel: string, name: string) => Promise<void>;
   markSpeakerUnknown: (localLabel: string) => Promise<void>;
+  addSpeakerProfile: (
+    localLabel: string,
+  ) => Promise<AddSpeakerProfileResult | null>;
   setError: (code: ErrorCode) => void;
   clearError: () => void;
 }
@@ -241,6 +246,28 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
     await mutateSpeaker(localLabel, (meetingId) =>
       markSpeakerUnknownApi(meetingId, localLabel),
     );
+  },
+
+  addSpeakerProfile: async (localLabel) => {
+    const meetingId = get().selectedId;
+    if (!meetingId) {
+      return null;
+    }
+    set({ speakerBusy: localLabel, error: null });
+    try {
+      const result = await addSpeakerProfileApi(meetingId, localLabel);
+      if (get().selectedId === meetingId) {
+        set({ detail: result.detail });
+      }
+      return result;
+    } catch (error) {
+      if (get().selectedId === meetingId) {
+        set({ error: errorCodeFrom(error) });
+      }
+      return null;
+    } finally {
+      set({ speakerBusy: null });
+    }
   },
 
   setError: (code) => set({ error: code }),

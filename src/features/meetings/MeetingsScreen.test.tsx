@@ -95,6 +95,7 @@ function speakerView(overrides: Partial<SpeakerView> = {}): SpeakerView {
     candidates: [],
     excerpt: { startMs: 5_000, endMs: 12_000 },
     profileEligibility: "eligible",
+    profileAdd: "not_linked",
     ...overrides,
   };
 }
@@ -243,6 +244,7 @@ describe("MeetingsScreen", () => {
           candidates: [],
           excerpt: { startMs: 0, endMs: 2_000 },
           profileEligibility: "speech_too_short",
+          profileAdd: "not_linked",
         },
       ],
       segments: [
@@ -1092,5 +1094,88 @@ describe("MeetingsScreen", () => {
     currentTime = 12.1;
     fireEvent.timeUpdate(audio);
     expect(pause).not.toHaveBeenCalled();
+  });
+
+  it("records an additional voice profile from a linked cluster", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    const speaker = speakerView({
+      personId: "spk_0001",
+      profileId: "vp_0001",
+      name: "Person A",
+      status: "confirmed",
+      profileAdd: "available",
+    });
+    const recorded = {
+      ...speaker,
+      profileAdd: "recorded" as const,
+    };
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => "/tmp/audio.wav",
+      add_speaker_profile: (args?: Record<string, unknown>) => {
+        expect(args).toEqual({
+          meetingId: "mtg_1",
+          localLabel: "SPK_00",
+        });
+        return {
+          detail: detailFor(item, { speakers: [recorded] }),
+          profileId: "vp_0002",
+          active: true,
+          archivedProfileId: null,
+        };
+      },
+    });
+
+    render(<MeetingsScreen />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Запомнить этот голос" }),
+    );
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("add_speaker_profile", {
+        meetingId: "mtg_1",
+        localLabel: "SPK_00",
+      }),
+    );
+    expect(
+      await screen.findByText("Голос сохранён в профиль."),
+    ).toBeInTheDocument();
+    expect(await screen.findByText("Голосовой профиль создан.")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Запомнить этот голос" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("explains why a profile cannot be added", async () => {
+    const item = meetingItem();
+    const speaker = speakerView({
+      personId: "spk_0001",
+      name: "Person A",
+      status: "confirmed",
+      profileAdd: "similarity_high",
+    });
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item, { speakers: [speaker] }),
+      meeting_audio_source: () => "/tmp/audio.wav",
+    });
+
+    render(<MeetingsScreen />);
+
+    expect(
+      await screen.findByText(
+        "Голос уже уверенно узнаётся, профиль не нужен.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Запомнить этот голос" }),
+    ).not.toBeInTheDocument();
   });
 });

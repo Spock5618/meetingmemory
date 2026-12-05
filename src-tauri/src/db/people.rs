@@ -30,6 +30,7 @@ impl PeopleRepo {
     /// transaction and may roll back the whole registration on any failure.
     pub fn create_in(conn: &Connection, new: &NewPerson) -> DbResult<Person> {
         validate_aliases(&new.aliases)?;
+        validate_color(new.color.as_deref())?;
         let id = ids::allocate(conn, IdEntity::Person)?;
         conn.execute(
             "INSERT INTO people
@@ -49,6 +50,23 @@ impl PeopleRepo {
 
     pub fn get(conn: &Connection, id: &str) -> DbResult<Option<Person>> {
         get(conn, id)
+    }
+
+    /// Every active person: neither soft-deleted nor merged into another one.
+    /// Merged tombstones stay hidden from the directory and speaker search.
+    pub fn list_active(conn: &Connection) -> DbResult<Vec<Person>> {
+        let mut statement = conn.prepare(
+            "SELECT id, display_name, aliases_json, notes, color, created_at, merged_into, deleted_at
+             FROM people
+             WHERE deleted_at IS NULL AND merged_into IS NULL
+             ORDER BY id",
+        )?;
+        let rows = statement.query_map([], person_from_row)?;
+        let mut people = Vec::new();
+        for row in rows {
+            people.push(row?);
+        }
+        Ok(people)
     }
 
     pub fn list(conn: &Connection, include_deleted: bool) -> DbResult<Vec<Person>> {
@@ -78,6 +96,7 @@ impl PeopleRepo {
         color: Option<&str>,
     ) -> DbResult<Person> {
         validate_aliases(aliases)?;
+        validate_color(color)?;
         let changed = conn.execute(
             "UPDATE people
              SET display_name = ?1, aliases_json = ?2, notes = ?3, color = ?4
@@ -162,6 +181,21 @@ fn validate_aliases(aliases: &[String]) -> DbResult<()> {
     normalized.dedup();
     if normalized.len() != aliases.len() {
         return Err(DbError::invalid("aliases must be unique"));
+    }
+    Ok(())
+}
+
+/// Structural check only: the domain layer trims and upper-cases the value.
+fn validate_color(color: Option<&str>) -> DbResult<()> {
+    let Some(color) = color else {
+        return Ok(());
+    };
+    let mut chars = color.chars();
+    let valid = chars.next() == Some('#')
+        && color.len() == 7
+        && chars.all(|character| character.is_ascii_hexdigit());
+    if !valid {
+        return Err(DbError::invalid("color must use the #RRGGBB format"));
     }
     Ok(())
 }

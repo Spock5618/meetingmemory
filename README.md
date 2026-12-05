@@ -275,6 +275,28 @@ diarizations; real runs need a configured ASR endpoint and ONNX models.
 - A linked person can be renamed without changing `confirmed`/`new` status.
   Merging/splitting clusters and unmatching remain later tasks.
 
+### People directory
+
+- A People tab next to Meetings opens a master-detail directory without a
+  router. The list searches names and aliases case-insensitively, including
+  Cyrillic, and shows the color dot, active profiles, and meeting count.
+- The card shows name, aliases, notes, color, voice profiles without
+  embeddings, and the meetings where the person spoke. Clicking a meeting
+  switches back to the Meetings tab and opens it.
+- Name, aliases, notes, and color are editable. Renaming writes a `rename`
+  history event; other fields do not. Aliases immediately participate in the
+  speaker search from the review screen.
+- Duplicate people can be merged: profiles of every status and active clusters
+  move to the target, the source becomes an unavailable tombstone, and the
+  source name/aliases are preserved on the target within the 32-alias limit.
+- Deleting a person removes the profiles and depersonalizes active clusters;
+  the transcript text and history remain. The confirmation dialog explains the
+  consequences.
+- A linked cluster can record an additional voice profile (“Remember this
+  voice”) when the model, speech, quality, and score gates pass. Repeating the
+  command is idempotent; the weakest profile is archived when the limit is
+  exceeded.
+
 ### Checks
 
 The same frontend checks run locally and in CI:

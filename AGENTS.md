@@ -110,8 +110,11 @@ DONE. Задание — `tasks/TASK-015-meetings-list-worker.md`.
 TASK-016 — IMPL: экран проверки спикеров (вырезка + имя) — DONE. Задание —
 `tasks/TASK-016-speaker-review.md`.
 
-Открытые задачи: TASK-017 (люди), TASK-018 (merge/split), TASK-019
-(экспорт), TASK-020 (настройки и модели). Следующая — TASK-017.
+TASK-017 — IMPL: раздел «Люди», алиасы, объединение и дополнительный
+голосовой профиль — DONE. Задание — `tasks/TASK-017-people.md`.
+
+Открытые задачи: TASK-018 (merge/split кластеров и отмена матча), TASK-019
+(экспорт), TASK-020 (настройки и модели). Следующая — TASK-018.
 
 TASK-011 — IMPL: эмбеддинги + реестр + матчинг — DONE. Задание —
 `tasks/TASK-011-embeddings-registry-matching.md`.

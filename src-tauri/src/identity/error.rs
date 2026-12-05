@@ -24,8 +24,20 @@ pub enum IdentityError {
     PersonUnavailable,
     #[error("no compatible active voice profile is available")]
     ProfileUnavailable,
+    #[error("the source and target person are the same")]
+    SamePerson,
+    #[error("this cluster already recorded a voice profile")]
+    ProfileAlreadyRecorded,
+    #[error("this cluster cannot add a voice profile")]
+    ProfileNotEligible,
     #[error("name is invalid")]
     InvalidName,
+    #[error("alias is invalid")]
+    InvalidAlias,
+    #[error("notes are invalid")]
+    InvalidNotes,
+    #[error("color is invalid")]
+    InvalidColor,
     #[error("the registry has profiles but no active embedding model")]
     ActiveModelMissing,
     #[error("invalid diarization: {0}")]

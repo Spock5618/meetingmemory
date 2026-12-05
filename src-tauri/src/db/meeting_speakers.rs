@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use rusqlite::{Connection, OptionalExtension, Row};
 
 use super::codec::{
@@ -139,6 +141,83 @@ impl MeetingSpeakersRepo {
             [meeting_id],
             |row| row.get(0),
         )?)
+    }
+
+    /// Clusters linked to a person. Superseded clusters are excluded unless
+    /// explicitly requested; they are kept only for history and never shown.
+    pub fn list_by_person(
+        conn: &Connection,
+        person_id: &str,
+        include_superseded: bool,
+    ) -> DbResult<Vec<MeetingSpeaker>> {
+        let sql = if include_superseded {
+            "SELECT id, meeting_id, local_label, turns_json, speech_ms, samples, embedding, dim,
+                    model, model_version, quality, profile_id, person_id, confidence, runner_up,
+                    margin, candidates_json, status, link_source, superseded_by_json,
+                    created_at, updated_at
+             FROM meeting_speakers WHERE person_id = ?1 ORDER BY meeting_id, local_label"
+        } else {
+            "SELECT id, meeting_id, local_label, turns_json, speech_ms, samples, embedding, dim,
+                    model, model_version, quality, profile_id, person_id, confidence, runner_up,
+                    margin, candidates_json, status, link_source, superseded_by_json,
+                    created_at, updated_at
+             FROM meeting_speakers
+             WHERE person_id = ?1 AND status <> 'superseded'
+             ORDER BY meeting_id, local_label"
+        };
+        let mut statement = conn.prepare(sql)?;
+        let rows = statement.query_map([person_id], cluster_from_row)?;
+        let mut clusters = Vec::new();
+        for row in rows {
+            clusters.push(row?);
+        }
+        Ok(clusters)
+    }
+
+    /// Move active clusters from one person to another. IDs, statuses,
+    /// `link_source` and `profile_id` stay untouched.
+    pub fn reassign_person(conn: &Connection, from: &str, to: &str, at: &str) -> DbResult<usize> {
+        Ok(conn.execute(
+            "UPDATE meeting_speakers
+             SET person_id = ?2, updated_at = ?3
+             WHERE person_id = ?1 AND status <> 'superseded'",
+            rusqlite::params![from, to, at],
+        )?)
+    }
+
+    /// Detach every active cluster of a person from that person and from the
+    /// voice registry. Transcript segments and history stay untouched.
+    pub fn depersonalize_by_person(
+        conn: &Connection,
+        person_id: &str,
+        at: &str,
+    ) -> DbResult<usize> {
+        Ok(conn.execute(
+            "UPDATE meeting_speakers
+             SET person_id = NULL, profile_id = NULL, status = 'unknown', link_source = NULL,
+                 confidence = NULL, runner_up = NULL, margin = NULL, candidates_json = '[]',
+                 updated_at = ?2
+             WHERE person_id = ?1 AND status <> 'superseded'",
+            rusqlite::params![person_id, at],
+        )?)
+    }
+
+    /// Number of distinct meetings where each person is linked to an active
+    /// cluster. Superseded clusters do not count.
+    pub fn meeting_counts_by_person(conn: &Connection) -> DbResult<BTreeMap<String, i64>> {
+        let mut statement = conn.prepare(
+            "SELECT person_id, COUNT(DISTINCT meeting_id)
+             FROM meeting_speakers
+             WHERE person_id IS NOT NULL AND status <> 'superseded'
+             GROUP BY person_id",
+        )?;
+        let rows = statement.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get(1)?)))?;
+        let mut counts = BTreeMap::new();
+        for row in rows {
+            let (person_id, count) = row?;
+            counts.insert(person_id, count);
+        }
+        Ok(counts)
     }
 
     /// Update a link and append its history event in one transaction.

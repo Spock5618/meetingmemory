@@ -18,6 +18,7 @@ interface SpeakerRowProps {
   onCreate: (localLabel: string, name: string | null) => void;
   onRename: (localLabel: string, name: string) => void;
   onUnknown: (localLabel: string) => void;
+  onAddProfile: (localLabel: string) => void;
   onPlayExcerpt: (startMs: number, endMs: number) => void;
 }
 
@@ -35,6 +36,7 @@ export function SpeakerRow({
   onCreate,
   onRename,
   onUnknown,
+  onAddProfile,
   onPlayExcerpt,
 }: SpeakerRowProps) {
   const { t } = useTranslation();
@@ -56,6 +58,14 @@ export function SpeakerRow({
     speaker.status === "unknown";
   const canCreate =
     speaker.status === "needs_review" || speaker.status === "unknown";
+  const profileAddHint =
+    speaker.profileAdd === "speech_too_short"
+      ? t("speakerReview.profile_speech_too_short")
+      : speaker.profileAdd === "quality_too_low"
+        ? t("speakerReview.profile_quality_too_low")
+        : speaker.profileAdd === "model_mismatch"
+          ? t("speakerReview.profile_model_mismatch")
+          : null;
 
   const saveName = () => {
     const trimmed = name.trim();
@@ -188,6 +198,36 @@ export function SpeakerRow({
             {t("speakerReview.audioDeleted")}
           </p>
         )
+      ) : null}
+
+      {speaker.profileAdd === "available" ? (
+        <div>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            disabled={disabled}
+            onClick={() => onAddProfile(speaker.localLabel)}
+          >
+            {t("speakerReview.addProfile")}
+          </Button>
+        </div>
+      ) : null}
+
+      {speaker.profileAdd === "recorded" ? (
+        <p className="text-xs text-muted-foreground">
+          {t("speakerReview.profileRecorded")}
+        </p>
+      ) : null}
+
+      {speaker.profileAdd === "similarity_high" ? (
+        <p className="text-xs text-muted-foreground">
+          {t("speakerReview.profileSimilarityHigh")}
+        </p>
+      ) : null}
+
+      {profileAddHint ? (
+        <p className="text-xs text-muted-foreground">{profileAddHint}</p>
       ) : null}
 
       {canRename ? (

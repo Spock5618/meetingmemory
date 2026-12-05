@@ -11,6 +11,8 @@ export type SpeakerStatus =
   | "rejected"
   | "superseded";
 
+export type ProfileStatus = "active" | "stale" | "rejected";
+
 export interface JobView {
   status: JobStatus;
   progress: number;
@@ -50,6 +52,15 @@ export type ProfileEligibility =
   | "quality_too_low"
   | "model_mismatch";
 
+export type ProfileAddStatus =
+  | "available"
+  | "recorded"
+  | "not_linked"
+  | "similarity_high"
+  | "speech_too_short"
+  | "quality_too_low"
+  | "model_mismatch";
+
 export interface ExcerptView {
   startMs: number;
   endMs: number;
@@ -76,6 +87,7 @@ export interface SpeakerView {
   candidates: CandidateView[];
   excerpt: ExcerptView | null;
   profileEligibility: ProfileEligibility;
+  profileAdd: ProfileAddStatus;
 }
 
 export interface PersonMatchView {
@@ -99,6 +111,13 @@ export interface MeetingDetail {
   speakers: SpeakerView[];
   segments: SegmentView[];
   job: JobView | null;
+}
+
+export interface AddSpeakerProfileResult {
+  detail: MeetingDetail;
+  profileId: string;
+  active: boolean;
+  archivedProfileId: string | null;
 }
 
 export interface RuntimeStatus {
@@ -129,6 +148,12 @@ export const uiErrorCodes = [
   "voice_profile_missing",
   "identity_not_ready",
   "invalid_name",
+  "invalid_alias",
+  "invalid_color",
+  "invalid_notes",
+  "same_person",
+  "profile_already_recorded",
+  "profile_not_eligible",
   "database_error",
   "internal_error",
   "unknown",

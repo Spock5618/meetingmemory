@@ -5,29 +5,35 @@
 //! only extract state and call these functions; tests call them directly with
 //! in-memory SQLite and temporary directories.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
 
 use crate::audio::AudioImporter;
 use crate::db::Database;
 use crate::db::codec::validate_meeting_id;
+use crate::db::history::HistoryRepo;
 use crate::db::jobs::JobsRepo;
 use crate::db::meeting_speakers::MeetingSpeakersRepo;
 use crate::db::meetings::{MeetingsRepo, NewMeeting};
 use crate::db::models::{
     EmbeddingModel, IdentitySettings, Job, JobStatus, Meeting, MeetingSpeaker, MeetingStatus,
+    ProfileStatus, VoiceProfile,
 };
 use crate::db::people::PeopleRepo;
 use crate::db::segments::SegmentsRepo;
 use crate::db::settings::SettingsRepo;
 use crate::identity::manual;
+use crate::identity::math::cosine;
+use crate::identity::people::{self as people_directory, PersonUpdate};
 use crate::queue;
 use crate::retention::{self, RetentionSettings};
 
 use super::dto::{
-    CandidateView, ExcerptView, JobView, MeetingDetail, MeetingListItem, MeetingView,
-    PersonMatchView, ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView,
+    AddSpeakerProfileResult, CandidateView, ExcerptView, JobView, MeetingDetail, MeetingListItem,
+    MeetingView, MergePeopleResult, PersonClusterView, PersonDetail, PersonListItem,
+    PersonMatchView, PersonMeetingView, PersonUpdateInput, PersonView, ProfileAddStatus,
+    ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView, VoiceProfileView,
 };
 use super::error::{UiError, UiErrorCode};
 
@@ -133,6 +139,158 @@ pub fn search_people(
     Ok(views)
 }
 
+/// Directory list with case-insensitive name/alias search.
+pub fn list_people(db: &Database, query: &str) -> Result<Vec<PersonListItem>, UiError> {
+    let summaries =
+        people_directory::search_people(db, query, 200).map_err(UiError::from_identity)?;
+    Ok(summaries
+        .into_iter()
+        .map(|summary| PersonListItem {
+            id: summary.id,
+            name: summary.display_name,
+            aliases: summary.aliases,
+            color: summary.color,
+            active_profiles: summary.active_profiles,
+            total_profiles: summary.total_profiles,
+            meetings: summary.meetings,
+        })
+        .collect())
+}
+
+/// Load a person card with profiles and meeting appearances.
+pub fn get_person(db: &Database, person_id: &str) -> Result<PersonDetail, UiError> {
+    let data = people_directory::get_person(db, person_id).map_err(UiError::from_identity)?;
+    db.with_conn(|conn| build_person_detail(conn, data))
+        .map_err(UiError::from)
+}
+
+/// Update the editable person fields and return the refreshed card.
+pub fn update_person(
+    db: &Database,
+    person_id: &str,
+    input: PersonUpdateInput,
+    now: &str,
+) -> Result<PersonDetail, UiError> {
+    let update = PersonUpdate {
+        display_name: input.name,
+        aliases: input.aliases,
+        notes: input.notes,
+        color: input.color,
+    };
+    people_directory::update_person(db, person_id, &update, now).map_err(UiError::from_identity)?;
+    get_person(db, person_id)
+}
+
+/// Merge the source person into the target and return the target card.
+pub fn merge_people(
+    db: &Database,
+    source_person_id: &str,
+    target_person_id: &str,
+    now: &str,
+) -> Result<MergePeopleResult, UiError> {
+    let summary = people_directory::merge_people(db, source_person_id, target_person_id, now)
+        .map_err(UiError::from_identity)?;
+    let person = get_person(db, target_person_id)?;
+    Ok(MergePeopleResult {
+        person,
+        adopted_name: summary.adopted_name,
+        moved_profiles: i64::try_from(summary.moved_profiles).unwrap_or(i64::MAX),
+        moved_clusters: i64::try_from(summary.moved_clusters).unwrap_or(i64::MAX),
+        rejected_profiles: summary.rejected_profiles,
+    })
+}
+
+/// Delete a person: profiles are removed and clusters are depersonalized.
+pub fn delete_person(db: &Database, person_id: &str, now: &str) -> Result<(), UiError> {
+    people_directory::delete_person(db, person_id, now)
+        .map(|_| ())
+        .map_err(UiError::from_identity)
+}
+
+/// Record the linked cluster as an additional profile and return the card.
+pub fn add_speaker_profile(
+    db: &Database,
+    meeting_id: &str,
+    local_label: &str,
+    now: &str,
+) -> Result<AddSpeakerProfileResult, UiError> {
+    ensure_valid_id(meeting_id)?;
+    let outcome = people_directory::add_profile_for_cluster(db, meeting_id, local_label, now)
+        .map_err(UiError::from_identity)?;
+    let detail = meeting_detail(db, meeting_id)?;
+    Ok(AddSpeakerProfileResult {
+        detail,
+        profile_id: outcome.profile_id,
+        active: outcome.active,
+        archived_profile_id: outcome.archived_profile_id,
+    })
+}
+
+fn build_person_detail(
+    conn: &rusqlite::Connection,
+    data: people_directory::PersonDetailData,
+) -> crate::db::DbResult<PersonDetail> {
+    let people_directory::PersonDetailData {
+        person,
+        profiles,
+        appearances,
+    } = data;
+
+    let mut profile_views = Vec::with_capacity(profiles.len());
+    for profile in profiles {
+        let source_meeting_title = match profile.source_meeting_id.as_deref() {
+            Some(meeting_id) => {
+                MeetingsRepo::get(conn, meeting_id)?.and_then(|meeting| meeting.title)
+            }
+            None => None,
+        };
+        profile_views.push(VoiceProfileView {
+            id: profile.id,
+            model: profile.model,
+            model_version: profile.model_version,
+            speech_ms: profile.speech_ms,
+            samples: profile.samples,
+            quality: profile.quality,
+            status: profile.status,
+            source_meeting_id: profile.source_meeting_id,
+            source_meeting_title,
+            created_at: profile.created_at,
+        });
+    }
+
+    let meetings = appearances
+        .into_iter()
+        .map(|appearance| PersonMeetingView {
+            meeting_id: appearance.meeting.id,
+            title: appearance.meeting.title,
+            started_at: appearance.meeting.started_at,
+            clusters: appearance
+                .clusters
+                .into_iter()
+                .map(|cluster| PersonClusterView {
+                    local_label: cluster.local_label,
+                    status: cluster.status,
+                    speech_ms: cluster.speech_ms,
+                    confidence: cluster.confidence,
+                })
+                .collect(),
+        })
+        .collect();
+
+    Ok(PersonDetail {
+        person: PersonView {
+            id: person.id,
+            name: person.display_name,
+            aliases: person.aliases,
+            notes: person.notes,
+            color: person.color,
+            created_at: person.created_at,
+        },
+        profiles: profile_views,
+        meetings,
+    })
+}
+
 fn build_meeting_detail(
     conn: &rusqlite::Connection,
     meeting_id: &str,
@@ -143,6 +301,8 @@ fn build_meeting_detail(
 
     let settings = SettingsRepo::identity_settings(conn)?;
     let active_model = SettingsRepo::active_model(conn)?;
+    let all_profiles = crate::db::profiles::VoiceProfilesRepo::list_all(conn)?;
+    let profile_created = HistoryRepo::profile_created_speaker_ids(conn, meeting_id)?;
 
     let mut clusters = MeetingSpeakersRepo::list_by_meeting(conn, meeting_id)?;
     clusters.sort_by(|left, right| {
@@ -181,6 +341,13 @@ fn build_meeting_detail(
 
         let excerpt = excerpt_for(&cluster);
         let profile_eligibility = profile_eligibility(&cluster, &settings, active_model.as_ref());
+        let profile_add = profile_add_status(
+            &cluster,
+            &settings,
+            active_model.as_ref(),
+            &all_profiles,
+            &profile_created,
+        );
 
         speakers.push(SpeakerView {
             id: cluster.id,
@@ -197,6 +364,7 @@ fn build_meeting_detail(
             candidates,
             excerpt,
             profile_eligibility,
+            profile_add,
         });
     }
 
@@ -277,6 +445,71 @@ fn profile_eligibility(
         return ProfileEligibility::QualityTooLow;
     }
     ProfileEligibility::Eligible
+}
+
+fn profile_add_status(
+    cluster: &MeetingSpeaker,
+    settings: &IdentitySettings,
+    active_model: Option<&EmbeddingModel>,
+    profiles: &[VoiceProfile],
+    profile_created: &BTreeSet<String>,
+) -> ProfileAddStatus {
+    let linked = matches!(
+        cluster.status,
+        crate::db::models::SpeakerStatus::Auto
+            | crate::db::models::SpeakerStatus::Confirmed
+            | crate::db::models::SpeakerStatus::New
+    );
+    if !linked || cluster.person_id.is_none() {
+        return ProfileAddStatus::NotLinked;
+    }
+    if profile_created.contains(&cluster.id) {
+        return ProfileAddStatus::Recorded;
+    }
+    let model_matches = active_model.is_some_and(|model| {
+        model.model == cluster.model
+            && model.version == cluster.model_version
+            && model.dim == cluster.dim
+    });
+    if !model_matches {
+        return ProfileAddStatus::ModelMismatch;
+    }
+    if cluster.speech_ms < settings.min_speech_profile_ms {
+        return ProfileAddStatus::SpeechTooShort;
+    }
+    if cluster.quality < settings.quality_profile_min || !has_positive_norm(&cluster.embedding) {
+        return ProfileAddStatus::QualityTooLow;
+    }
+
+    let person_id = cluster.person_id.as_deref().unwrap_or_default();
+    let mut best = 0.0_f64;
+    for profile in profiles.iter().filter(|profile| {
+        profile.status == ProfileStatus::Active
+            && profile.person_id == person_id
+            && profile.model == cluster.model
+            && profile.model_version == cluster.model_version
+            && profile.dim == cluster.dim
+    }) {
+        if let Ok(score) = cosine(&cluster.embedding, &profile.embedding) {
+            best = best.max(score.clamp(0.0, 1.0));
+        }
+    }
+    if best >= settings.score_auto {
+        ProfileAddStatus::SimilarityHigh
+    } else {
+        ProfileAddStatus::Available
+    }
+}
+
+fn has_positive_norm(embedding: &[f32]) -> bool {
+    embedding
+        .iter()
+        .map(|value| {
+            let value = f64::from(*value);
+            value * value
+        })
+        .sum::<f64>()
+        > 0.0
 }
 
 /// Normalize a source recording, create its meeting row, and return the list

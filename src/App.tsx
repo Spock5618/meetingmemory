@@ -3,18 +3,26 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { MeetingsScreen } from "@/features/meetings/MeetingsScreen";
+import { PeopleScreen } from "@/features/people/PeopleScreen";
 import { supportedLanguages, type Language } from "@/i18n";
-import { useAppStore } from "@/stores/useAppStore";
+import { useAppStore, type AppView } from "@/stores/useAppStore";
 
 const languageLabelKeys: Record<Language, string> = {
   ru: "language.ru",
   en: "language.en",
 };
 
+const viewLabelKeys: Record<AppView, string> = {
+  meetings: "nav.meetings",
+  people: "nav.people",
+};
+
 function App() {
   const { t } = useTranslation();
   const language = useAppStore((state) => state.language);
   const setLanguage = useAppStore((state) => state.setLanguage);
+  const view = useAppStore((state) => state.view);
+  const setView = useAppStore((state) => state.setView);
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -48,8 +56,26 @@ function App() {
           </div>
         </header>
 
+        <nav
+          className="flex flex-wrap gap-2"
+          aria-label={t("nav.label")}
+        >
+          {(["meetings", "people"] as const).map((option) => (
+            <Button
+              key={option}
+              type="button"
+              size="sm"
+              variant={view === option ? "default" : "outline"}
+              aria-pressed={view === option}
+              onClick={() => setView(option)}
+            >
+              {t(viewLabelKeys[option])}
+            </Button>
+          ))}
+        </nav>
+
         <div className="flex-1">
-          <MeetingsScreen />
+          {view === "meetings" ? <MeetingsScreen /> : <PeopleScreen />}
         </div>
 
         <footer className="border-t pt-4 text-center text-sm text-muted-foreground">

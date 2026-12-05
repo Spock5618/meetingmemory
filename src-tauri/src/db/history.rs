@@ -1,5 +1,7 @@
 use rusqlite::{Connection, Row};
 
+use std::collections::BTreeSet;
+
 use super::codec::{encode_json, row_enum, row_json};
 use super::error::{DbError, DbResult};
 use super::models::{HistoryAction, HistoryActor, SpeakerLinkEvent, SpeakerLinkEventDraft};
@@ -81,6 +83,27 @@ impl HistoryRepo {
                 row.get(0)
             })?,
         )
+    }
+
+    /// Clusters of one meeting that already produced a `profile_create` event.
+    /// The people directory uses this to make profile creation idempotent.
+    pub fn profile_created_speaker_ids(
+        conn: &Connection,
+        meeting_id: &str,
+    ) -> DbResult<BTreeSet<String>> {
+        let mut statement = conn.prepare(
+            "SELECT DISTINCT h.meeting_speaker_id
+             FROM speaker_link_history h
+             JOIN meeting_speakers s ON s.id = h.meeting_speaker_id
+             WHERE h.action = 'profile_create' AND s.meeting_id = ?1
+               AND h.meeting_speaker_id IS NOT NULL",
+        )?;
+        let rows = statement.query_map([meeting_id], |row| row.get::<_, String>(0))?;
+        let mut ids = BTreeSet::new();
+        for row in rows {
+            ids.insert(row?);
+        }
+        Ok(ids)
     }
 }
 

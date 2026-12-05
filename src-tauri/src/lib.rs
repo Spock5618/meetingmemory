@@ -52,6 +52,12 @@ pub fn run() {
             commands::mark_speaker_unknown,
             commands::search_people,
             commands::runtime_status,
+            commands::list_people,
+            commands::get_person,
+            commands::update_person,
+            commands::merge_people,
+            commands::delete_person,
+            commands::add_speaker_profile,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MeetingMemory");

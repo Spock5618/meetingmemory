@@ -1,9 +1,18 @@
+use std::collections::BTreeMap;
+
 use rusqlite::{Connection, OptionalExtension, Row};
 
 use super::codec::{encode_embedding, row_embedding, row_enum};
 use super::error::{DbError, DbResult};
 use super::ids::{self, IdEntity};
 use super::models::{ProfileStatus, VoiceProfile};
+
+/// Profile counters shown in the people directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ProfileCounts {
+    pub active: i64,
+    pub total: i64,
+}
 
 /// Input for creating a voice profile.
 #[derive(Debug, Clone, PartialEq)]
@@ -136,6 +145,48 @@ impl VoiceProfilesRepo {
             return Err(DbError::not_found("voice profile", id));
         }
         Ok(())
+    }
+
+    /// Move every profile of `from` to `to`. Status and `rejected_at` are kept.
+    pub fn reassign_person(conn: &Connection, from: &str, to: &str) -> DbResult<usize> {
+        Ok(conn.execute(
+            "UPDATE voice_profiles SET person_id = ?2 WHERE person_id = ?1",
+            rusqlite::params![from, to],
+        )?)
+    }
+
+    /// Physically delete every profile of a person (privacy deletion).
+    pub fn delete_by_person(conn: &Connection, person_id: &str) -> DbResult<usize> {
+        Ok(conn.execute(
+            "DELETE FROM voice_profiles WHERE person_id = ?1",
+            [person_id],
+        )?)
+    }
+
+    /// Active and total profile counts keyed by person.
+    pub fn counts_by_person(conn: &Connection) -> DbResult<BTreeMap<String, ProfileCounts>> {
+        let mut statement = conn.prepare(
+            "SELECT person_id,
+                    SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END),
+                    COUNT(*)
+             FROM voice_profiles
+             GROUP BY person_id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                ProfileCounts {
+                    active: row.get(1)?,
+                    total: row.get(2)?,
+                },
+            ))
+        })?;
+        let mut counts = BTreeMap::new();
+        for row in rows {
+            let (person_id, counters) = row?;
+            counts.insert(person_id, counters);
+        }
+        Ok(counts)
     }
 }
 

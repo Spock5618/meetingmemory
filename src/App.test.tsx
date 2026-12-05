@@ -6,6 +6,7 @@ import App from "@/App";
 import i18n, { LANGUAGE_STORAGE_KEY } from "@/i18n";
 import { useAppStore } from "@/stores/useAppStore";
 import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
+import { usePeopleStore } from "@/features/people/usePeopleStore";
 
 vi.mock("@/features/meetings/api", () => ({
   listMeetings: vi.fn(async () => []),
@@ -19,6 +20,7 @@ vi.mock("@/features/meetings/api", () => ({
   renameSpeakerPerson: vi.fn(),
   markSpeakerUnknown: vi.fn(),
   searchPeople: vi.fn(async () => []),
+  addSpeakerProfile: vi.fn(),
   runtimeStatus: vi.fn(async () => ({
     asrConfigured: true,
     diarizerConfigured: true,
@@ -30,11 +32,20 @@ vi.mock("@/features/meetings/api", () => ({
   onFileDrop: vi.fn(async () => () => undefined),
 }));
 
+vi.mock("@/features/people/api", () => ({
+  listPeople: vi.fn(async () => []),
+  getPerson: vi.fn(),
+  updatePerson: vi.fn(),
+  mergePeople: vi.fn(),
+  deletePerson: vi.fn(),
+}));
+
 describe("App", () => {
   beforeEach(async () => {
     localStorage.clear();
-    useAppStore.setState({ language: "ru" });
+    useAppStore.setState({ language: "ru", view: "meetings" });
     useMeetingsStore.setState(useMeetingsStore.getInitialState(), true);
+    usePeopleStore.setState(usePeopleStore.getInitialState(), true);
     await i18n.changeLanguage("ru");
   });
 
@@ -67,5 +78,24 @@ describe("App", () => {
     expect(useAppStore.getState().language).toBe("en");
     expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe("en");
     expect(document.documentElement.lang).toBe("en");
+  });
+
+  it("switches between meetings and people", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+
+    await user.click(await screen.findByRole("button", { name: "Люди" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Люди" }),
+    ).toBeInTheDocument();
+    expect(useAppStore.getState().view).toBe("people");
+
+    await user.click(screen.getByRole("button", { name: "Встречи" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "Встречи" }),
+    ).toBeInTheDocument();
+    expect(useAppStore.getState().view).toBe("meetings");
   });
 });

@@ -13,6 +13,7 @@ interface SpeakerReviewProps {
   onCreate: (localLabel: string, name: string | null) => void;
   onRename: (localLabel: string, name: string) => void;
   onUnknown: (localLabel: string) => void;
+  onAddProfile: (localLabel: string) => void;
   onPlayExcerpt: (startMs: number, endMs: number) => void;
 }
 
@@ -26,6 +27,7 @@ export function SpeakerReview({
   onCreate,
   onRename,
   onUnknown,
+  onAddProfile,
   onPlayExcerpt,
 }: SpeakerReviewProps) {
   const { t } = useTranslation();
@@ -66,6 +68,7 @@ export function SpeakerReview({
             onCreate={onCreate}
             onRename={onRename}
             onUnknown={onUnknown}
+            onAddProfile={onAddProfile}
             onPlayExcerpt={onPlayExcerpt}
           />
         ))}

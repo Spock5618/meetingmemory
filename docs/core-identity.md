@@ -409,6 +409,15 @@ auto_profile_allowed = true
 `mark_speaker_unknown` и `search_people`. Merge/split кластеров, `unmatch` и
 merge людей остаются вне TASK-016 и относятся к TASK-018.
 
+## Примечание к реализации TASK-017
+
+`mergePeople`, удаление человека и добавление профиля из связанного кластера
+реализованы в Rust `identity/people.rs` (ADR 0008), а не в `src/core/identity`.
+Merge и удаление пишут `people`, `voice_profiles`, `meeting_speakers` и
+историю одной транзакцией; `src/core/identity` остаётся контрактом-заглушкой.
+`mergeClusters`, `splitCluster` и `unmatch` по-прежнему относятся к
+TASK-018.
+
 ## 4. `mergeClusters`
 
 ```ts
@@ -700,6 +709,8 @@ TASK-002 shorthand: `mergePeople(source, target) -> PeoplePatch`. В v1 нуже
    - если `target.aliases` уже содержит 32 элемента, имя не добавляется,
      `adopted_name = null` (лимит схемы); история всё равно фиксирует
      `source_person_id`;
+   - алиасы источника переносятся в `target.aliases` после имени, без дублей
+     (регистронезависимо) и в пределах 32;
    - иначе `adopted_name = null`.
 5. Лимит активных профилей:
    - `active = профили target после переноса, status === "active"`;

@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 
 import type {
+  AddSpeakerProfileResult,
   MeetingDetail,
   MeetingListItem,
   PersonMatchView,
@@ -104,6 +105,16 @@ export function searchPeople(
 
 export function runtimeStatus(): Promise<RuntimeStatus> {
   return invoke<RuntimeStatus>("runtime_status");
+}
+
+export function addSpeakerProfile(
+  meetingId: string,
+  localLabel: string,
+): Promise<AddSpeakerProfileResult> {
+  return invoke<AddSpeakerProfileResult>("add_speaker_profile", {
+    meetingId,
+    localLabel,
+  });
 }
 
 export async function chooseAudioFile(): Promise<string | null> {

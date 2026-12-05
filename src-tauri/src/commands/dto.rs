@@ -4,9 +4,9 @@
 //! embeddings, raw SQL, ASR endpoint configuration, and API keys never leave
 //! Rust through this module. All JSON field names are `camelCase`.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
-use crate::db::models::{JobStatus, MeetingStatus, SpeakerStatus};
+use crate::db::models::{JobStatus, MeetingStatus, ProfileStatus, SpeakerStatus};
 
 /// One row of the meeting list.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -96,6 +96,7 @@ pub struct SpeakerView {
     pub candidates: Vec<CandidateView>,
     pub excerpt: Option<ExcerptView>,
     pub profile_eligibility: ProfileEligibility,
+    pub profile_add: ProfileAddStatus,
 }
 
 /// A compatible person offered by manual speaker search.
@@ -138,4 +139,118 @@ pub struct RuntimeStatus {
     pub diarizer_configured: bool,
     pub audio_retention_days: u32,
     pub app_version: String,
+}
+
+/// One row of the people directory.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonListItem {
+    pub id: String,
+    pub name: Option<String>,
+    pub aliases: Vec<String>,
+    pub color: Option<String>,
+    pub active_profiles: i64,
+    pub total_profiles: i64,
+    pub meetings: i64,
+}
+
+/// Editable person fields shown in the card header.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonView {
+    pub id: String,
+    pub name: Option<String>,
+    pub aliases: Vec<String>,
+    pub notes: Option<String>,
+    pub color: Option<String>,
+    pub created_at: String,
+}
+
+/// A voice profile without its embedding.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceProfileView {
+    pub id: String,
+    pub model: String,
+    pub model_version: String,
+    pub speech_ms: i64,
+    pub samples: i64,
+    pub quality: f64,
+    pub status: ProfileStatus,
+    pub source_meeting_id: Option<String>,
+    pub source_meeting_title: Option<String>,
+    pub created_at: String,
+}
+
+/// One cluster inside a person appearance.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonClusterView {
+    pub local_label: String,
+    pub status: SpeakerStatus,
+    pub speech_ms: i64,
+    pub confidence: Option<f64>,
+}
+
+/// One meeting where the person spoke.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonMeetingView {
+    pub meeting_id: String,
+    pub title: Option<String>,
+    pub started_at: String,
+    pub clusters: Vec<PersonClusterView>,
+}
+
+/// Full person card.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonDetail {
+    pub person: PersonView,
+    pub profiles: Vec<VoiceProfileView>,
+    pub meetings: Vec<PersonMeetingView>,
+}
+
+/// Editable input from the people form.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PersonUpdateInput {
+    pub name: Option<String>,
+    pub aliases: Vec<String>,
+    pub notes: Option<String>,
+    pub color: Option<String>,
+}
+
+/// Result of merging two people.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MergePeopleResult {
+    pub person: PersonDetail,
+    pub adopted_name: Option<String>,
+    pub moved_profiles: i64,
+    pub moved_clusters: i64,
+    pub rejected_profiles: Vec<String>,
+}
+
+/// Whether a linked cluster can record an additional voice profile.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProfileAddStatus {
+    Available,
+    Recorded,
+    NotLinked,
+    SimilarityHigh,
+    SpeechTooShort,
+    QualityTooLow,
+    ModelMismatch,
+}
+
+/// Result of recording a profile from a cluster.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AddSpeakerProfileResult {
+    pub detail: MeetingDetail,
+    pub profile_id: String,
+    pub active: bool,
+    pub archived_profile_id: Option<String>,
 }

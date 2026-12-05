@@ -22,8 +22,10 @@ use crate::queue;
 use crate::worker::Worker;
 
 pub use dto::{
-    CandidateView, ExcerptView, JobView, MeetingDetail, MeetingListItem, MeetingView,
-    PersonMatchView, ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView,
+    AddSpeakerProfileResult, CandidateView, ExcerptView, JobView, MeetingDetail, MeetingListItem,
+    MeetingView, MergePeopleResult, PersonClusterView, PersonDetail, PersonListItem,
+    PersonMatchView, PersonMeetingView, PersonUpdateInput, PersonView, ProfileAddStatus,
+    ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView, VoiceProfileView,
 };
 pub use error::{UiError, UiErrorCode};
 
@@ -158,4 +160,57 @@ pub fn runtime_status(
     diarizer: tauri::State<'_, Option<Diarizer>>,
 ) -> Result<RuntimeStatus, UiError> {
     service::runtime_status(&db, asr.is_some(), diarizer.is_some())
+}
+
+#[tauri::command]
+pub fn list_people(
+    query: Option<String>,
+    db: tauri::State<'_, Database>,
+) -> Result<Vec<PersonListItem>, UiError> {
+    service::list_people(&db, query.as_deref().unwrap_or(""))
+}
+
+#[tauri::command]
+pub fn get_person(
+    person_id: String,
+    db: tauri::State<'_, Database>,
+) -> Result<PersonDetail, UiError> {
+    service::get_person(&db, &person_id)
+}
+
+#[tauri::command]
+pub fn update_person(
+    person_id: String,
+    input: PersonUpdateInput,
+    db: tauri::State<'_, Database>,
+) -> Result<PersonDetail, UiError> {
+    service::update_person(&db, &person_id, input, &queue::now_rfc3339())
+}
+
+#[tauri::command]
+pub fn merge_people(
+    source_person_id: String,
+    target_person_id: String,
+    db: tauri::State<'_, Database>,
+) -> Result<MergePeopleResult, UiError> {
+    service::merge_people(
+        &db,
+        &source_person_id,
+        &target_person_id,
+        &queue::now_rfc3339(),
+    )
+}
+
+#[tauri::command]
+pub fn delete_person(person_id: String, db: tauri::State<'_, Database>) -> Result<(), UiError> {
+    service::delete_person(&db, &person_id, &queue::now_rfc3339())
+}
+
+#[tauri::command]
+pub fn add_speaker_profile(
+    meeting_id: String,
+    local_label: String,
+    db: tauri::State<'_, Database>,
+) -> Result<AddSpeakerProfileResult, UiError> {
+    service::add_speaker_profile(&db, &meeting_id, &local_label, &queue::now_rfc3339())
 }

@@ -8,6 +8,11 @@
     "ru": "Русский",
     "en": "English"
   },
+  "nav": {
+    "label": "Sections",
+    "meetings": "Meetings",
+    "people": "People"
+  },
   "actions": {
     "import": "Import recording",
     "importFirst": "Import the first recording",
@@ -40,6 +45,58 @@
     "transcript": "Transcript",
     "noTranscript": "The transcript appears after processing completes."
   },
+  "people": {
+    "listTitle": "People",
+    "screenHint": "People directory: names, aliases, voice profiles and meetings.",
+    "listLabel": "People list",
+    "search": "Search",
+    "searchPlaceholder": "Name or alias",
+    "loading": "Loading…",
+    "emptyBody": "People appear after speaker review in meetings.",
+    "noResults": "No results",
+    "selectHint": "Select a person on the left to open their card.",
+    "name": "Name",
+    "namePlaceholder": "Optional",
+    "aliases": "Aliases",
+    "noAliases": "No aliases",
+    "addAlias": "Add",
+    "addAliasPlaceholder": "New alias",
+    "removeAlias": "Remove alias {{alias}}",
+    "aliasLimit": "Aliases: {{count}} of {{max}}",
+    "aliasInvalid": "The alias is empty, too long, or already present.",
+    "notes": "Notes",
+    "notesPlaceholder": "Notes about this person",
+    "noNotes": "No notes",
+    "color": "Color",
+    "noColor": "No color",
+    "save": "Save",
+    "cancel": "Cancel",
+    "edit": "Edit",
+    "profiles": "Voice profiles",
+    "noProfiles": "No voice profiles yet.",
+    "meetings": "Meetings",
+    "noMeetings": "This person is not linked to any meetings yet.",
+    "activeProfilesCount": "Active profiles: {{count}}",
+    "meetingsCount": "Meetings: {{count}}",
+    "speechDuration": "Speech: {{duration}}",
+    "sampleCount": "Segments: {{count}}",
+    "qualityValue": "Quality: {{percent}}%",
+    "source": "Source: {{source}}",
+    "noSource": "source not recorded",
+    "merge": "Merge",
+    "mergeTitle": "Merge people",
+    "mergeHint": "Profiles and meetings move to the target person; the source becomes unavailable. If the names differ, the source name becomes an alias.",
+    "mergeSearch": "Find the target person",
+    "mergeConfirm": "Profiles and meetings will move to “{{name}}”. Continue?",
+    "mergeConfirmAction": "Merge",
+    "mergeSuccess": "Merged into “{{name}}”.",
+    "delete": "Delete",
+    "deleteTitle": "Delete person",
+    "deleteHint": "Voice profiles are deleted, speakers become unknown, and the name, aliases, notes and color disappear. The transcript text stays; history keeps only the ID and counters.",
+    "deleteConfirmAction": "Delete person",
+    "deleteSuccess": "The person was deleted.",
+    "updateSuccess": "Changes saved."
+  },
   "status": {
     "imported": "Imported",
     "processing": "Processing",
@@ -61,6 +118,11 @@
     "unknown": "Unknown",
     "rejected": "Rejected",
     "superseded": "Superseded"
+  },
+  "profileStatus": {
+    "active": "Active",
+    "stale": "Stale",
+    "rejected": "Rejected"
   },
   "audio": {
     "playerLabel": "Meeting audio",
@@ -97,7 +159,13 @@
     "person_unavailable": "The person is deleted or merged.",
     "voice_profile_missing": "No compatible voice profile is available.",
     "identity_not_ready": "The voice registry is not ready. Check the active model.",
-    "invalid_name": "The name is invalid."
+    "invalid_name": "The name is invalid.",
+    "invalid_alias": "The alias is invalid.",
+    "invalid_color": "The color must use the #RRGGBB format.",
+    "invalid_notes": "The notes are too long.",
+    "same_person": "A person cannot be merged with themselves.",
+    "profile_already_recorded": "This speaker's voice is already stored as a profile.",
+    "profile_not_eligible": "An additional profile cannot be created for this speaker."
   },
   "format": {
     "untitled": "Untitled",
@@ -147,6 +215,11 @@
     "profile_quality_too_low": "Quality is below the threshold — no profile will be created.",
     "profile_model_mismatch": "A different embedding model — no profile will be created.",
     "profileCreated": "Voice profile created.",
-    "profileNotCreated": "Voice profile was not created."
+    "profileNotCreated": "Voice profile was not created.",
+    "addProfile": "Remember this voice",
+    "profileRecorded": "The voice is saved as a profile.",
+    "profileSimilarityHigh": "This voice is already recognized confidently; no profile is needed.",
+    "addProfileSuccess": "Voice profile created.",
+    "addProfileArchived": "The weakest profile was archived because of the limit."
   }
 }

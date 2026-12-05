@@ -166,6 +166,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - ADR 0007, README EN/RU, project plan, identity docs, and tests for schema v2,
   manual decisions, DTOs, the review UI, search, excerpt playback, locking, and
   error mapping.
+- Rust `identity/people` directory operations: case-insensitive name/alias
+  search in Rust, edited names/aliases/notes/colors with deterministic
+  cleaning, merge under the §7.4 rules including source aliases, privacy
+  deletion, and gated additional voice profiles with history-based
+  idempotency.
+- Repository methods for active people, profile counts/reassignment/deletion,
+  cluster reassignment/depersonalization/counts, and `profile_create` history
+  lookup.
+- Tauri commands `list_people`, `get_person`, `update_person`, `merge_people`,
+  `delete_person`, and `add_speaker_profile`; safe `camelCase` DTOs with no
+  embeddings or audio paths, plus `SpeakerView.profile_add`.
+- People tab without a router, searchable master-detail directory, editable
+  person card with profiles and meetings, merge and delete confirmations, and
+  the “Remember this voice” action in speaker review.
+- New stable error codes and RU/EN translations for alias, color, notes,
+  same-person, already-recorded, and ineligible-profile failures.
+- ADR 0008, README EN/RU, project plan, identity docs, and tests for the
+  directory, merge/delete rules, profile limits, DTOs, navigation, and
+  profile-add gates.
 
 ### Changed
 
