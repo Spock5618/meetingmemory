@@ -95,8 +95,11 @@ workflow — только `contents: read`, секретов нет.
 
 ## Текущая задача
 
-TASK-012 — IMPL: выравнивание слов по turn'ам — TODO; отдельный файл задания
-будет добавлен перед началом.
+TASK-012 — IMPL: выравнивание слов по turn'ам — DONE. Задание —
+`tasks/TASK-012-word-alignment.md`.
+
+TASK-013 — IMPL: очередь задач, прогресс, ретраи — TODO; задание будет
+добавлено перед началом.
 
 TASK-011 — IMPL: эмбеддинги + реестр + матчинг — DONE. Задание —
 `tasks/TASK-011-embeddings-registry-matching.md`.

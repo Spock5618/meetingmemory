@@ -16,8 +16,9 @@ product value is the local speaker registry and matching layer behind it.
 > transcript UI, or published release yet. The application shell, the local
 > SQLite v1 schema with repositories, the Rust audio import/normalization
 > module, the OpenAI-compatible ASR adapter, the local ONNX diarization
-> module, the Rust speaker registry/matching layer, the speaker-identity
-> design, and the CI/documentation foundation are in place. The roadmap is in
+> module, the Rust speaker registry/matching layer, the Rust word-alignment
+> and segment-persistence layer, the speaker-identity design, and the
+> CI/documentation foundation are in place. The roadmap is in
 > [PROJECT.md](PROJECT.md); work items are tracked in [`tasks/`](tasks/).
 
 ## The idea: stable speaker identities
@@ -43,10 +44,14 @@ recording
 Diarization and speaker embeddings run locally at the Rust module level. The
 Rust identity module now registers diarization clusters in SQLite and matches
 centroids against the local voice registry, producing stable `spk_XXXX` IDs in
-one transaction; Tauri commands and UI are not wired yet. The ASR provider
+one transaction; Tauri commands and UI are not wired yet. The Rust alignment
+module assigns ASR words (or provider segments as a fallback) to diarization
+turns and replaces the meeting's `segments` in one transaction, but it also
+has no Tauri command or UI yet. The ASR provider
 remains replaceable, so changing it does not lose the speaker history. See
 [`docs/adr/0001-speaker-stack.md`](docs/adr/0001-speaker-stack.md),
-[`docs/adr/0002-identity-in-rust.md`](docs/adr/0002-identity-in-rust.md), and
+[`docs/adr/0002-identity-in-rust.md`](docs/adr/0002-identity-in-rust.md),
+[`docs/adr/0003-word-alignment-in-rust.md`](docs/adr/0003-word-alignment-in-rust.md), and
 [`docs/speaker-identity.md`](docs/speaker-identity.md) for the design and
 measured trade-offs.
 
@@ -94,14 +99,17 @@ meeting data, names, or audio are shown.*
   WeSpeaker embeddings for diarization; models and the runtime library are
   supplied locally for now and are not bundled yet. The **Rust identity
   module** computes cosine matches against SQLite voice profiles and writes
-  clusters, people, profiles, and history in one transaction.
+  clusters, people, profiles, and history in one transaction. The **Rust
+  alignment module** assigns words or fallback provider segments to speaker
+  turns, builds timed segments, and replaces them in SQLite atomically.
 - Everything is designed to run locally; there are no cloud dependencies in
   the core. The database and normalized audio are created in the platform
   app-data directory and are never committed or exported.
 
 More detail: [PROJECT.md](PROJECT.md),
-[docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md), and
-[docs/adr/0002-identity-in-rust.md](docs/adr/0002-identity-in-rust.md).
+[docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md),
+[docs/adr/0002-identity-in-rust.md](docs/adr/0002-identity-in-rust.md), and
+[docs/adr/0003-word-alignment-in-rust.md](docs/adr/0003-word-alignment-in-rust.md).
 
 ## Getting started
 
@@ -186,8 +194,9 @@ All model paths are local; nothing is downloaded. Models and ONNX Runtime are
 not bundled yet, and audio is never sent anywhere by this module. The output is
 a typed `Diarization` (turns plus cluster centroids and quality). The Rust
 identity module can register that result in SQLite and match it against the
-voice registry, but no Tauri command or UI exposes it yet; wiring the pipeline
-and queue is a later task.
+voice registry, and the Rust alignment module can turn a `Transcription` plus
+those turns into persisted `segments`, but no Tauri command or UI exposes
+them yet; wiring the pipeline and queue is a later task.
 
 ### Checks
 
@@ -233,7 +242,7 @@ npm run tauri build -- --no-bundle
 src/                 React UI, components, i18n, zustand store
 src/core/            Pure TypeScript core boundary (placeholders for now)
 src-tauri/           Tauri/Rust shell, SQLite, audio import, ASR, diarization,
-                     identity/matching
+                     identity/matching, word alignment
 docs/                Identity specification, ADRs, JSON Schemas, assets
 docs/assets/         Screenshots used by the README
 tasks/               Task descriptions and results
@@ -249,6 +258,8 @@ spike/               Throwaway spike code; never imported by the product
   diarization and embedding stack, including license review.
 - [docs/adr/0002-identity-in-rust.md](docs/adr/0002-identity-in-rust.md) —
   why matching and registry registration live in Rust.
+- [docs/adr/0003-word-alignment-in-rust.md](docs/adr/0003-word-alignment-in-rust.md) —
+  why word alignment and segment persistence live in Rust.
 - [docs/speaker-identity.md](docs/speaker-identity.md) — speaker identity
   model, thresholds, merge/split rules.
 - [docs/core-identity.md](docs/core-identity.md) — language-neutral identity

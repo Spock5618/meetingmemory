@@ -749,6 +749,16 @@ function assignWordsToTurns(
   пересечение, затем ранний turn, затем лексикографически меньший `local_label`.
 - Все функции валидируют длину/конечность и бросают `INVALID_EMBEDDING`.
 
+> **Реализация v1 (TASK-012):** `assign_words_to_turns` реализован на Rust в
+> `src-tauri/src/align/assign.rs` и возвращает назначенные слова с исходным
+> `word_index`; отброшенные слова видны в статистике `align_words`. Сверх
+> контракта §9 Rust-путь добавляет snap к ближайшему turn'у при разрыве
+> ≤ `WORD_SNAP_GAP_MS = 1000` и отбрасывает более далёкие слова. Общий
+> источник выбирается по данным `Transcription`; fallback на целые
+> `AsrSegment` описан в `docs/speaker-identity.md` §9.1. Причина реализации
+> в Rust — `docs/adr/0003-word-alignment-in-rust.md`; `src/core/align` не
+> создаётся.
+
 ---
 
 ## 9. Ошибки

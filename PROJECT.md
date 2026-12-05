@@ -121,19 +121,21 @@ UI (React)
   └─ stores / hooks
        └─ core (TypeScript, чистые функции)
             ├─ schemas/     zod-схемы артефактов
-            ├─ align/       текст ↔ turn'ы
-            ├─ identity/    сопоставление эмбеддингов, пороги, merge/split
             ├─ render/      transcript.json → transcript.md
             └─ jobs/        очередь, ретраи, прогресс
        └─ platform (Tauri commands)
             ├─ asr/         HTTP к OpenAI-совместимому endpoint
             ├─ diarize/     ONNX: сегментация + эмбеддинги + кластеризация
             ├─ ffmpeg/      нормализация аудио
-            ├─ registry/    SQLite: люди, голоса, матчи
+            ├─ align/       слова ↔ turn'ы (Rust, ADR 0003)
+            ├─ identity/    реестр и матчинг (Rust, ADR 0002)
             └─ keychain/    ключи (если облако)
 ```
 
 Правило: бизнес-логика — в `core`, без импортов Tauri. Тяжёлое — в Rust.
+`identity` и `align` в v1 — исключения, зафиксированные ADR 0002 и ADR 0003:
+оба слоя пишут в SQLite и нужны фоновому пайплайну, поэтому живут в Rust.
+`src/core/align` не создаётся.
 
 Локальная БД открывается в Tauri `setup` в `app_data_dir`/`meetingmemory.sqlite3`.
 Одно соединение `rusqlite::Connection` живёт в `std::sync::Mutex`; миграции
@@ -175,6 +177,15 @@ Tauri-команд и UI для ASR пока нет.
 Tauri-команд, state и UI модуль не добавляет; ошибка повторной регистрации —
 `MeetingAlreadyRegistered`. Причины реализации в Rust, а не в
 `src/core/identity`, — `docs/adr/0002-identity-in-rust.md`.
+
+Выравнивание (TASK-012) вынесено в Rust-модуль `align`
+(`src-tauri/src/align/`). `align_transcription` берёт слова ASR, а без
+word timestamps — целые `AsrSegment` провайдера, назначает каждую единицу
+одному turn'у по перекрытию с tie-break `docs/speaker-identity.md` §9 и
+собирает реплики по смене говорящего и паузе > 1500 мс. `persist_alignment`
+проверяет встречу и зарегистрированные `local_label`, затем заменяет
+`segments` встречи одной транзакцией. Tauri-команд, state и UI модуль не
+добавляет; причины — `docs/adr/0003-word-alignment-in-rust.md`.
 
 ### Пайплайн
 
@@ -245,6 +256,13 @@ id_sequences(entity, next_value)
 С TASK-011 `settings.active_model` инициализируется при первой регистрации
 диаризации, а `voice_profiles.samples` получает число эксклюзивных сегментов
 центроида, не число turn'ов.
+
+С TASK-012 таблицу `segments` пишет `align::persist_alignment`: он проверяет
+существование встречи и регистрацию всех `local_label` в `meeting_speakers`,
+затем заменяет все реплики встречи через `SegmentsRepo::replace_for_meeting`
+в одной транзакции. Пустое выравнивание очищает старые реплики; при ошибке
+проверки или вставки прежние реплики не меняются. `align` не вызывает ASR и
+диаризацию, не делает матчинг и не меняет `meetings.status` — это TASK-013.
 
 ### `transcript.json` (v1)
 
@@ -418,6 +436,37 @@ LLM.
   `src/core/identity` остаётся заглушкой (ADR 0002).
 
 Полные правила — `docs/speaker-identity.md` §4–8.
+
+### Выравнивание слов по turn'ам (TASK-012)
+
+Реализовано в TASK-012 (`src-tauri/src/align/`, ADR 0003):
+
+- Источник выбирается по данным: непустые `Transcription.words` важнее
+  сегментов провайдера; без слов используется fallback на целые
+  `AsrSegment`; текст без слов и сегментов — `NoTimedContent`; полностью
+  пустой вход — пустое выравнивание.
+- Для единицы и turn'а
+  `overlap = max(0, min(word.end, turn.end) - max(word.start, turn.start))`.
+  Выбирается максимальный overlap; при равенстве — ранний `start_ms`, затем
+  меньший `local_label`, затем меньший индекс turn'а. Перекрывающиеся turn'ы
+  допустимы.
+- Слово без перекрытия прикрепляется к ближайшему turn'у при разрыве
+  ≤ `WORD_SNAP_GAP_MS = 1000`; более далёкое слово отбрасывается и попадает
+  в `stats.dropped_items`.
+- Новая реплика начинается при смене `local_label` или паузе
+  `next.start_ms - previous.end_ms > SEGMENT_PAUSE_MS = 1500`; смена turn'а
+  при той же метке реплику не разрывает. `start_ms`/`end_ms` — по словам,
+  текст — trimmed слова через пробел, `words` сохраняются с `confidence`.
+  При `end_ms <= start_ms` ставится `start_ms + 1`.
+- Fallback: каждый `AsrSegment` — одна реплика с `words = []`; он не
+  дробится и не склеивается, назначение — по тем же перекрытию/snap.
+- `persist_alignment` пишет реплики одной транзакцией, идемпотентен и
+  проверяет регистрацию `local_label`; статус встречи, jobs и история не
+  меняются.
+
+Видимый результат: `Alignment` с `AlignedSegment` и статистикой
+`input_items`/`assigned_items`/`dropped_items`/`segments`/`source`.
+Tauri-команд и UI для выравнивания пока нет.
 
 ### Подсказка имени по обращениям (v0.2)
 
@@ -602,9 +651,10 @@ UI, команды и очередь не входили.
 | TASK-013 | IMPL: очередь задач, прогресс, ретраи | устойчивость |
 | TASK-014 | IMPL: retention аудио + cleanup | настройка |
 
-TASK-007–TASK-011 выполнены: SQLite-слой, Rust-импорт с нормализацией,
-ASR-адаптер, локальная диаризация и Rust-матчинг с регистрацией `spk_XXXX`
-готовы; следующий шаг — TASK-012 (выравнивание слов по turn'ам).
+TASK-007–TASK-012 выполнены: SQLite-слой, Rust-импорт с нормализацией,
+ASR-адаптер, локальная диаризация, Rust-матчинг с регистрацией `spk_XXXX` и
+выравнивание слов по turn'ам готовы; следующий шаг — TASK-013 (очередь,
+прогресс, ретраи).
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
@@ -753,3 +803,4 @@ ASR-адаптер, локальная диаризация и Rust-матчин
 | 2026-12-04 | TASK-009: ASR-адаптер на `reqwest` + `rustls`/ring к OpenAI-совместимому endpoint; env-конфигурация, `https`/loopback-политика, fallback на сегменты, без записи в БД/UI/команд; БД и импорт не менялись |
 | 2026-12-04 | TASK-010: локальная диаризация на `ort` (`load-dynamic`, `ORT_DYLIB_PATH`) + pyannote segmentation-3.0 + WeSpeaker + `kaldi-fbank` + AHC; env-пути моделей, `SPK_00…`/`SPK_UNKNOWN`, без записи в БД/матчинга/UI/команд; модели и ORT не бандлятся |
 | 2026-12-04 | TASK-011: матчинг и регистрация `spk_XXXX` — Rust-модуль `identity` (ADR 0002), порядок проверок `core-identity` §3.2, живой реестр в рамках встречи, `active_model` при первой регистрации, `samples` из сегментов центроида, одна транзакция на встречу, `*_in`-репозитории, redacted `Debug`; Tauri-команды/UI/очередь не входили |
+| 2026-12-05 | TASK-012: выравнивание слов по turn'ам — Rust-модуль `align` (ADR 0003), overlap с tie-break §9, snap ≤ 1000 мс, сборка реплик по метке/паузе > 1500 мс, fallback на целые `AsrSegment`, `persist_alignment` одной транзакцией с проверкой `meeting_speakers`, статистика и redacted `Debug`; Tauri-команды/UI/очередь не входили |

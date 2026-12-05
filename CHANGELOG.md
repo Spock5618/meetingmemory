@@ -77,6 +77,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   segments (fallback segments for `SPK_UNKNOWN`) instead of the turn count.
 - ADR 0002 records why identity and matching live in Rust; identity docs,
   README EN/RU, and the project plan describe the new registration stage.
+- Rust word alignment: `align_transcription` assigns every ASR word to one
+  diarization turn by time overlap with the documented tie-break, snaps words
+  within a 1000 ms gap, drops farther words, and builds speaker segments split
+  by label change or pauses over 1500 ms.
+- Fallback alignment for providers without word timestamps: each provider
+  `AsrSegment` becomes one segment with empty `words`, using the same overlap
+  and snap rules; transcript text is never synthesised into fake words.
+- `persist_alignment` validates the meeting and every `local_label` against
+  `meeting_speakers`, then replaces the meeting's `segments` in one SQLite
+  transaction; repeated calls are idempotent and empty alignment clears old
+  segments.
+- `MeetingSpeakersRepo::list_labels`, redacted `Debug` for aligned segments
+  and alignment statistics, and typed errors without transcript text.
+- ADR 0003 records why alignment and segment persistence live in Rust;
+  alignment docs, README EN/RU, and the project plan describe the new stage.
 
 ### Changed
 

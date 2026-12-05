@@ -1,3 +1,4 @@
+pub mod align;
 pub mod asr;
 pub mod audio;
 pub mod db;

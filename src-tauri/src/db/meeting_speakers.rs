@@ -97,6 +97,20 @@ impl MeetingSpeakersRepo {
         Ok(clusters)
     }
 
+    /// Registered local labels of a meeting, ordered for deterministic checks.
+    pub fn list_labels(conn: &Connection, meeting_id: &str) -> DbResult<Vec<String>> {
+        let mut statement = conn.prepare(
+            "SELECT local_label FROM meeting_speakers
+             WHERE meeting_id = ?1 ORDER BY local_label",
+        )?;
+        let rows = statement.query_map([meeting_id], |row| row.get(0))?;
+        let mut labels = Vec::new();
+        for row in rows {
+            labels.push(row?);
+        }
+        Ok(labels)
+    }
+
     /// Whether a meeting already has any registered cluster.
     pub fn has_clusters(conn: &Connection, meeting_id: &str) -> DbResult<bool> {
         Ok(conn.query_row(
