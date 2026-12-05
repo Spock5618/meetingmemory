@@ -105,6 +105,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `LocalPipeline` connects the configured clients to identity and alignment.
 - ADR 0004 records why the queue lives in Rust; project docs and README EN/RU
   describe the queue and the remaining UI/worker work.
+- Local audio retention: `audio_retention_days` in `settings` (7-day default,
+  `0` disables automatic deletion), canonical UTC deadlines, and `cleanup` in
+  Tauri setup after queue recovery.
+- Retention deletes only expired normalized WAVs for `ready` or terminal
+  `failed` meetings without an active job; `imported`/`processing` meetings
+  are skipped and `audio_path` is cleared without touching transcripts,
+  segments, embeddings, profiles, people, jobs, or history.
+- Safe deletion builds the path from a validated `meeting_id` instead of
+  `audio_path`, removes only regular files inside the app-data `audio/`
+  directory, and ignores symlinks, directories, nested paths, and unknown
+  names.
+- Orphan `<id>.wav` files and `.wav.part` leftovers older than 24 hours are
+  removed; fresh partials, referenced files, and unknown names stay.
+- Idempotent per-file cleanup reports due/deleted/missing/skipped/failed and
+  orphan/partial counts without absolute paths or PII; synthetic tempdir and
+  in-memory SQLite tests need no ffmpeg, models, or real recordings.
+- ADR 0005 records why audio retention lives in Rust; project docs, identity
+  privacy notes, and README EN/RU describe the retention policy.
 
 ### Changed
 

@@ -19,6 +19,13 @@ pub struct NewMeeting {
     pub audio_delete_after: Option<String>,
 }
 
+/// A meeting whose normalized audio is due for retention cleanup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AudioCleanupCandidate {
+    pub id: String,
+    pub audio_delete_after: String,
+}
+
 /// Reader and writer for the `meetings` table.
 pub struct MeetingsRepo;
 
@@ -94,6 +101,64 @@ impl MeetingsRepo {
             return Err(DbError::not_found("meeting", id));
         }
         Ok(())
+    }
+
+    /// Clear the audio reference after retention removed the file. The
+    /// `audio_delete_after` value stays as an audit trail.
+    pub fn clear_audio_path(conn: &Connection, id: &str) -> DbResult<()> {
+        let changed = conn.execute("UPDATE meetings SET audio_path = NULL WHERE id = ?1", [id])?;
+        if changed == 0 {
+            return Err(DbError::not_found("meeting", id));
+        }
+        Ok(())
+    }
+
+    /// Meetings whose audio deadline has passed and whose pipeline no longer
+    /// needs the file. `imported`/`processing` and meetings with an active job
+    /// (pending, running, or waiting for retry) are excluded.
+    pub fn list_audio_cleanup_candidates(
+        conn: &Connection,
+        now: &str,
+    ) -> DbResult<Vec<AudioCleanupCandidate>> {
+        let mut statement = conn.prepare(
+            "SELECT m.id, m.audio_delete_after
+             FROM meetings m
+             WHERE m.audio_path IS NOT NULL
+               AND m.audio_delete_after IS NOT NULL
+               AND m.audio_delete_after <= ?1
+               AND m.status IN ('ready', 'failed')
+               AND NOT EXISTS (
+                   SELECT 1 FROM jobs j
+                   WHERE j.meeting_id = m.id
+                     AND (
+                         j.status IN ('pending', 'running')
+                         OR (j.status = 'failed' AND j.next_retry_at IS NOT NULL)
+                     )
+               )
+             ORDER BY m.id",
+        )?;
+        let rows = statement.query_map([now], |row| {
+            Ok(AudioCleanupCandidate {
+                id: row.get(0)?,
+                audio_delete_after: row.get(1)?,
+            })
+        })?;
+        let mut candidates = Vec::new();
+        for row in rows {
+            candidates.push(row?);
+        }
+        Ok(candidates)
+    }
+
+    /// Meeting IDs and their audio references, used by the orphan scan.
+    pub fn list_audio_references(conn: &Connection) -> DbResult<Vec<(String, Option<String>)>> {
+        let mut statement = conn.prepare("SELECT id, audio_path FROM meetings ORDER BY id")?;
+        let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let mut references = Vec::new();
+        for row in rows {
+            references.push(row?);
+        }
+        Ok(references)
     }
 
     /// Persist which ASR provider and model produced the transcript. A `None`

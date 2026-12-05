@@ -4,8 +4,10 @@ use serde::de::DeserializeOwned;
 use super::codec::{decode_json, encode_json};
 use super::error::{DbError, DbResult};
 use super::models::{EmbeddingModel, IdentitySettings};
+use crate::retention::MAX_AUDIO_RETENTION_DAYS;
 
 const ACTIVE_MODEL_KEY: &str = "active_model";
+const AUDIO_RETENTION_DAYS_KEY: &str = "audio_retention_days";
 
 /// Reader and writer for the `settings` key/value table.
 pub struct SettingsRepo;
@@ -65,6 +67,23 @@ impl SettingsRepo {
         write_setting(&tx, "top_candidates", &settings.top_candidates)?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Audio retention in days; a missing key means the caller applies the
+    /// documented default (7). Malformed JSON is rejected.
+    pub fn audio_retention_days(conn: &Connection) -> DbResult<Option<u32>> {
+        read_setting(conn, AUDIO_RETENTION_DAYS_KEY)
+    }
+
+    /// Validate and persist `audio_retention_days`. `0` disables automatic
+    /// deletion by retention.
+    pub fn set_audio_retention_days(conn: &Connection, days: u32) -> DbResult<()> {
+        if days > MAX_AUDIO_RETENTION_DAYS {
+            return Err(DbError::invalid(
+                "audio_retention_days must be between 0 and 3650",
+            ));
+        }
+        write_setting(conn, AUDIO_RETENTION_DAYS_KEY, &days)
     }
 
     /// Active embedding model, or `None` until the model layer is integrated.

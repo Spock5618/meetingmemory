@@ -9,7 +9,7 @@ mod error;
 mod lifecycle;
 mod pipeline;
 mod runner;
-mod time;
+pub(crate) mod time;
 
 #[cfg(test)]
 mod tests;

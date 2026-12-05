@@ -5,6 +5,7 @@ pub mod db;
 pub mod diarize;
 pub mod identity;
 pub mod queue;
+pub mod retention;
 
 use tauri::Manager;
 
@@ -19,13 +20,14 @@ pub fn run() {
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
             let database = Database::open(data_dir.join("meetingmemory.sqlite3"))?;
-            queue::recover_interrupted(
-                &database,
-                &queue::now_rfc3339(),
-                queue::RetryPolicy::default(),
-            )?;
+            let audio = AudioImporter::new(data_dir);
+            let now = queue::now_rfc3339();
+            queue::recover_interrupted(&database, &now, queue::RetryPolicy::default())?;
+            if let Err(error) = retention::cleanup(&database, &audio.audio_dir(), &now) {
+                eprintln!("audio retention cleanup skipped: {error}");
+            }
             app.manage(database);
-            app.manage(AudioImporter::new(data_dir));
+            app.manage(audio);
             let asr = AsrConfig::from_env()?.map(AsrClient::new).transpose()?;
             app.manage(asr);
             let diarizer = DiarizeConfig::from_env()?.map(Diarizer::new).transpose()?;

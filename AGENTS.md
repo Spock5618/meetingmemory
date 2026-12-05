@@ -101,8 +101,11 @@ TASK-012 — IMPL: выравнивание слов по turn'ам — DONE. З
 TASK-013 — IMPL: очередь задач, прогресс, ретраи — DONE. Задание —
 `tasks/TASK-013-queue-jobs-retries.md`.
 
-TASK-014 — IMPL: retention аудио + cleanup — TODO; задание будет
-добавлено перед началом.
+TASK-014 — IMPL: retention аудио + cleanup — DONE. Задание —
+`tasks/TASK-014-retention-audio-cleanup.md`.
+
+TASK-015 — IMPL: UI списка встреч и запуск воркера — TODO; задание появится
+отдельно.
 
 TASK-011 — IMPL: эмбеддинги + реестр + матчинг — DONE. Задание —
 `tasks/TASK-011-embeddings-registry-matching.md`.

@@ -18,8 +18,8 @@ MeetingMemory — десктоп-приложение, которое превр
 > оболочка приложения, локальная SQLite-схема v1 с репозиториями, Rust-модуль
 > импорта и нормализации аудио, ASR-адаптер к OpenAI-совместимому endpoint,
 > локальная ONNX-диаризация, Rust-матчинг с реестром голосов, Rust-модуль
-> выравнивания слов и записи реплик, проектирование
-> идентичности спикеров и фундамент CI/документации. План — в
+> выравнивания слов и записи реплик, persistent-очередь, retention аудио,
+> проектирование идентичности спикеров и фундамент CI/документации. План — в
 > [PROJECT.md](PROJECT.md), задачи — в [`tasks/`](tasks/).
 
 ## Идея: устойчивые личности спикеров
@@ -49,11 +49,17 @@ Rust-модуль идентичности регистрирует класте
 Rust-модуль выравнивания назначает слова ASR (или сегменты провайдера как
 fallback) turn'ам диаризации и заменяет `segments` встречи одной транзакцией;
 Tauri-команд и UI у него тоже пока нет.
+Persistent-очередь держит один pipeline job на встречу с прогрессом и
+ретраями, а Rust-модуль retention удаляет просроченное нормализованное аудио
+(по умолчанию через 7 дней, `0` выключает автоудаление), сохраняя транскрипт,
+сегменты и эмбеддинги; Tauri-команд и фонового таймера у них пока нет.
 ASR-провайдер остаётся заменяемым, поэтому его смена не уничтожает историю
 спикеров. Проектирование и измеренные компромиссы — в
 [`docs/adr/0001-speaker-stack.md`](docs/adr/0001-speaker-stack.md),
 [`docs/adr/0002-identity-in-rust.md`](docs/adr/0002-identity-in-rust.md),
-[`docs/adr/0003-word-alignment-in-rust.md`](docs/adr/0003-word-alignment-in-rust.md) и
+[`docs/adr/0003-word-alignment-in-rust.md`](docs/adr/0003-word-alignment-in-rust.md),
+[`docs/adr/0004-queue-in-rust.md`](docs/adr/0004-queue-in-rust.md),
+[`docs/adr/0005-audio-retention-in-rust.md`](docs/adr/0005-audio-retention-in-rust.md) и
 [`docs/speaker-identity.md`](docs/speaker-identity.md).
 
 ## Что планируется в v0.1
@@ -101,15 +107,20 @@ ASR-провайдер остаётся заменяемым, поэтому е�
   сходство с профилями в SQLite и одной транзакцией пишет кластеры, людей,
   профили и историю связей. **Rust-модуль выравнивания** назначает слова или
   fallback-сегменты провайдера turn'ам, собирает реплики и атомарно заменяет
-  их в SQLite.
+  их в SQLite. **Rust-очередь** хранит pipeline job'ы с прогрессом, ретраями
+  и восстановлением после рестарта. **Rust-модуль retention** удаляет
+  просроченные WAV из app-data каталога `audio/` (по умолчанию 7 дней, `0`
+  выключает) и очищает `audio_path`, не трогая транскрипт и эмбеддинги.
 - Всё проектируется для локальной работы; облачных зависимостей в ядре нет.
   База и нормализованное аудио создаются в app-data каталоге платформы и не
   попадают в git или экспорт.
 
 Подробнее: [PROJECT.md](PROJECT.md),
 [docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md),
-[docs/adr/0002-identity-in-rust.md](docs/adr/0002-identity-in-rust.md) и
-[docs/adr/0003-word-alignment-in-rust.md](docs/adr/0003-word-alignment-in-rust.md).
+[docs/adr/0002-identity-in-rust.md](docs/adr/0002-identity-in-rust.md),
+[docs/adr/0003-word-alignment-in-rust.md](docs/adr/0003-word-alignment-in-rust.md),
+[docs/adr/0004-queue-in-rust.md](docs/adr/0004-queue-in-rust.md) и
+[docs/adr/0005-audio-retention-in-rust.md](docs/adr/0005-audio-retention-in-rust.md).
 
 ## Начало работы
 
@@ -212,6 +223,21 @@ job и встреча получают `failed`. Job'ы, оставшиеся `r
 используют синтетические транскрипции и диаризации; для реального прогона
 нужны настроенный ASR endpoint и ONNX-модели.
 
+### Retention аудио
+
+`retention` хранит настройку `audio_retention_days` (по умолчанию 7 дней,
+`0` выключает автоудаление) и удаляет нормализованный WAV, когда
+`audio_delete_after` встречи истёк, встреча находится в `ready` или
+терминальном `failed`, а активного job нет. `imported` и `processing`
+пропускаются: пайплайну ещё нужно аудио. После успешного удаления или
+подтверждённого отсутствия файла `audio_path` очищается, но транскрипт,
+сегменты, эмбеддинги, профили, люди и история остаются. Orphan-скан убирает
+`audio/<id>.wav` без ссылки в БД и `.wav.part` старше 24 часов. Путь строится
+из проверенного `meeting_id`, поэтому symlink, каталоги и внешние файлы не
+затрагиваются. Cleanup выполняется при старте приложения best-effort;
+Tauri-команд, UI и фонового таймера пока нет, а split после удаления аудио
+недоступен до повторного импорта.
+
 ### Проверки
 
 Те же frontend-проверки запускаются локально и в CI:
@@ -240,7 +266,9 @@ cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 ```
 
 Rust-тесты используют in-memory SQLite и только синтетические данные
-`Person A/B/C`. Тесты импорта генерируют короткий синтетический WAV и
+`Person A/B/C`. Тесты retention работают на временных каталогах с пустыми
+файлами и синтетическими именами и не трогают реальные записи. Тесты импорта
+генерируют короткий синтетический WAV и
 требуют `ffmpeg`/`ffprobe`; без них интеграционные тесты пропускаются.
 Тесты ASR используют локальный loopback HTTP-мок и не обращаются к внешним
 сервисам.
@@ -257,7 +285,8 @@ npm run tauri build -- --no-bundle
 src/                 React UI, компоненты, i18n, zustand store
 src/core/            Граница чистого TypeScript (пока заглушки)
 src-tauri/           Оболочка Tauri/Rust, SQLite, импорт аудио, ASR,
-                     диаризация, identity/матчинг, выравнивание слов
+                     диаризация, identity/матчинг, выравнивание, очередь,
+                     retention
 docs/                Спецификация идентичности, ADR, JSON Schema, ассеты
 docs/assets/         Скриншоты для README
 tasks/               Описания задач и результаты
@@ -276,6 +305,11 @@ spike/               Одноразовый spike-код; в продукт не
   почему матчинг и регистрация реестра живут в Rust.
 - [docs/adr/0003-word-alignment-in-rust.md](docs/adr/0003-word-alignment-in-rust.md) —
   почему выравнивание слов и запись реплик живут в Rust.
+- [docs/adr/0004-queue-in-rust.md](docs/adr/0004-queue-in-rust.md) — почему
+  persistent-очередь и пайплайн живут в Rust.
+- [docs/adr/0005-audio-retention-in-rust.md](docs/adr/0005-audio-retention-in-rust.md) —
+  почему retention аудио и cleanup живут в Rust и как файлы удаляются
+  безопасно.
 - [docs/speaker-identity.md](docs/speaker-identity.md) — модель личности
   спикера, пороги, правила merge/split.
 - [docs/core-identity.md](docs/core-identity.md) — языко-независимый контракт

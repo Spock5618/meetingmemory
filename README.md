@@ -17,7 +17,8 @@ product value is the local speaker registry and matching layer behind it.
 > SQLite v1 schema with repositories, the Rust audio import/normalization
 > module, the OpenAI-compatible ASR adapter, the local ONNX diarization
 > module, the Rust speaker registry/matching layer, the Rust word-alignment
-> and segment-persistence layer, the speaker-identity design, and the
+> and segment-persistence layer, the persistent job queue, the Rust
+> audio-retention cleanup, the speaker-identity design, and the
 > CI/documentation foundation are in place. The roadmap is in
 > [PROJECT.md](PROJECT.md); work items are tracked in [`tasks/`](tasks/).
 
@@ -47,11 +48,17 @@ centroids against the local voice registry, producing stable `spk_XXXX` IDs in
 one transaction; Tauri commands and UI are not wired yet. The Rust alignment
 module assigns ASR words (or provider segments as a fallback) to diarization
 turns and replaces the meeting's `segments` in one transaction, but it also
-has no Tauri command or UI yet. The ASR provider
+has no Tauri command or UI yet. The persistent Rust queue keeps one pipeline
+job per meeting with progress and retries, and the Rust retention module
+deletes expired normalized audio (7 days by default, `0` disables automatic
+deletion) while keeping transcripts, segments, and embeddings; both have no
+Tauri command or background timer yet. The ASR provider
 remains replaceable, so changing it does not lose the speaker history. See
 [`docs/adr/0001-speaker-stack.md`](docs/adr/0001-speaker-stack.md),
 [`docs/adr/0002-identity-in-rust.md`](docs/adr/0002-identity-in-rust.md),
-[`docs/adr/0003-word-alignment-in-rust.md`](docs/adr/0003-word-alignment-in-rust.md), and
+[`docs/adr/0003-word-alignment-in-rust.md`](docs/adr/0003-word-alignment-in-rust.md),
+[`docs/adr/0004-queue-in-rust.md`](docs/adr/0004-queue-in-rust.md),
+[`docs/adr/0005-audio-retention-in-rust.md`](docs/adr/0005-audio-retention-in-rust.md), and
 [`docs/speaker-identity.md`](docs/speaker-identity.md) for the design and
 measured trade-offs.
 
@@ -101,15 +108,21 @@ meeting data, names, or audio are shown.*
   module** computes cosine matches against SQLite voice profiles and writes
   clusters, people, profiles, and history in one transaction. The **Rust
   alignment module** assigns words or fallback provider segments to speaker
-  turns, builds timed segments, and replaces them in SQLite atomically.
+  turns, builds timed segments, and replaces them in SQLite atomically. The
+  **Rust queue** persists pipeline jobs with progress, retries, and restart
+  recovery. The **Rust retention module** deletes expired normalized WAVs
+  from the app-data `audio/` directory (7-day default, `0` disables) and
+  clears `audio_path` without touching transcripts or embeddings.
 - Everything is designed to run locally; there are no cloud dependencies in
   the core. The database and normalized audio are created in the platform
   app-data directory and are never committed or exported.
 
 More detail: [PROJECT.md](PROJECT.md),
 [docs/adr/0001-speaker-stack.md](docs/adr/0001-speaker-stack.md),
-[docs/adr/0002-identity-in-rust.md](docs/adr/0002-identity-in-rust.md), and
-[docs/adr/0003-word-alignment-in-rust.md](docs/adr/0003-word-alignment-in-rust.md).
+[docs/adr/0002-identity-in-rust.md](docs/adr/0002-identity-in-rust.md),
+[docs/adr/0003-word-alignment-in-rust.md](docs/adr/0003-word-alignment-in-rust.md),
+[docs/adr/0004-queue-in-rust.md](docs/adr/0004-queue-in-rust.md), and
+[docs/adr/0005-audio-retention-in-rust.md](docs/adr/0005-audio-retention-in-rust.md).
 
 ## Getting started
 
@@ -239,7 +252,9 @@ cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 ```
 
 The Rust tests use in-memory SQLite and synthetic `Person A/B/C` data only.
-Audio import tests generate a short synthetic WAV and require `ffmpeg` and
+Retention tests use temporary directories and empty files with synthetic
+names; they do not touch real recordings. Audio import tests generate a short
+synthetic WAV and require `ffmpeg` and
 `ffprobe`; without them those integration tests are skipped. ASR tests use a
 local loopback HTTP mock and never call an external service.
 
@@ -255,7 +270,7 @@ npm run tauri build -- --no-bundle
 src/                 React UI, components, i18n, zustand store
 src/core/            Pure TypeScript core boundary (placeholders for now)
 src-tauri/           Tauri/Rust shell, SQLite, audio import, ASR, diarization,
-                     identity/matching, word alignment
+                     identity/matching, word alignment, queue, retention
 docs/                Identity specification, ADRs, JSON Schemas, assets
 docs/assets/         Screenshots used by the README
 tasks/               Task descriptions and results
@@ -273,6 +288,11 @@ spike/               Throwaway spike code; never imported by the product
   why matching and registry registration live in Rust.
 - [docs/adr/0003-word-alignment-in-rust.md](docs/adr/0003-word-alignment-in-rust.md) —
   why word alignment and segment persistence live in Rust.
+- [docs/adr/0004-queue-in-rust.md](docs/adr/0004-queue-in-rust.md) — why the
+  persistent job queue and pipeline live in Rust.
+- [docs/adr/0005-audio-retention-in-rust.md](docs/adr/0005-audio-retention-in-rust.md) —
+  why audio retention and cleanup live in Rust and how files are removed
+  safely.
 - [docs/speaker-identity.md](docs/speaker-identity.md) — speaker identity
   model, thresholds, merge/split rules.
 - [docs/core-identity.md](docs/core-identity.md) — language-neutral identity
