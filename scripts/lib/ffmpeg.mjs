@@ -97,6 +97,11 @@ function sha256FileBuffer(buffer) {
   return createHash("sha256").update(buffer).digest("hex");
 }
 
+// A neutral prefix keeps the local build directory out of the compiled
+// `configuration` and datadir strings. `make install` still writes into the
+// build cache through DESTDIR, so nothing is installed system-wide.
+export const FFMPEG_INSTALL_PREFIX = "/usr";
+
 function buildInfo(manifest, target) {
   return {
     version: manifest.ffmpeg.version,
@@ -104,20 +109,24 @@ function buildInfo(manifest, target) {
     license: manifest.ffmpeg.license,
     sourceUrl: manifest.ffmpeg.sourceUrl,
     sourceSha256: manifest.ffmpeg.sourceSha256,
+    installPrefix: FFMPEG_INSTALL_PREFIX,
     configure: manifest.ffmpeg.configure,
   };
 }
 
-function binariesExist(root, target) {
-  const binaries = path.join(root, "src-tauri", "binaries");
+function binaryNames(target) {
   const suffix = process.platform === "win32" ? ".exe" : "";
-  const names = [
+  return [
     `ffmpeg-${target}${suffix}`,
     `ffprobe-${target}${suffix}`,
     `meetingmemory-ffmpeg-${target}${suffix}`,
     `meetingmemory-ffprobe-${target}${suffix}`,
   ];
-  return names.every((name) => {
+}
+
+function binariesExist(root, target) {
+  const binaries = path.join(root, "src-tauri", "binaries");
+  return binaryNames(target).every((name) => {
     const file = path.join(binaries, name);
     try {
       return statSync(file).isFile() && statSync(file).size > 0;
@@ -125,6 +134,41 @@ function binariesExist(root, target) {
       return false;
     }
   });
+}
+
+// Build with a neutral --prefix; otherwise ffmpeg compiles the staging path
+// into its version banner, datadir and ffbuild/config.mak. This is both a
+// privacy leak (user name in the path) and a reproducibility problem.
+export function localPathNeedles(root) {
+  const resolved = path.resolve(root);
+  const needles = [resolved, posixPath(resolved)];
+  const drive = /^([A-Za-z]):\/(.*)$/.exec(posixPath(resolved));
+  if (drive) {
+    needles.push(`/${drive[1].toLowerCase()}/${drive[2]}`);
+  }
+  return [...new Set(needles)];
+}
+
+export function findEmbeddedBuildPath(root, files) {
+  const needles = localPathNeedles(root).map((value) => Buffer.from(value));
+  const leaks = [];
+  for (const file of files) {
+    const data = readFileSync(file);
+    if (needles.some((needle) => data.includes(needle))) {
+      leaks.push(file);
+    }
+  }
+  return leaks;
+}
+
+function assertNoEmbeddedBuildPath(root, files) {
+  const leaks = findEmbeddedBuildPath(root, files);
+  if (leaks.length > 0) {
+    throw new Error(
+      `ffmpeg output embeds the local build path (${leaks.length} file(s)); ` +
+        "check the install prefix and relink materials",
+    );
+  }
 }
 
 export async function buildFfmpeg({ root, manifest, target, check = false }) {
@@ -140,6 +184,13 @@ export async function buildFfmpeg({ root, manifest, target, check = false }) {
     if (!binariesExist(root, target)) {
       throw new Error(`ffmpeg binaries for ${target} are missing`);
     }
+    const binaries = path.join(root, "src-tauri", "binaries");
+    assertNoEmbeddedBuildPath(
+      root,
+      binaryNames(target)
+        .filter((name) => name.startsWith("meetingmemory-"))
+        .map((name) => path.join(binaries, name)),
+    );
     return;
   }
 
@@ -173,14 +224,15 @@ export async function buildFfmpeg({ root, manifest, target, check = false }) {
   }
 
   const jobs = Math.max(1, Math.min(4, os.availableParallelism?.() ?? os.cpus().length));
-  const prefix = path.join(buildRoot, "install");
+  const installRoot = path.join(buildRoot, "install");
+  const destdir = posixPath(installRoot);
   const configureArgs = [
-    `--prefix=${process.platform === "win32" ? posixPath(prefix) : prefix}`,
+    `--prefix=${FFMPEG_INSTALL_PREFIX}`,
     ...manifest.ffmpeg.configure,
   ].join(" ");
   const command =
     `cd "${posixPath(sourceDir)}" && ./configure ${configureArgs} && ` +
-    `make -j${jobs} && make install`;
+    `make -j${jobs} && make install DESTDIR="${destdir}"`;
 
   if (process.platform === "win32") {
     run("bash", ["-lc", command]);
@@ -188,10 +240,11 @@ export async function buildFfmpeg({ root, manifest, target, check = false }) {
     run("sh", ["-c", command]);
   }
 
-  const installed = path.join(buildRoot, "install", "bin");
+  const installed = path.join(installRoot, "usr", "bin");
   const binaries = path.join(root, "src-tauri", "binaries");
   mkdirSync(binaries, { recursive: true });
   const suffix = process.platform === "win32" ? ".exe" : "";
+  const destinations = [];
   for (const name of ["ffmpeg", "ffprobe"]) {
     const source = path.join(installed, `${name}${suffix}`);
     if (!existsSync(source)) {
@@ -203,8 +256,10 @@ export async function buildFfmpeg({ root, manifest, target, check = false }) {
       if (process.platform !== "win32") {
         chmodSync(destination, 0o755);
       }
+      destinations.push(destination);
     }
   }
+  assertNoEmbeddedBuildPath(root, destinations);
 
   writeJson(infoFile, expectedInfo);
   const resources = path.join(root, "src-tauri", "resources");

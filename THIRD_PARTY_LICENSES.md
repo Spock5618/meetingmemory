@@ -134,18 +134,25 @@ Configure line (also stored in `packaging/runtime-assets.json` and in the
 --enable-muxer=wav --enable-protocol=file
 ```
 
+The build adds `--prefix=/usr` and installs into the build cache with
+`DESTDIR`, so the shipped binaries contain no local build path.
+
 LGPL compliance for the bundled build:
 
 - no GPL or nonfree components are enabled;
 - the exact source tarball is available at the URL above and is attached to
   each draft release together with this configure line and the build script
-  (`scripts/lib/ffmpeg.mjs`); object files/static libraries needed to relink
-  ffmpeg and ffprobe are produced by the build and can be published on
-  request;
+  (`scripts/lib/ffmpeg.mjs`);
+- each release also attaches `ffmpeg-<version>-<target>-relink.tar.gz` with
+  the static libraries, headers, ffmpeg/ffprobe object files and the exact
+  `config.mak`/`config.h`, so the binaries can be relinked without rebuilding
+  the whole project;
 - a written offer is included in `NOTICE` and in the release notes;
-- relinking instructions: unpack the source tarball, apply the same configure
-  line, replace the object files with the provided ones and relink with the
-  system C compiler. The build is native to each target triple.
+- relinking instructions: unpack the relink archive, modify the library
+  sources if needed, rebuild the affected `lib/*.a`, then link
+  `fftools/*.o` and the static libraries with the system C compiler as
+  described in the archive's `README.txt`. The build is native to each target
+  triple and embeds no local build path.
 
 ## Bundled ONNX Runtime and models
 

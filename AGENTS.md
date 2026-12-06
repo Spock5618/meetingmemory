@@ -141,9 +141,11 @@ TASK-021 — IMPL: автообновление и подпись — DONE. За
 
 TASK-022 — IMPL: сборки трёх платформ, arm64 Linux, бандлинг ONNX
 Runtime/моделей/ffmpeg и winget/brew — DONE. Задание —
-`tasks/TASK-022-platform-builds-bundling.md`. Следующая — TASK-022b
-(release smoke и завершение TASK-022), затем TASK-023 (smoke на
-Win/macOS/Linux). Задание 22b —
+`tasks/TASK-022-platform-builds-bundling.md`. TASK-022b (release smoke и
+завершение TASK-022) — IN PROGRESS: Linux x64 проверен, исправлена утечка
+локального build-пути в ffmpeg и добавлены LGPL relink-архивы; остались
+Windows/macOS/arm64, `latest.json`, подпись и winget/brew. Затем TASK-023
+(smoke на Win/macOS/Linux). Задание 22b —
 `tasks/TASK-022b-release-smoke.md`.
 
 TASK-011 — IMPL: эмбеддинги + реестр + матчинг — DONE. Задание —

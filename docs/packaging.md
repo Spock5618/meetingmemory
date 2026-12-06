@@ -24,7 +24,8 @@ Never committed (ignored by git):
 - `src-tauri/resources/models/` — base ONNX models;
 - `src-tauri/resources/ort/` — ONNX Runtime shared library;
 - `src-tauri/resources/ffmpeg-build-info.json`;
-- `src-tauri/binaries/ffmpeg-*`, `ffprobe-*`.
+- `src-tauri/binaries/ffmpeg-*`, `ffprobe-*`;
+- `dist/ffmpeg-relink/` — generated LGPL relink archives.
 
 `npm run assets:verify` also fails if git tracks a file with an installer,
 library or model extension.
@@ -38,6 +39,7 @@ npm run assets:fetch -- --target x86_64-unknown-linux-gnu --only models,ort
 npm run assets:fetch -- --target x86_64-unknown-linux-gnu --only ffmpeg
 npm run assets:fetch -- --all-models --only models
 npm run assets:fetch -- --check --target x86_64-unknown-linux-gnu
+npm run ffmpeg:relink -- --target x86_64-unknown-linux-gnu
 npm run assets:clean
 ```
 
@@ -110,8 +112,31 @@ as `externalBin`. The prefixed names avoid installing `/usr/bin/ffmpeg` from
 the `.deb`/`.rpm`, which would conflict with the distribution package. Tauri
 copies them next to the application executable and includes them in macOS
 signing. `resources/ffmpeg-build-info.json` records the
-version, target, source URL/hash and configure line; it contains no local
-paths.
+version, target, source URL/hash, install prefix and configure line; it
+contains no local paths.
+
+The build uses `--prefix=/usr` and installs through `DESTDIR` into the build
+cache. A cache-local prefix used to end up in the compiled `configuration`
+string, datadir and `ffbuild/config.mak`, exposing the maintainer's home
+directory in the shipped binary. The build and `assets:fetch --check` now fail
+if a staged binary still contains the repository root path.
+
+### LGPL relink materials
+
+`npm run ffmpeg:relink -- --target <triple>` packages everything needed to
+relink a modified ffmpeg against the same build:
+
+- `lib/*.a` — static `libav*`/`libsw*` libraries;
+- `include/` — installed public headers;
+- `fftools/*.o` — ffmpeg/ffprobe front-end object files;
+- `config/` — `config.mak`, `config.h` and `config_components.h` from the
+  exact build;
+- `README.txt` — source offer, configure line and a relink outline.
+
+The archive is written to `dist/ffmpeg-relink/ffmpeg-<version>-<target>-
+relink.tar.gz` and is never committed. Every release job attaches its own
+archive to the draft; `check-release --relink` requires all five. The command
+also rejects staged files that contain the repository root path.
 
 On Windows the build runs in an MSYS2 MINGW64 shell with `LDFLAGS=-static`.
 On Linux and macOS it uses the native compiler, `make`, `nasm` and `yasm`.
@@ -134,6 +159,27 @@ Development keeps working without bundled tools:
 
 `tauri dev`, `npm run ci`, `cargo test` and `tauri build --no-bundle` do not
 read the release configs and do not need downloaded assets.
+
+## Verifying Linux bundles
+
+After a release build, check the packaged layout before publishing:
+
+```bash
+dpkg-deb -c src-tauri/target/release/bundle/deb/*/*.deb | \
+  grep -E 'meetingmemory-ffmpeg|models/|ort/|ffmpeg-build-info'
+! dpkg-deb -c src-tauri/target/release/bundle/deb/*/*.deb | grep -E '/usr/bin/ffmpeg$|/usr/bin/ffprobe$'
+
+src-tauri/target/release/bundle/appimage/*.AppImage --appimage-extract
+find squashfs-root/usr -maxdepth 4 | grep -E 'meetingmemory-ffmpeg|models/|ort/|build-info'
+
+strings squashfs-root/usr/bin/meetingmemory-ffmpeg | grep -F "$PWD"
+```
+
+The last command must print nothing. `.deb` and `.rpm` must contain
+`usr/bin/meetingmemory-ffmpeg` and `usr/bin/meetingmemory-ffprobe`, never plain
+`usr/bin/ffmpeg`. Both package formats and the AppImage must contain `models/`,
+`ort/` and `ffmpeg-build-info.json`. The build-info file has only version,
+target, URL, SHA-256 and configure data.
 
 ## winget
 

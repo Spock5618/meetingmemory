@@ -251,6 +251,18 @@ jobs:
           updaterJsonPreferNsis: true
           args: --target ${{ matrix.target }} ${{ matrix.config }}
 
+      - name: Package LGPL ffmpeg relink materials
+        shell: bash
+        run: npm run ffmpeg:relink -- --target ${{ matrix.target }}
+
+      - name: Attach LGPL relink materials to the draft
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          gh release upload "v$version" dist/ffmpeg-relink/*.tar.gz --clobber
+
   verify-release:
     name: Verify draft release assets
     runs-on: ubuntu-22.04
@@ -275,7 +287,7 @@ jobs:
           gh release download "$tag" --dir draft-assets --clobber
 
       - name: Verify latest.json and platform assets
-        run: node scripts/check-release.mjs --release-dir draft-assets
+        run: node scripts/check-release.mjs --release-dir draft-assets --relink
 
   packaging:
     name: Render winget and Homebrew packaging

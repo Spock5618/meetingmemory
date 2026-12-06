@@ -1221,9 +1221,11 @@ TASK-020b. TASK-021 добавил подписанные автообновле
 draft-релизный workflow, `latest.json`, `version:check` и
 `docs/releasing.md`. TASK-022 добавил пять релизных артефактов, arm64 Linux,
 бандлинг ONNX Runtime/базовых моделей/LGPL ffmpeg, загрузку альтернативных
-моделей и генерацию winget/Homebrew. Следующий шаг — TASK-022b (release
-smoke и завершение TASK-022), затем TASK-023 (smoke на Windows/macOS/Linux);
-задания TASK-020, TASK-020b,
+моделей и генерацию winget/Homebrew. TASK-022b уже проверила Linux x64:
+артефакты содержат prefixed ffmpeg/ffprobe, модели и ORT; исправлена утечка
+локального build-пути в ffmpeg и добавлены LGPL relink-архивы. Остались
+сборки и smoke Windows/macOS/arm64, `latest.json`, подпись и winget/brew.
+Затем TASK-023 (smoke на Windows/macOS/Linux); задания TASK-020, TASK-020b,
 TASK-021, TASK-022 и TASK-022b —
 `tasks/TASK-020-onboarding-settings-models.md`,
 `tasks/TASK-020b-asr-model-discovery.md`,
@@ -1249,7 +1251,7 @@ TASK-021, TASK-022 и TASK-022b —
 | TASK-020b | IMPL: подключение ASR и выбор модели из доступных — DONE | `tasks/TASK-020b-asr-model-discovery.md`, `/models` probe и селект |
 | TASK-021 | IMPL: автообновление + подпись — DONE | `tasks/TASK-021-auto-update-signing.md`, подписанные обновления |
 | TASK-022 | IMPL: сборки трёх платформ, arm64 Linux, бандлинг runtime, winget/brew — DONE | `tasks/TASK-022-platform-builds-bundling.md`, установка |
-| TASK-022b | IMPL/QA: release smoke и завершение TASK-022 — TODO | `tasks/TASK-022b-release-smoke.md`, проверенные артефакты |
+| TASK-022b | IMPL/QA: release smoke и завершение TASK-022 — IN PROGRESS (Linux x64 проверен) | `tasks/TASK-022b-release-smoke.md`, проверенные артефакты |
 | TASK-023 | QA: smoke на Win/macOS/Linux | чеклист |
 | TASK-024 | RELEASE: v0.1.0 | публичный релиз |
 
@@ -1398,4 +1400,5 @@ TASK-021, TASK-022 и TASK-022b —
 | 2026-12-06 | TASK-019: экспорт (ADR 0010) — Rust-модуль `export` собирает `transcript.json` v1 и детерминированный `transcript.md` из одного снимка БД, миграция v3 с `meetings.diarization_model`/`diarization_version` и запись провенанса в пайплайне, гейты `ready`/`meeting_busy`, исключение `superseded`, проверки ссылок/слов/моделей, атомарная запись пары файлов только под фиксированными именами, команда `export_meeting` с выбором каталога через `dialog:allow-open`, DTO `ExportResult`, кнопка «Экспорт» и RU/EN; импорт старых транскриптов, настройки, `tauri-plugin-fs`, `dialog:allow-save`, LLM и облако не входили |
 | 2026-12-06 | TASK-020b: подключение ASR и выбор модели — metadata-only `GET {base}/models` (без аудио, job, SQLite и keychain), безопасные коды `asr_probe_failed`/`asr_probe_unauthorized`/`asr_probe_unsupported`, селект реально доступных моделей с сохранением отсутствующей модели и ручным fallback, селект языка и обновлённый онбординг; remote probe разрешён без аудио-согласия, список моделей не сохраняется, бандлинг моделей — TASK-022 |
 | 2026-12-06 | TASK-022: манифест runtime-ресурсов с HTTPS/SHA-256, безопасная распаковка, бандлинг ORT 1.22 (macOS frameworks) и базовых моделей, static LGPL ffmpeg/ffprobe, явная загрузка CAM++/ERes2NetV2 с Channel-прогрессом и отменой, пять платформ и `linux-aarch64` в `latest.json`, winget/Homebrew из реальных артефактов; без Windows arm64/universal, статического ORT и автозагрузки |
+| 2026-12-06 | TASK-022b (Linux x64): prefixed `externalBin` подтверждён в AppImage/`.deb` (нет `/usr/bin/ffmpeg`), модели/ORT/build-info внутри, импорт wav/mp3/m4a/mp4/mov/webm бандленным ffmpeg; исправлена утечка локального build-пути в `configuration`/datadir/`config.mak` (`--prefix=/usr` + `DESTDIR`, проверка в build и `--check`), добавлены LGPL relink-архивы и `check-release --relink`; Windows/macOS/arm64, `latest.json`, подпись и winget/brew остаются |
 | 2026-12-06 | TASK-021: автообновление и подпись — официальные `tauri-plugin-updater`/`tauri-plugin-process` (Rust + JS), capabilities `updater:allow-check`/`updater:allow-download-and-install`/`process:allow-restart`, `bundle.createUpdaterArtifacts`, публичный minisign-ключ и GitHub `latest.json`, feature `updates` с баннером/прогрессом/настройками, автопроверка только в production, stable-коды без raw-текста и plain-text release notes, `scripts/check-version.mjs` и `npm run version:check`, tag-only release workflow с draft-релизом, `.sig` и четырьмя платформами, опциональные macOS/Windows signing-хуки, `docs/releasing.md`; приватный ключ только в GitHub secrets, бандлинг/arm64/winget/brew — TASK-022 |

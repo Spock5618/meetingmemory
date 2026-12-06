@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 
-import { sha256File } from "./lib/runtime-assets.mjs";
+import { sha256File, loadManifest } from "./lib/runtime-assets.mjs";
 
 export const PLATFORMS = [
   "windows-x86_64",
@@ -17,6 +17,14 @@ export const PLATFORMS = [
   "darwin-aarch64",
   "darwin-x86_64",
 ];
+
+export const PLATFORM_TARGETS = {
+  "windows-x86_64": "x86_64-pc-windows-msvc",
+  "linux-x86_64": "x86_64-unknown-linux-gnu",
+  "linux-aarch64": "aarch64-unknown-linux-gnu",
+  "darwin-aarch64": "aarch64-apple-darwin",
+  "darwin-x86_64": "x86_64-apple-darwin",
+};
 
 function isHttpsUrl(value) {
   if (typeof value !== "string") {
@@ -29,7 +37,7 @@ function isHttpsUrl(value) {
   }
 }
 
-export function checkRelease({ releaseDir, reportPath = null }) {
+export function checkRelease({ releaseDir, reportPath = null, requireRelink = false }) {
   const errors = [];
   const latestPath = path.join(releaseDir, "latest.json");
   if (!existsSync(latestPath)) {
@@ -98,12 +106,26 @@ export function checkRelease({ releaseDir, reportPath = null }) {
     }
   }
 
+  if (requireRelink) {
+    const version = loadManifest().ffmpeg.version;
+    for (const platform of PLATFORMS) {
+      const name = `ffmpeg-${version}-${PLATFORM_TARGETS[platform]}-relink.tar.gz`;
+      const archive = path.join(releaseDir, name);
+      if (!existsSync(archive)) {
+        errors.push(`LGPL relink materials are missing: ${name}`);
+      } else if (statSync(archive).size === 0) {
+        errors.push(`LGPL relink materials are empty: ${name}`);
+      }
+    }
+  }
+
   return { ok: errors.length === 0, errors, latest };
 }
 
 export function main(argv = process.argv.slice(2)) {
   let releaseDir = null;
   let reportPath = null;
+  let requireRelink = false;
   for (let index = 0; index < argv.length; index += 1) {
     switch (argv[index]) {
       case "--release-dir":
@@ -112,6 +134,9 @@ export function main(argv = process.argv.slice(2)) {
       case "--report":
         reportPath = argv[++index];
         break;
+      case "--relink":
+        requireRelink = true;
+        break;
       default:
         throw new Error(`unknown argument: ${argv[index]}`);
     }
@@ -119,7 +144,7 @@ export function main(argv = process.argv.slice(2)) {
   if (!releaseDir) {
     throw new Error("--release-dir is required");
   }
-  const result = checkRelease({ releaseDir, reportPath });
+  const result = checkRelease({ releaseDir, reportPath, requireRelink });
   if (!result.ok) {
     console.error(`check-release failed:\n  ${result.errors.join("\n  ")}`);
     process.exit(1);

@@ -29,6 +29,7 @@
     "assets:fetch": "node scripts/fetch-runtime-assets.mjs",
     "assets:verify": "node scripts/verify-runtime-assets.mjs",
     "assets:clean": "node scripts/fetch-runtime-assets.mjs --clean",
+    "ffmpeg:relink": "node scripts/package-ffmpeg-relink.mjs",
     "packaging:render": "node scripts/render-packaging.mjs",
     "release:check": "node scripts/check-release.mjs",
     "ci": "npm run lint && npm run typecheck && npm run test && npm run i18n:check && npm run version:check && npm run assets:verify && npm run build",

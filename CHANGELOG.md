@@ -278,6 +278,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for the JSON shape, Markdown escaping and determinism, file writing, status
   gates, migration, provenance, DTOs, and UI.
 
+### Fixed
+
+- Release smoke (TASK-022b): the bundled LGPL ffmpeg no longer embeds the
+  maintainer's build path in its `configuration`/datadir strings and
+  `ffbuild/config.mak`. The build installs with `--prefix=/usr` through
+  `DESTDIR`, and both the build and `assets:fetch --check` fail when a staged
+  binary contains the repository root path.
+- LGPL relink materials — static libraries, headers, ffmpeg/ffprobe object
+  files and the exact build config — are packaged per target and attached to
+  every draft release; `check-release --relink` requires all five archives.
+
 ### Changed
 
 - Repository documentation now links the product plan, identity design, JSON

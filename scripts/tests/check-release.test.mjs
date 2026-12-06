@@ -4,7 +4,8 @@ import path from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { PLATFORMS, checkRelease } from "../check-release.mjs";
+import { PLATFORMS, PLATFORM_TARGETS, checkRelease } from "../check-release.mjs";
+import { loadManifest } from "../lib/runtime-assets.mjs";
 
 const VERSION = "0.1.0";
 
@@ -43,6 +44,19 @@ function releaseDir(manifest) {
   return directory;
 }
 
+function relinkName(platform) {
+  const version = loadManifest().ffmpeg.version;
+  return `ffmpeg-${version}-${PLATFORM_TARGETS[platform]}-relink.tar.gz`;
+}
+
+function addRelinkAssets(directory, { omit = null } = {}) {
+  for (const platform of PLATFORMS) {
+    if (platform !== omit) {
+      writeFileSync(path.join(directory, relinkName(platform)), "relink");
+    }
+  }
+}
+
 describe("check-release", () => {
   it("accepts all five platforms with assets and signatures", () => {
     const result = checkRelease({ releaseDir: releaseDir(latest()) });
@@ -74,5 +88,18 @@ describe("check-release", () => {
   it("rejects a missing latest.json", () => {
     const directory = mkdtempSync(path.join(os.tmpdir(), "mm-release-empty-"));
     expect(checkRelease({ releaseDir: directory }).ok).toBe(false);
+  });
+
+  it("requires LGPL relink materials for every platform when asked", () => {
+    const directory = releaseDir(latest());
+    expect(checkRelease({ releaseDir: directory, requireRelink: true }).ok).toBe(false);
+
+    addRelinkAssets(directory);
+    expect(checkRelease({ releaseDir: directory, requireRelink: true }).ok).toBe(true);
+
+    rmSync(path.join(directory, relinkName("linux-aarch64")));
+    const result = checkRelease({ releaseDir: directory, requireRelink: true });
+    expect(result.ok).toBe(false);
+    expect(result.errors.join("\n")).toMatch(/relink materials are missing/);
   });
 });

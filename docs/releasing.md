@@ -114,8 +114,14 @@ To prepare a release:
    `uploadUpdaterJson: true`, `updaterJsonPreferNsis: true` and the signing
    secrets. The workflow never runs on `pull_request` or
    `pull_request_target`, so secrets are not exposed to fork pull requests.
-3. `verify-release` — downloads every draft asset with `gh release download`
-   and checks `latest.json` and the local files.
+
+   After the build, the same job runs `npm run ffmpeg:relink` and uploads
+   `ffmpeg-<version>-<target>-relink.tar.gz` (static libraries, headers,
+   ffmpeg/ffprobe object files and the exact build configuration) to the
+   draft. The LGPL source tarball remains the written source offer.
+3. `verify-release` — downloads every draft asset with `gh release download`,
+   and checks `latest.json`, the local files and the five relink archives
+   (`scripts/check-release.mjs --release-dir draft-assets --relink`).
 4. `packaging` — builds `dist/packaging/release-report.json` from the real
    installers, renders winget manifests and the Homebrew cask, and attaches
    the pinned ffmpeg source tarball to the draft as the LGPL source offer.
@@ -131,17 +137,17 @@ each updater bundle. The draft release must contain `.sig` files and a
 `verify-release` job runs:
 
 ```bash
-node scripts/check-release.mjs --release-dir draft-assets
+node scripts/check-release.mjs --release-dir draft-assets --relink
 ```
 
-If a platform, URL, signature or local asset is missing, the job fails and the
-release must not be published.
+If a platform, URL, signature, relink archive or local asset is missing, the
+job fails and the release must not be published.
 
 ## Publishing checklist
 
 1. Wait for the `verify` and all `publish` jobs to succeed.
-2. Open the draft release and check that every platform artifact and its
-   `.sig` are present.
+2. Open the draft release and check that every platform artifact, its `.sig`
+   and the five `*-relink.tar.gz` archives are present.
 3. Confirm that `verify-release` passed and that `latest.json` has all five
    platform keys with non-empty signatures/URLs.
 4. Install the draft artifact on a clean machine or VM, confirm the app starts
@@ -226,6 +232,7 @@ npm run tauri build -- --no-bundle
 npm run assets:fetch -- --target x86_64-unknown-linux-gnu
 npm run tauri build -- --config src-tauri/tauri.release.conf.json \
   --config src-tauri/tauri.release.linux.conf.json
+npm run ffmpeg:relink -- --target x86_64-unknown-linux-gnu
 ```
 
 Before committing or pushing:

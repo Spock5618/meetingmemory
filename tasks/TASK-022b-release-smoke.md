@@ -1,6 +1,7 @@
 # TASK-022b — IMPL/QA: завершение TASK-022 — release smoke и найденные проблемы
 
-Status: TODO
+Status: IN PROGRESS (Linux x64 smoke выполнен; сборки и проверки Windows/macOS
+и релизные секреты остаются)
 Type: IMPL/QA follow-up (реальные сборки и smoke TASK-022; без новых
 пользовательских функций, схемы БД, пайплайна и формата экспорта)
 Зависимости: TASK-022 (`87e0680` + исправление имён `externalBin`), TASK-021,
@@ -42,6 +43,52 @@ TASK-022 реализована и закоммичена (`87e0680`): мани�
 
 Исправление имён `externalBin` должно быть проверено полным CI и
 закоммичено вместе с этой задачей.
+
+## Результаты smoke
+
+### Linux x64, 2026-12-06
+
+Выполнено:
+
+- исправление `externalBin` закоммичено (`acc5e80`); `npm run ci` проходит
+  (lint, typecheck, 107 тестов, i18n, version, `assets:verify`, build);
+- в собранных AppImage и `.deb` есть `usr/bin/meetingmemory-ffmpeg`,
+  `usr/bin/meetingmemory-ffprobe`, обе базовые модели,
+  `ort/libonnxruntime.so` и `ffmpeg-build-info.json`; обычных
+  `usr/bin/ffmpeg`/`usr/bin/ffprobe` нет;
+- бандленный ffmpeg статический (`ldd` показывает только `libc`/`libm`),
+  собран из pinned tarball с отключёнными GPL/nonfree/network;
+- импорт wav, mp3, m4a, mp4, mov и webm бандленной парой ffmpeg/ffprobe
+  проверен: все шесть форматов дают mono 16 kHz `pcm_s16le`;
+- найден и исправлен дефект: в `configuration`/datadir и
+  `ffbuild/config.mak` попадал абсолютный путь build-каталога с именем
+  пользователя. Сборка теперь использует `--prefix=/usr` и `DESTDIR`, а
+  сборка и `assets:fetch --check` падают при утечке repo-пути. После
+  пересборки `-version` печатает только `--prefix=/usr`, локальных путей в
+  бинарниках нет;
+- `npm run ffmpeg:relink` собирает
+  `ffmpeg-<version>-<target>-relink.tar.gz` (static libraries, headers,
+  fftools objects, точный config) без локальных путей; release workflow
+  прикрепляет архивы к draft, `check-release --relink` требует все пять.
+
+Не проверено на этой машине (нужны Windows/macOS/arm64, development-пакеты
+Tauri и релизные секреты):
+
+- `cargo fmt/clippy/check/test` не запускаются: нет `gtk+-3.0` и
+  `webkit2gtk-4.1` development-пакетов и прав на их установку;
+- пересборка `.deb`/`.rpm`/AppImage после исправления ffmpeg (cargo не может
+  пересобрать приложение без этих пакетов); артефакты, собранные до
+  исправления, содержат старый ffmpeg и должны быть пересобраны в CI;
+- артефакты Windows/macOS/arm64, `latest.json` и подпись updater;
+- запуск упакованного приложения без env и `codesign --verify --deep
+  --strict`;
+- загрузка CAM++/ERes2NetV2, отмена, повтор и SHA-256 mismatch;
+- `winget validate/install/upgrade`, `brew audit/install/upgrade`.
+
+Остаточные риски: кросс-платформенное размещение `externalBin` и ORT
+(особенно macOS `Contents/Frameworks` и Windows NSIS), поведение Tauri при
+записи `meetingmemory-ffmpeg.exe` рядом с executable, а также подпись
+вложенных бинарников проверяются только в реальных сборках.
 
 ## Объём работ
 
@@ -142,20 +189,24 @@ TASK-022 реализована и закоммичена (`87e0680`): мани�
 ## Definition of Done
 
 - [ ] Исправление `externalBin` проверено полным CI и закоммичено.
+      Коммит есть (`acc5e80`), frontend CI проходит; Rust-часть проверяется
+      только на CI/машине с Tauri development-пакетами.
 - [ ] Все пять артефактов собраны; внутри есть модели, ORT, ffmpeg/ffprobe и
-      build info; абсолютных путей нет.
+      build info; абсолютных путей нет. Linux x64 проверен; остальные — нет.
 - [ ] `latest.json` содержит пять платформ с непустыми `url`/`signature`;
       `check-release` проходит на реальных активах.
 - [ ] Упакованное приложение находит ORT и модели без env и работает офлайн.
 - [ ] Импорт mp3/m4a/wav/mp4/mov/webm бандленным ffmpeg проверен на каждой
-      платформе.
+      платформе. Linux x64 проверен; остальные — нет.
 - [ ] CAM++ и ERes2NetV2 скачиваются, отменяются, повторяются и отклоняются
       при неверном SHA-256; автозагрузки нет.
 - [ ] `winget validate`, `winget install/upgrade`, `brew audit --cask
       --strict`, `brew install/upgrade` проходят.
 - [ ] macOS nested dylib/бинарники подписаны; `codesign --verify --deep
       --strict` проходит.
-- [ ] LGPL объектные файлы/static libraries доступны для relink.
+- [x] LGPL объектные файлы/static libraries доступны для relink:
+      `npm run ffmpeg:relink` и публикация архивов в workflow реализованы;
+      Linux-архив собран и проверен локально.
 - [ ] В git нет моделей, бинарников, установщиков, аудио, PII, баз, ключей и
       абсолютных путей.
 - [ ] Документация обновлена, коммит с DCO sign-off.
