@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Signed auto-updates (TASK-021): official `tauri-plugin-updater` and
+  `tauri-plugin-process`, `createUpdaterArtifacts`, a minisign public key and
+  the GitHub Releases `latest.json` endpoint. Production builds check once per
+  launch, Settings offers a manual check, and the UI shows version, plain-text
+  release notes, download progress, install and restart with localized stable
+  error codes. Installing over an active job asks for confirmation, and the
+  `v*` release workflow creates a draft with updater `.sig` files and a
+  four-platform `latest.json`. `npm run version:check` keeps `package.json`,
+  `Cargo.toml` and `tauri.conf.json` in sync, and optional Windows/macOS
+  signing hooks skip cleanly without certificates.
 - Metadata-only ASR model discovery (TASK-020b): a **Check connection** button
   calls `GET {base}/models` without uploading audio, creating a job or writing
   to SQLite/keychain. A successful probe fills a model select, a saved model
@@ -262,6 +272,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Update bundles must match the embedded minisign public key; unsigned or
+  tampered artifacts are rejected. The private key and password stay only in
+  GitHub Actions secrets, and the tag-only release workflow creates a draft
+  without exposing secrets to fork pull requests.
 - Documented private vulnerability reporting and sensitive-data handling in
   `SECURITY.md`; no real recordings, transcripts, PII, keys, databases, or
   voice embeddings are included in the repository.

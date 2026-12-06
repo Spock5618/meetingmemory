@@ -78,6 +78,8 @@ measured trade-offs.
   split clusters.
 - JSON and Markdown transcript export designed as a contract for the user's
   own agents.
+- Signed updates from GitHub Releases, with a manual check in Settings and a
+  confirmation when a recording is still being processed.
 
 ## What v0.1 will not include
 
@@ -373,6 +375,25 @@ diarizations; real runs need a configured ASR endpoint and ONNX models.
   files are written through temporary `.part` siblings and only file names are
   returned to the UI.
 
+### Updates
+
+- Production builds check GitHub Releases once after launch and the
+  **Settings → Updates** section always offers a manual check. Development and
+  test builds never contact GitHub on startup.
+- A check downloads only the public `latest.json`. It does not send audio,
+  meeting IDs, names, embeddings or settings; there is no telemetry and no own
+  update server.
+- Updates are signed with a minisign key. The app installs only bundles whose
+  signature matches the embedded public key; unsigned or tampered artifacts
+  are rejected. Release notes are rendered as plain text.
+- If a job is running, installation asks for confirmation; the queue resumes
+  on the next launch. The app never downgrades automatically.
+- On Linux only AppImage updates automatically; `.deb`/`.rpm` packages are
+  upgraded by the package manager. Windows installers may show SmartScreen
+  when the optional Authenticode certificate is not configured.
+- Release and key procedures are in
+  [docs/releasing.md](docs/releasing.md).
+
 ### Checks
 
 The same frontend checks run locally and in CI:
@@ -388,6 +409,7 @@ npm run lint
 npm run typecheck
 npm run test
 npm run i18n:check
+npm run version:check
 npm run build
 ```
 
@@ -424,7 +446,7 @@ src-tauri/           Tauri/Rust shell, SQLite, audio import, ASR, diarization,
 docs/                Identity specification, ADRs, JSON Schemas, assets
 docs/assets/         Screenshots used by the README
 tasks/               Task descriptions and results
-scripts/             Repository checks (i18n)
+scripts/             Repository checks (i18n, version consistency)
 spike/               Throwaway spike code; never imported by the product
 .github/             CI and contribution templates
 ```
@@ -461,6 +483,8 @@ spike/               Throwaway spike code; never imported by the product
   contract (implemented in Rust; `src/core/identity` is a placeholder).
 - [docs/schemas/README.md](docs/schemas/README.md) — transcript and registry
   JSON Schemas with synthetic examples.
+- [docs/releasing.md](docs/releasing.md) — signed updates, release workflow,
+  key management and optional Windows/macOS signing.
 - [tasks/](tasks/) — implementation tasks and their status.
 
 ## Contributing

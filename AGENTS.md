@@ -58,8 +58,8 @@
 Минимальный чек перед публикацией:
 
 ```bash
-git grep --cached -nE '(ghp_|github_pat_|sk-|AKIA|BEGIN .*PRIVATE KEY)'
-git ls-files | grep -E '\.(wav|mp3|m4a|mp4|mov|webm|onnx|sqlite|db|pem|key)$'
+git grep --cached -nE '(ghp_|github_pat_|sk-|AKIA|BEGIN .*PRIVATE KEY|TAURI_SIGNING_PRIVATE_KEY)'
+git ls-files | grep -E '\.(wav|mp3|m4a|flac|ogg|mp4|mov|webm|onnx|sqlite|sqlite3|db|pem|key|p12|pfx|jks)$'
 ```
 
 ## Команды
@@ -73,7 +73,8 @@ npm run lint:fix        # ESLint с автоисправлением
 npm run typecheck       # tsc --noEmit
 npm run test            # Vitest
 npm run i18n:check      # сверка ключей RU/EN
-npm run ci              # lint + typecheck + test + i18n + build
+npm run version:check   # SemVer в package.json/Cargo.toml/tauri.conf.json и тег
+npm run ci              # lint + typecheck + test + i18n + version + build
 npm run tauri dev       # запуск окна MeetingMemory
 cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
@@ -88,6 +89,13 @@ CI — `.github/workflows/ci.yml` (GitHub Actions): запускается на 
 `--no-bundle`) и `platform-check` (Windows/macOS, `cargo check`). Права
 workflow — только `contents: read`, секретов нет.
 Локальный frontend-набор совпадает с CI: `npm run ci`.
+
+Релиз — `.github/workflows/release.yml`: только тег `v*` или ручной запуск,
+job `verify` (полный CI) и job `publish` (Windows x64, Linux x64, macOS
+arm64/x64). `tauri-action` создаёт draft-релиз с подписанными `.sig` и
+`latest.json`; публикация — вручную после проверки. Приватный ключ updater и
+пароль — только в GitHub secrets, публичный — в `tauri.conf.json`. Процедура —
+`docs/releasing.md`.
 
 Для Linux нужны системные зависимости Tauri 2 (`libwebkit2gtk-4.1-dev`,
 `libgtk-3-dev`, `libsoup-3.0-dev`, `librsvg2-dev` и т.д.) и `ffmpeg` с
@@ -125,8 +133,9 @@ TASK-020 — IMPL: онбординг, настройки и выбор моде
 TASK-020b — IMPL: подключение ASR и выбор модели из доступных — DONE.
 Задание — `tasks/TASK-020b-asr-model-discovery.md`.
 
-Открытых задач в фазе 3 нет, кроме следующих. Следующая — TASK-021
-(автообновление и подпись), затем TASK-022 (сборки и бандлинг моделей).
+TASK-021 — IMPL: автообновление и подпись — DONE. Задание —
+`tasks/TASK-021-auto-update-signing.md`. Следующая — TASK-022 (сборки трёх
+платформ, arm64 Linux, бандлинг ONNX Runtime/моделей/ffmpeg и winget/brew).
 
 TASK-011 — IMPL: эмбеддинги + реестр + матчинг — DONE. Задание —
 `tasks/TASK-011-embeddings-registry-matching.md`.

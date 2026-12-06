@@ -1,0 +1,154 @@
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+
+import { Button } from "@/components/ui/button";
+import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
+import { useSettingsStore } from "@/features/settings/useSettingsStore";
+import { useAppStore } from "@/stores/useAppStore";
+
+import { UpdateProgressView } from "./UpdateProgressView";
+import { useUpdateStore } from "./useUpdateStore";
+
+export function UpdateBanner() {
+  const { t } = useTranslation();
+  const status = useUpdateStore((state) => state.status);
+  const info = useUpdateStore((state) => state.info);
+  const progress = useUpdateStore((state) => state.progress);
+  const error = useUpdateStore((state) => state.error);
+  const dismissedVersion = useUpdateStore((state) => state.dismissedVersion);
+  const install = useUpdateStore((state) => state.install);
+  const restart = useUpdateStore((state) => state.restart);
+  const dismiss = useUpdateStore((state) => state.dismiss);
+  const setView = useAppStore((state) => state.setView);
+  const activeJobs = useSettingsStore(
+    (state) => state.settings?.diagnostics.activeJobs ?? 0,
+  );
+  const processingMeeting = useMeetingsStore((state) =>
+    state.meetings.some(
+      (meeting) => meeting.status === "processing" || meeting.job?.active,
+    ),
+  );
+  const hasActiveWork = activeJobs > 0 || processingMeeting;
+  const [confirming, setConfirming] = useState(false);
+
+  if (!info || info.version === dismissedVersion) {
+    return null;
+  }
+
+  if (
+    status === "idle" ||
+    status === "checking" ||
+    status === "upToDate"
+  ) {
+    return null;
+  }
+
+  const restartFailed = error === "update_restart_failed";
+  const canInstall =
+    status === "available" || (status === "error" && !restartFailed);
+  const canRestart = status === "restartRequired" || restartFailed;
+
+  const startInstall = () => {
+    if (hasActiveWork) {
+      setConfirming(true);
+      return;
+    }
+    void install();
+  };
+
+  const statusText =
+    status === "available"
+      ? t("updates.availableVersion", { version: info.version })
+      : status === "downloading"
+        ? t("updates.downloading")
+        : status === "installing"
+          ? t("updates.installing")
+          : status === "restartRequired"
+            ? t("updates.restartRequired")
+            : status === "error"
+              ? t("updates.error")
+              : t("updates.availableVersion", { version: info.version });
+
+  return (
+    <section
+      role="status"
+      aria-label={t("updates.title")}
+      className="flex flex-col gap-3 rounded-xl border border-sky-300 bg-sky-50 p-4 text-sm text-sky-950"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <p className="font-medium">{statusText}</p>
+          {status === "error" ? (
+            <p role="alert" className="text-rose-800">
+              {error ? t(`errors.${error}`) : null}
+            </p>
+          ) : null}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => setView("settings")}
+          >
+            {t("updates.details")}
+          </Button>
+          {canInstall ? (
+            <Button type="button" size="sm" onClick={startInstall}>
+              {status === "error" ? t("updates.retry") : t("updates.install")}
+            </Button>
+          ) : null}
+          {canRestart ? (
+            <Button type="button" size="sm" onClick={() => void restart()}>
+              {t("updates.restartNow")}
+            </Button>
+          ) : null}
+          {status === "available" ? (
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              onClick={() => dismiss(info.version)}
+            >
+              {t("updates.later")}
+            </Button>
+          ) : null}
+        </div>
+      </div>
+
+      {status === "downloading" || status === "installing" ? (
+        <UpdateProgressView progress={progress} />
+      ) : null}
+
+      {confirming ? (
+        <div
+          role="alert"
+          className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950"
+        >
+          <p>{t("updates.activeJobWarning")}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="destructive"
+              onClick={() => {
+                setConfirming(false);
+                void install();
+              }}
+            >
+              {t("updates.install")}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setConfirming(false)}
+            >
+              {t("actions.cancel")}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+    </section>
+  );
+}

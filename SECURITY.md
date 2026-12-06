@@ -67,6 +67,33 @@ issue, pull request, or test fixture:
 - **Supply chain:** unexpected dependency updates, build-script execution,
   model download URLs/checksums, and release/update artifacts.
 
+## Release integrity and update signing
+
+- Update bundles are signed with a minisign key. The application embeds only
+  the public key and refuses an update whose signature does not match; an
+  unsigned or tampered artifact is not installed.
+- The private signing key and its password exist only in GitHub Actions
+  secrets (`TAURI_SIGNING_PRIVATE_KEY`,
+  `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`). They are never committed, written to
+  `.env`, printed in logs or attached to release artifacts. The public key in
+  `src-tauri/tauri.conf.json` is not sensitive.
+- Releases are built by the tag-only workflow in
+  `.github/workflows/release.yml`, published first as a draft, and checked for
+  `.sig` files and a complete `latest.json` before a maintainer publishes them.
+  The workflow does not run for fork pull requests and uses `contents: write`
+  only in the publish job.
+- There is no automatic downgrade. A broken release is replaced by a new patch
+  version.
+- Optional Windows Authenticode and macOS Developer ID/notarization
+  certificates are separate from the updater signature. Their absence is not a
+  vulnerability; unsigned builds may show SmartScreen or Gatekeeper warnings.
+- If you suspect the signing key, a release asset or `latest.json` has been
+  compromised, report it through the private advisory link above and include
+  the affected tag and artifact name. Do not open a public issue with key
+  material or a working exploit.
+
+See [docs/releasing.md](docs/releasing.md) for the operational procedure.
+
 ## Disclosure process
 
 - Reports are handled on a best-effort basis. There is no SLA and no bug

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -8,6 +8,8 @@ import { PeopleScreen } from "@/features/people/PeopleScreen";
 import { Onboarding } from "@/features/settings/Onboarding";
 import { SettingsScreen } from "@/features/settings/SettingsScreen";
 import { useSettingsStore } from "@/features/settings/useSettingsStore";
+import { UpdateBanner } from "@/features/updates/UpdateBanner";
+import { useUpdateStore } from "@/features/updates/useUpdateStore";
 import { supportedLanguages, type Language } from "@/i18n";
 import { useAppStore, type AppView } from "@/stores/useAppStore";
 
@@ -32,6 +34,9 @@ function App() {
   const loadRuntime = useMeetingsStore((state) => state.loadRuntime);
   const settings = useSettingsStore((state) => state.settings);
   const loadSettings = useSettingsStore((state) => state.loadSettings);
+  const checkForUpdates = useUpdateStore((state) => state.check);
+  const autoCheckStarted = useRef(false);
+  const settingsReady = settings !== null;
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -41,6 +46,19 @@ function App() {
     void loadRuntime();
     void loadSettings();
   }, [loadRuntime, loadSettings]);
+
+  useEffect(() => {
+    // One background check per launched production build. Development and
+    // tests never reach GitHub on startup; manual checks stay available.
+    if (!import.meta.env.PROD || !settingsReady || autoCheckStarted.current) {
+      return;
+    }
+    autoCheckStarted.current = true;
+    const timer = window.setTimeout(() => {
+      void checkForUpdates({ silent: true });
+    }, 5000);
+    return () => window.clearTimeout(timer);
+  }, [checkForUpdates, settingsReady]);
 
   const footer = !runtime
     ? t("footer.notConfigured")
@@ -96,6 +114,8 @@ function App() {
             </Button>
           ))}
         </nav>
+
+        <UpdateBanner />
 
         <div className="flex-1">
           {view === "meetings" ? (

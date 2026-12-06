@@ -51,9 +51,11 @@ The default speaker-embedding model, when local diarization is configured, is
 The current application build uses Tauri, React, SQLite (public domain, bundled
 through `rusqlite`), the `reqwest` HTTP client with `rustls` and `ring`
 (MIT/Apache-2.0/ISC), ONNX Runtime loaded dynamically through `ort`
-(MIT/Apache-2.0), `uuid` (Apache-2.0 OR MIT) for meeting identifiers, and
-`tauri-plugin-dialog` (MIT OR Apache-2.0) for the native file-open dialog.
-Other libraries are listed in `THIRD_PARTY_LICENSES.md`. The Tauri asset
+(MIT/Apache-2.0), `uuid` (Apache-2.0 OR MIT) for meeting identifiers,
+`tauri-plugin-dialog` (MIT OR Apache-2.0) for the native file-open dialog, and
+`tauri-plugin-updater`/`tauri-plugin-process` (MIT OR Apache-2.0) for signed
+updates from GitHub Releases and restarting the app. Other libraries are
+listed in `THIRD_PARTY_LICENSES.md`. The Tauri asset
 protocol is used for local audio playback and is scoped to the application's
 `audio/` directory.
 Audio import invokes the user's system `ffmpeg` and `ffprobe`

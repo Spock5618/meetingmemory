@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import { check as checkForUpdates } from "@tauri-apps/plugin-updater";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -114,8 +115,13 @@ vi.mock("@/features/settings/api", () => ({
   migrateEmbeddingModel: vi.fn(),
 }));
 
+const checkForUpdatesMock = checkForUpdates as unknown as ReturnType<
+  typeof vi.fn
+>;
+
 describe("App", () => {
   beforeEach(async () => {
+    vi.clearAllMocks();
     localStorage.clear();
     useAppStore.setState({ language: "ru", view: "meetings" });
     useMeetingsStore.setState(useMeetingsStore.getInitialState(), true);
@@ -153,6 +159,13 @@ describe("App", () => {
     expect(useAppStore.getState().language).toBe("en");
     expect(localStorage.getItem(LANGUAGE_STORAGE_KEY)).toBe("en");
     expect(document.documentElement.lang).toBe("en");
+  });
+
+  it("does not run the background update check in tests", async () => {
+    render(<App />);
+
+    expect(await screen.findByText("Пока нет встреч")).toBeInTheDocument();
+    expect(checkForUpdatesMock).not.toHaveBeenCalled();
   });
 
   it("switches between meetings and people", async () => {

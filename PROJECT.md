@@ -262,6 +262,19 @@ protocol со scope `$APPDATA/audio/**`. Причины — ADR 0006.
 `ClusterEditResult` или свежий `MeetingDetail`. Причины —
 `docs/adr/0009-cluster-edits-in-rust.md`.
 
+Автообновление (TASK-021) — инфраструктурный плагин, а не бизнес-логика:
+`tauri-plugin-updater` и `tauri-plugin-process` подключены в Rust и JS,
+capabilities ограничены `updater:allow-check`,
+`updater:allow-download-and-install` и `process:allow-restart`. Вызовы
+инкапсулированы в `src/features/updates/`: raw-объект `Update`, `rawJson`, URL
+и подпись не покидают модуль, release notes очищаются и рендерятся как plain
+text, ошибки маппятся в стабильные коды. Канал — GitHub Releases с
+`latest.json`, endpoint из `tauri.conf.json`, подпись minisign обязательна;
+приватный ключ и пароль — только в GitHub Actions secrets. Автопроверка
+выполняется один раз за запуск только в production, ручная — в настройках;
+установка при активном job требует подтверждения, очередь восстанавливается
+через `recover_interrupted`. Новых Rust-команд, миграций и настроек нет.
+
 ### Пайплайн
 
 1. **Импорт** — ffmpeg приводит к mono/16 kHz WAV.
@@ -987,6 +1000,16 @@ cleanup; таймер монотонный, `now` — канонический R
   и не кэшируется; согласие на отправку аудио по-прежнему проверяется в
   `start_meeting`.
 
+- TASK-021 уточняет приватность обновлений: автопроверка идёт только за
+  публичным `latest.json` в GitHub Releases и не отправляет аудио, ID встреч,
+  имена, эмбеддинги, настройки или телеметрию. Подпись бандла проверяется
+  встроенным публичным ключом; неподписанный или подменённый артефакт
+  отклоняется. Приватный ключ, пароль и сертификаты не попадают в git, логи и
+  артефакты; WebView не получает raw-объект `Update`, URL, подпись или
+  `rawJson`. Заметки о релизе — недоверенный plain text с лимитом длины и без
+  HTML/Markdown-исполнения. Установка поверх активной очереди требует
+  подтверждения, а очередь восстанавливается при следующем запуске. Откат —
+  только новой версией, без автоматического downgrade.
 - TASK-020 уточняет приватность: URL ASR виден только на экране настроек
   (`SettingsView.asr.baseUrl`, без credentials/query/fragment), API-ключ
   никогда не сериализуется и хранится только в OS keychain. Удалённый
@@ -1110,6 +1133,15 @@ UI, команды и очередь не входили.
   TASK-006; сейчас DCO проверяется вручную по `Signed-off-by`.
 - Подпись updater обязательна; Apple notarization / Windows signing —
   опционально.
+- TASK-021: `.github/workflows/release.yml` запускается только на тег `v*` и
+  вручную, сначала выполняет `verify` (`npm run ci` с `version:check`,
+  `cargo fmt`/`clippy`/`check`/`test`), затем собирает Windows x64, Linux x64,
+  macOS arm64 и x64 через `tauri-action`, создаёт **draft**-релиз с updater
+  `.sig` и `latest.json` для четырёх платформ; `contents: write` есть только у
+  publish-job, secrets не доступны fork-PR. `bundle.createUpdaterArtifacts`,
+  `plugins.updater.pubkey`, `npm run version:check` и `docs/releasing.md`
+  входят в TASK-021; Linux arm64, `.deb`/`.rpm` как канал обновления,
+  бандлинг ресурсов и winget/brew — TASK-022.
 
 ### Распространение
 
@@ -1168,9 +1200,14 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 миграцию `active_model` с пересчётом профилей, retention preview/apply и
 периодический cleanup в worker, а также metadata-only проверка ASR-endpoint,
 селект реально доступных моделей, ручной fallback и селект языка из
-TASK-020b. Следующий шаг — TASK-021 (автообновление и подпись); задания
-TASK-020 и TASK-020b — `tasks/TASK-020-onboarding-settings-models.md` и
-`tasks/TASK-020b-asr-model-discovery.md`.
+TASK-020b. TASK-021 добавил подписанные автообновления, GitHub Releases,
+draft-релизный workflow, `latest.json`, `version:check` и
+`docs/releasing.md`. Следующий шаг — TASK-022 (сборки трёх платформ, arm64
+Linux, бандлинг ONNX Runtime/моделей/ffmpeg и winget/brew); задания
+TASK-020, TASK-020b и TASK-021 —
+`tasks/TASK-020-onboarding-settings-models.md`,
+`tasks/TASK-020b-asr-model-discovery.md` и
+`tasks/TASK-021-auto-update-signing.md`.
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
@@ -1188,7 +1225,7 @@ TASK-020 и TASK-020b — `tasks/TASK-020-onboarding-settings-models.md` и
 |---|---|---|
 | TASK-020 | IMPL: онбординг, настройки, выбор моделей — DONE | `tasks/TASK-020-onboarding-settings-models.md`, первый запуск |
 | TASK-020b | IMPL: подключение ASR и выбор модели из доступных — DONE | `tasks/TASK-020b-asr-model-discovery.md`, `/models` probe и селект |
-| TASK-021 | IMPL: автообновление + подпись | обновления |
+| TASK-021 | IMPL: автообновление + подпись — DONE | `tasks/TASK-021-auto-update-signing.md`, подписанные обновления |
 | TASK-022 | IMPL: сборки трёх платформ + winget/brew | установка |
 | TASK-023 | QA: smoke на Win/macOS/Linux | чеклист |
 | TASK-024 | RELEASE: v0.1.0 | публичный релиз |
@@ -1336,3 +1373,4 @@ TASK-020 и TASK-020b — `tasks/TASK-020-onboarding-settings-models.md` и
 | 2026-12-05 | TASK-018: управление кластерами (ADR 0009) — Rust `identity/clusters` (merge 2–16 кластеров, `prepare_split`/`apply_split`, unmatch по §7.3), `Diarizer::embed_ranges` с окнами и честным quality, `align::reassign_segments`, репозиторные методы supersede/relabel/insert/delete, команды `merge_speakers`/`split_speaker`/`unmatch_speaker`, `SpeakerView.turns` и `ClusterEditResult`, UI выбора/диалогов merge/split/unmatch, `refreshIfLoaded`, фильтрация `superseded` в повторе очереди, RU/EN и тесты; экспорт, настройки, undo и хранение сегментных эмбеддингов не входили |
 | 2026-12-06 | TASK-019: экспорт (ADR 0010) — Rust-модуль `export` собирает `transcript.json` v1 и детерминированный `transcript.md` из одного снимка БД, миграция v3 с `meetings.diarization_model`/`diarization_version` и запись провенанса в пайплайне, гейты `ready`/`meeting_busy`, исключение `superseded`, проверки ссылок/слов/моделей, атомарная запись пары файлов только под фиксированными именами, команда `export_meeting` с выбором каталога через `dialog:allow-open`, DTO `ExportResult`, кнопка «Экспорт» и RU/EN; импорт старых транскриптов, настройки, `tauri-plugin-fs`, `dialog:allow-save`, LLM и облако не входили |
 | 2026-12-06 | TASK-020b: подключение ASR и выбор модели — metadata-only `GET {base}/models` (без аудио, job, SQLite и keychain), безопасные коды `asr_probe_failed`/`asr_probe_unauthorized`/`asr_probe_unsupported`, селект реально доступных моделей с сохранением отсутствующей модели и ручным fallback, селект языка и обновлённый онбординг; remote probe разрешён без аудио-согласия, список моделей не сохраняется, бандлинг моделей — TASK-022 |
+| 2026-12-06 | TASK-021: автообновление и подпись — официальные `tauri-plugin-updater`/`tauri-plugin-process` (Rust + JS), capabilities `updater:allow-check`/`updater:allow-download-and-install`/`process:allow-restart`, `bundle.createUpdaterArtifacts`, публичный minisign-ключ и GitHub `latest.json`, feature `updates` с баннером/прогрессом/настройками, автопроверка только в production, stable-коды без raw-текста и plain-text release notes, `scripts/check-version.mjs` и `npm run version:check`, tag-only release workflow с draft-релизом, `.sig` и четырьмя платформами, опциональные macOS/Windows signing-хуки, `docs/releasing.md`; приватный ключ только в GitHub secrets, бандлинг/arm64/winget/brew — TASK-022 |

@@ -210,7 +210,11 @@
     "invalid_retention_days": "The audio retention value is invalid.",
     "invalid_identity_settings": "The identity thresholds are invalid.",
     "model_already_active": "This model is already active.",
-    "asr_build_failed": "The saved ASR configuration could not be loaded. Check the endpoint and model."
+    "asr_build_failed": "The saved ASR configuration could not be loaded. Check the endpoint and model.",
+    "update_check_failed": "Could not check for updates. Check the network connection and try again.",
+    "update_download_failed": "Could not download the update. Check the connection and try again.",
+    "update_install_failed": "Could not install the update. Try again or check write permissions.",
+    "update_restart_failed": "Could not restart the app. Close and open it manually."
   },
   "format": {
     "untitled": "Untitled",
@@ -409,6 +413,34 @@
       "activeJobs": "Active jobs",
       "modelListNotStored": "The ASR model list is not saved: request it with the “Check connection” button."
     }
+  },
+  "updates": {
+    "title": "Updates",
+    "currentVersion": "Current version",
+    "notChecked": "Updates have not been checked yet.",
+    "check": "Check for updates",
+    "checking": "Checking for updates…",
+    "upToDate": "You have the latest version.",
+    "available": "An update is available.",
+    "availableVersion": "Version {{version}} is available.",
+    "download": "Download and install",
+    "downloading": "Downloading the update…",
+    "install": "Install",
+    "installing": "Installing the update…",
+    "restartRequired": "The update is installed. Restart the app.",
+    "restartNow": "Restart now",
+    "later": "Later",
+    "retry": "Retry",
+    "dismiss": "Hide for this version",
+    "details": "Details",
+    "releaseNotes": "What changed",
+    "activeJobWarning": "A recording is being processed. Installing will close the app and interrupt it; the queue resumes on the next launch.",
+    "githubNotice": "The app contacts GitHub Releases only for the public latest.json and never sends audio, names or embeddings.",
+    "progressLabel": "Update download progress",
+    "downloadedOf": "Downloaded {{downloaded}} of {{total}}",
+    "downloaded": "Downloaded {{downloaded}}",
+    "percent": "{{percent}}%",
+    "error": "The app could not be updated."
   },
   "onboarding": {
     "title": "First run",

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { UpdaterSection } from "@/features/updates/UpdaterSection";
 
 import { AsrForm } from "./AsrForm";
 import { DiagnosticsSection } from "./DiagnosticsSection";
@@ -76,6 +77,7 @@ export function SettingsScreen() {
       <ModelsSection settings={settings} />
       <IdentitySection settings={settings} />
       <DiagnosticsSection settings={settings} />
+      <UpdaterSection settings={settings} />
     </section>
   );
 }

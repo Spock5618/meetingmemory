@@ -25,13 +25,16 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "i18n:check": "node scripts/check-i18n.mjs",
-    "ci": "npm run lint && npm run typecheck && npm run test && npm run i18n:check && npm run build",
+    "version:check": "node scripts/check-version.mjs",
+    "ci": "npm run lint && npm run typecheck && npm run test && npm run i18n:check && npm run version:check && npm run build",
     "tauri": "tauri"
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.5.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "i18next": "^27.2.10",

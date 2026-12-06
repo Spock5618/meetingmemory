@@ -13,7 +13,9 @@ data/
 __pycache__/
 .idea/
 
-# secrets
+# secrets and machine-specific signing configuration
+.tauri/
+src-tauri/tauri.windows.conf.json
 *.pem
 *.key
 *.p12
