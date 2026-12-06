@@ -127,3 +127,19 @@ duration_ms=22049 turns=4 clusters=2 dim=256 segmentation_ms=473 total_ms=899  o
 | 2026-12-06 | TASK-022g | Реализация закоммичена, smoke со встроенным ORT 1.23.2 зелёный (turns=4, clusters=2) | `f8259cc` |
 | 2026-12-06 | TASK-022g | Ревью: major про host-проверку `assets:verify` (общий `dest` у arm64/x86_64) исправлен, добавлены тесты и addendum ADR 0012 | `932b281` |
 | 2026-12-06 | TASK-022g | Влита в `task/022c` для ручной проверки Whisper + диаризации вместе | `c97c2cc` |
+
+## Объединённая проверка `task/022c` + `task/022g` (Linux x64)
+
+После merge `022g` в `022c` прогнано на одном дереве:
+
+- `npm run ci` — exit 0, 125 frontend-тестов, i18n, assets, build;
+- `cargo fmt/clippy/check` — exit 0; `cargo test --all-targets` — 404 passed, 0 failed, 4 ignored;
+- `npm run assets:verify` — exit 0; `git diff --check` — exit 0;
+- `real_models_smoke` со встроенным ORT 1.23.2 — `turns=4 clusters=2 dim=256`, ok;
+- `real_engine_smoke` с staged `whisper-cli` и моделью `whisper-small` на том же
+  файле — ok (6,07 с);
+- `manual_small_model_flow_with_staged_engine` — save без модели → активация →
+  транскрипция, ok.
+
+Живое окно (`npm run dev:local`) на этом дереве ещё не проверялось
+пользователем.
