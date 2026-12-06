@@ -118,7 +118,7 @@ real meeting data, names, or audio are shown in the repository.*
   The **ASR adapter** for OpenAI-compatible endpoints talks over `reqwest` and
   `rustls`/ring. **ONNX Runtime**
   (`ort`, loaded dynamically) runs pyannote segmentation and WeSpeaker
-  embeddings for diarization. Release builds bundle ONNX Runtime 1.22 and the
+  embeddings for diarization. Release builds bundle ONNX Runtime 1.23 and the
   two base models; CAM++ and ERes2NetV2 are downloaded only when the user asks
   in Settings, with a license confirmation and SHA-256 verification. The
   **Rust identity
