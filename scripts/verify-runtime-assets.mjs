@@ -88,6 +88,7 @@ export function verifyRuntimeAssets({
   root = REPO_ROOT,
   manifestPath = path.join(root, "packaging", "runtime-assets.json"),
   cargoPath = path.join(root, "src-tauri", "Cargo.toml"),
+  host = null,
 } = {}) {
   const errors = [];
   const manifest = loadManifest(manifestPath);
@@ -114,22 +115,21 @@ export function verifyRuntimeAssets({
         errors.push(`staged model ${model.id}: ${result.reason}`);
       }
     }
-    // Targets share a destination name (for example libonnxruntime.so on
-    // x64 and arm64 Linux), so accept the staged file when it matches any
-    // target that uses the same destination.
-    const host = hostTarget();
-    const entries = Object.entries(manifest.onnxruntime.targets);
-    const hostEntry = manifest.onnxruntime.targets[host];
+    // The staged library must match the host target exactly. Several targets
+    // share a destination name (for example libonnxruntime.so on x64 and arm64
+    // Linux, libonnxruntime.dylib on both macOS architectures), so accepting
+    // any target with the same `dest` would let a library for another CPU
+    // architecture pass verification.
+    const target = host ?? hostTarget();
+    const hostEntry = manifest.onnxruntime.targets[target];
     if (hostEntry) {
       const file = assetPath(root, `resources/${hostEntry.dest}`, "resources/ort/");
-      const candidates = entries.filter(([, entry]) => entry.dest === hostEntry.dest);
-      const present = candidates.some(
-        ([, entry]) =>
-          verifyFile(file, { sha256: entry.fileSha256, size: entry.fileSize }).ok,
-      );
-      const missing = verifyFile(file, { sha256: hostEntry.fileSha256 }).reason === "missing";
-      if (!present && !missing) {
-        errors.push(`staged ONNX Runtime ${host}: does not match any pinned target`);
+      const result = verifyFile(file, {
+        sha256: hostEntry.fileSha256,
+        size: hostEntry.fileSize,
+      });
+      if (result.reason !== "missing" && !result.ok) {
+        errors.push(`staged ONNX Runtime ${target}: ${result.reason}`);
       }
     }
   }
