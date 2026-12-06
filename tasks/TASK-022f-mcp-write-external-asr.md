@@ -79,3 +79,17 @@ cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 # агент: import_audio -> submit_transcript -> get_job -> get_transcript
 # проверить ретрай, неверные таймкоды, экспорт
 ```
+
+## Prompt для нового чата
+
+```text
+Прочитай AGENTS.md, PROJECT.md, tasks/TASK-022f-mcp-write-external-asr.md,
+tasks/TASK-022e-mcp-read-only.md, tasks/TASK-013-queue-jobs-retries.md и
+tasks/TASK-019-export-json-markdown.md. Выполни TASK-022f: добавь MCP write
+и внешний ASR через ingest_transcript.
+
+Сделай миграцию v4, job external_transcript, валидацию слов и сегментов,
+лимиты и безопасные пути. Write-инструменты MCP по умолчанию выключены.
+Ретрай не должен повторно вызывать ASR. Не меняй диаризацию, matching и
+формат экспорта. Платных функций нет.
+```

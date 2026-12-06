@@ -1243,7 +1243,7 @@ TASK-022b приостановлена, затем TASK-023 (smoke на Windows/
 TASK-024 (v0.1.0). Платных функций в проекте нет.
 
 Задания TASK-020, TASK-020b, TASK-021, TASK-022, TASK-022b, TASK-022c,
-TASK-022d, TASK-022e и TASK-022f —
+TASK-022d, TASK-022e, TASK-022f, TASK-023 и TASK-024 —
 `tasks/TASK-020-onboarding-settings-models.md`,
 `tasks/TASK-020b-asr-model-discovery.md`,
 `tasks/TASK-021-auto-update-signing.md`,
@@ -1251,8 +1251,10 @@ TASK-022d, TASK-022e и TASK-022f —
 `tasks/TASK-022b-release-smoke.md`,
 `tasks/TASK-022c-local-whisper.md`,
 `tasks/TASK-022d-asr-api.md`,
-`tasks/TASK-022e-mcp-read-only.md` и
-`tasks/TASK-022f-mcp-write-external-asr.md`.
+`tasks/TASK-022e-mcp-read-only.md`,
+`tasks/TASK-022f-mcp-write-external-asr.md`,
+`tasks/TASK-023-final-smoke.md` и
+`tasks/TASK-024-release-v0.1.0.md`.
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 

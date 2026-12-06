@@ -59,3 +59,16 @@ npm run dev:local
 # настроить custom endpoint, проверить соединение, обработать встречу,
 # сменить режим на локальный и обратно
 ```
+
+## Prompt для нового чата
+
+```text
+Прочитай AGENTS.md, PROJECT.md, tasks/TASK-022d-asr-api.md,
+tasks/TASK-020-onboarding-settings-models.md,
+tasks/TASK-020b-asr-model-discovery.md и tasks/TASK-009-asr-adapter.md.
+Выполни TASK-022d: сделай API-режим ASR полноценным выбором пользователя.
+Переиспользуй существующие настройки, keychain, проверку соединения и
+GET /models. Добавь пресеты, custom OpenAI-совместимый endpoint, язык и
+явное согласие на отправку аудио; отзыв согласия отменяет активные задания.
+Не меняй схему БД, пайплайн и формат экспорта. Платных функций нет.
+```
