@@ -166,7 +166,6 @@ duration_ms=22049 turns=4 clusters=2 dim=256 segmentation_ms=473 total_ms=899  o
 |---|---|---|---|
 | 2026-12-06 | UX-000 | Пользователь прошёл сквозной сценарий: созвон распознан локальным Whisper. Собраны 8 замечаний, приоритеты P0–P2 | `tasks/UX-000-feedback-log.md` |
 | 2026-12-06 | UX-001 | Заведена P0-задача: 4 спикера → ~50 кластеров | `tasks/UX-001-over-clustering.md` |
-
 | 2026-12-06 | TASK-022c | DONE: слита в `main` (`merge 0275e5d`), CI на `main` зелёный | `0275e5d` |
 | 2026-12-06 | TASK-022g | DONE: слита в `main` вместе с 022c | `0275e5d` |
 | 2026-12-06 | UX-001 | IN_PROGRESS: ветка `ux/over-clustering`, этап диагностики | — |
