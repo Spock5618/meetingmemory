@@ -1,0 +1,11 @@
+[package]
+name = "asr-engine-probe"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+# Spike only: not a product dependency. See docs/adr/0013-local-asr-engine.md.
+[dependencies]
+hound = "3"
+whisper-rs = "=0.16.0"
+whisper-rs-sys = "=0.15.0"

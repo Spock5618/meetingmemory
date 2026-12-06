@@ -131,3 +131,14 @@
   LGPL ffmpeg. Это описано в `THIRD_PARTY_LICENSES.md`.
 - Пользователь получает офлайн-первый запуск с базовыми моделями и осознанную
   загрузку альтернатив вместо «звонящего домой» клиента.
+
+## 4. Addendum — TASK-022g (2026-12-06)
+
+Пункт 3 фиксировал `1.22.0`/`api-22` на момент TASK-022. TASK-022g обновил
+пин до ONNX Runtime **1.23.2** и feature `ort` до **`api-23`**: диаризация
+просит `GraphOptimizationLevel::Level3` (`ORT_ENABLE_LAYOUT = 3`), а этот
+уровень появился только в 1.23, и runtime обязан совпадать с feature крейта.
+macOS больше не использует universal2: arm64 и x86_64 колёса запинены
+отдельно. `npm run assets:verify` проверяет, что `onnxruntime.apiVersion`
+совпадает с `api-NN` в `src-tauri/Cargo.toml`, а `major.minor` версии ORT
+соответствует `apiVersion`. Историческая часть выше не переписана.

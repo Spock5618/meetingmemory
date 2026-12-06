@@ -163,6 +163,9 @@ pub struct ClusterEditResult {
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeStatus {
     pub asr_configured: bool,
+    pub local_asr_configured: bool,
+    pub asr_engine_available: bool,
+    pub active_asr_model: Option<String>,
     pub diarizer_configured: bool,
     pub asr_mode: AsrMode,
     pub asr_consent_required: bool,
@@ -177,6 +180,34 @@ pub struct RuntimeStatus {
     pub app_version: String,
 }
 
+/// Safe metadata for one downloadable Whisper model.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AsrModelOptionView {
+    pub id: String,
+    pub label: String,
+    pub version: String,
+    pub size_bytes: u64,
+    pub license: String,
+    pub languages: Vec<String>,
+    pub ram_mb: u32,
+    pub speed_rtf: f64,
+    pub installed: bool,
+    pub corrupt: bool,
+    pub active: bool,
+    pub downloadable: bool,
+    pub bundled: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AsrModelsView {
+    pub engine_version: String,
+    pub engine_available: bool,
+    pub active: Option<String>,
+    pub models: Vec<AsrModelOptionView>,
+}
+
 /// Location of the effective ASR configuration.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -186,6 +217,7 @@ pub struct SettingsView {
     pub retention: RetentionSettingsView,
     pub identity: IdentitySettingsView,
     pub models: ModelsView,
+    pub asr_models: AsrModelsView,
     pub diagnostics: DiagnosticsView,
 }
 

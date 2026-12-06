@@ -8,6 +8,7 @@
 import path from "node:path";
 
 import { buildFfmpeg } from "./lib/ffmpeg.mjs";
+import { buildWhisper } from "./lib/whisper.mjs";
 import {
   REPO_ROOT,
   assetPath,
@@ -28,7 +29,7 @@ function usage() {
       "",
       "Options:",
       "  --target <triple>   target triple (default: host)",
-      "  --only <list>       comma separated: models,ort,ffmpeg",
+      "  --only <list>       comma separated: models,ort,ffmpeg,whisper",
       "  --all-models        also fetch downloadable (not bundled) models",
       "  --check             verify outputs without downloading anything",
       "  --clean             remove caches and staged runtime assets",
@@ -86,11 +87,11 @@ export function parseArgs(argv) {
 
 function selected(options) {
   if (!options.only) {
-    return new Set(["models", "ort", "ffmpeg"]);
+    return new Set(["models", "ort", "ffmpeg", "whisper"]);
   }
   const values = options.only.split(",").map((value) => value.trim());
   for (const value of values) {
-    if (!["models", "ort", "ffmpeg"].includes(value)) {
+    if (!["models", "ort", "ffmpeg", "whisper"].includes(value)) {
       throw new Error(`unknown asset group: ${value}`);
     }
   }
@@ -100,6 +101,7 @@ function selected(options) {
 function clean(root) {
   rmSync(path.join(root, ".cache", "runtime-assets"), { recursive: true, force: true });
   rmSync(path.join(root, ".cache", "ffmpeg-build"), { recursive: true, force: true });
+  rmSync(path.join(root, ".cache", "whisper-build"), { recursive: true, force: true });
   rmSync(path.join(root, "src-tauri", "resources", "models"), { recursive: true, force: true });
   rmSync(path.join(root, "src-tauri", "resources", "ort"), { recursive: true, force: true });
   rmSync(path.join(root, "src-tauri", "resources", "ffmpeg-build-info.json"), { force: true });
@@ -111,7 +113,7 @@ function clean(root) {
     "aarch64-apple-darwin",
     "x86_64-apple-darwin",
   ]) {
-    for (const name of ["ffmpeg", "ffprobe"]) {
+    for (const name of ["ffmpeg", "ffprobe", "meetingmemory-whisper"]) {
       rmSync(path.join(binaries, `${name}-${target}`), { force: true });
       rmSync(path.join(binaries, `${name}-${target}.exe`), { force: true });
     }
@@ -220,6 +222,15 @@ export async function main(argv = process.argv.slice(2)) {
       manifest,
       target,
       cacheDir,
+      check: options.check,
+    });
+  }
+
+  if (groups.has("whisper")) {
+    await buildWhisper({
+      root: options.root,
+      manifest,
+      target,
       check: options.check,
     });
   }

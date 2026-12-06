@@ -145,6 +145,9 @@ export type AsrMode = "local" | "remote" | "not_configured";
 
 export interface RuntimeStatus {
   asrConfigured: boolean;
+  localAsrConfigured: boolean;
+  asrEngineAvailable: boolean;
+  activeAsrModel: string | null;
   diarizerConfigured: boolean;
   asrMode: AsrMode;
   asrConsentRequired: boolean;
@@ -166,6 +169,18 @@ export const uiErrorCodes = [
   "job_already_active",
   "job_not_cancellable",
   "asr_not_configured",
+  "asr_engine_missing",
+  "asr_engine_failed",
+  "asr_timeout",
+  "asr_cancelled",
+  "asr_audio_invalid",
+  "asr_model_missing",
+  "asr_model_corrupt",
+  "asr_model_already_installed",
+  "asr_model_not_downloadable",
+  "asr_model_in_progress",
+  "asr_model_download_cancelled",
+  "asr_model_download_failed",
   "diarizer_not_configured",
   "source_not_found",
   "source_not_file",

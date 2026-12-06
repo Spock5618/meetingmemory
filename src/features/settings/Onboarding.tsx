@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 
 import { AsrForm } from "./AsrForm";
+import { LocalWhisperSection } from "./LocalWhisperSection";
 import { useSettingsStore } from "./useSettingsStore";
 
 const STEPS = ["privacy", "asr", "models", "retention", "done"] as const;
@@ -106,6 +107,10 @@ export function Onboarding() {
               <p className="text-sm text-muted-foreground">
                 {t("onboarding.models.releaseNotice")}
               </p>
+              <p className="text-sm text-muted-foreground">
+                {t("onboarding.models.whisperHint")}
+              </p>
+              <LocalWhisperSection settings={settings} activateLocal />
               <ul className="flex flex-col gap-2 text-sm">
                 <li className="rounded-lg border p-3">
                   {settings.models.segmentation.label} ·{" "}

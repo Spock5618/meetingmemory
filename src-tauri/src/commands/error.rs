@@ -18,6 +18,10 @@ use crate::settings::SettingsError;
 use crate::settings::models_download::ModelDownloadError;
 
 /// Stable `snake_case` code returned by every command.
+///
+/// `asr_*` variants are also stored as strings in `jobs.error`; the meeting
+/// card matches those strings against the same i18n key instead of receiving
+/// the raw English `Display` text.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UiErrorCode {
@@ -27,6 +31,18 @@ pub enum UiErrorCode {
     JobAlreadyActive,
     JobNotCancellable,
     AsrNotConfigured,
+    AsrEngineMissing,
+    AsrEngineFailed,
+    AsrTimeout,
+    AsrCancelled,
+    AsrAudioInvalid,
+    AsrModelMissing,
+    AsrModelCorrupt,
+    AsrModelAlreadyInstalled,
+    AsrModelNotDownloadable,
+    AsrModelInProgress,
+    AsrModelDownloadCancelled,
+    AsrModelDownloadFailed,
     DiarizerNotConfigured,
     SourceNotFound,
     SourceNotFile,
@@ -208,6 +224,9 @@ impl UiError {
             | SettingsError::InvalidAsrModel
             | SettingsError::InvalidLanguage
             | SettingsError::AsrBuildFailed => UiErrorCode::InvalidAsrConfig,
+            SettingsError::AsrEngineMissing => UiErrorCode::AsrEngineMissing,
+            SettingsError::AsrModelMissing => UiErrorCode::AsrModelMissing,
+            SettingsError::AsrModelCorrupt => UiErrorCode::AsrModelCorrupt,
             SettingsError::InvalidRetention => UiErrorCode::InvalidRetentionDays,
             SettingsError::InvalidIdentitySettings => UiErrorCode::InvalidIdentitySettings,
             SettingsError::SecretStoreUnavailable => UiErrorCode::SecretStoreUnavailable,
@@ -231,6 +250,18 @@ impl UiError {
             ModelDownloadError::Cancelled => UiErrorCode::ModelDownloadCancelled,
             ModelDownloadError::ChecksumMismatch => UiErrorCode::ModelChecksumMismatch,
             ModelDownloadError::Failed => UiErrorCode::ModelDownloadFailed,
+        };
+        Self::new(code)
+    }
+
+    pub fn from_asr_model_download(error: ModelDownloadError) -> Self {
+        let code = match error {
+            ModelDownloadError::AlreadyInstalled => UiErrorCode::AsrModelAlreadyInstalled,
+            ModelDownloadError::NotDownloadable => UiErrorCode::AsrModelNotDownloadable,
+            ModelDownloadError::InProgress => UiErrorCode::AsrModelInProgress,
+            ModelDownloadError::Cancelled => UiErrorCode::AsrModelDownloadCancelled,
+            ModelDownloadError::ChecksumMismatch => UiErrorCode::AsrModelCorrupt,
+            ModelDownloadError::Failed => UiErrorCode::AsrModelDownloadFailed,
         };
         Self::new(code)
     }

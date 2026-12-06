@@ -1,18 +1,22 @@
+pub mod catalog;
 mod client;
 mod config;
 mod error;
+pub mod local;
 mod probe;
 mod wire;
 
 #[cfg(test)]
 mod tests;
 
+pub use catalog::LOCAL_PROVIDER;
 pub use client::AsrClient;
 pub(crate) use client::install_crypto_provider;
 pub use config::{
     AsrConfig, ENV_API_KEY, ENV_LANGUAGE, ENV_MODEL, ENV_PROVIDER, ENV_URL, is_loopback_url,
 };
 pub use error::{AsrError, AsrResult};
+pub use local::{CancelFlag, ENV_WHISPER, LocalAsrClient, LocalAsrConfig, LocalAsrError};
 pub use probe::{AsrProbe, ProbeModels};
 
 use serde::{Deserialize, Serialize};

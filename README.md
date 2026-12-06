@@ -73,8 +73,8 @@ measured trade-offs.
 ## What v0.1 plans to include
 
 - Import of common audio/video recordings.
-- ASR through an OpenAI-compatible endpoint (a local endpoint is the primary
-  target).
+- Local offline ASR with whisper.cpp; OpenAI-compatible endpoints remain
+  available as an alternative.
 - Local diarization and speaker embeddings.
 - Matching against a local voice registry, producing stable `spk_XXXX` IDs.
 - A review screen to listen to a speaker excerpt, assign a name, and merge or
@@ -113,10 +113,12 @@ real meeting data, names, or audio are shown in the repository.*
   **`ffmpeg`/`ffprobe`** to normalize recordings to mono/16 kHz PCM WAV; release
   builds bundle a static LGPL pair as `meetingmemory-ffmpeg`/`meetingmemory-ffprobe`,
   and development falls back to `PATH`. The
-  **ASR adapter** talks to an OpenAI-compatible endpoint with `reqwest` and
-  `rustls`/ring and is disabled unless explicitly configured. **ONNX Runtime**
+  **local ASR client** runs a bundled static whisper.cpp 1.9.6 as an
+  `externalBin`; downloadable multilingual ggml models are verified by SHA-256.
+  The **ASR adapter** for OpenAI-compatible endpoints talks over `reqwest` and
+  `rustls`/ring. **ONNX Runtime**
   (`ort`, loaded dynamically) runs pyannote segmentation and WeSpeaker
-  embeddings for diarization. Release builds bundle ONNX Runtime 1.22 and the
+  embeddings for diarization. Release builds bundle ONNX Runtime 1.23 and the
   two base models; CAM++ and ERes2NetV2 are downloaded only when the user asks
   in Settings, with a license confirmation and SHA-256 verification. The
   **Rust identity
@@ -247,17 +249,29 @@ use stable codes and localized instructions instead of raw server text. A
 remote endpoint can be probed without audio consent; consent is still required
 to start processing.
 
-### Optional ASR endpoint
+### ASR: local Whisper or API
 
-The Rust ASR adapter is implemented. It stays disabled until an endpoint and
-model are configured in Settings, or set through the environment. Example for a
-local OpenAI-compatible server:
+Settings → ASR offers two modes. **Local Whisper** is the default on a fresh
+install and recommends `small`; it uses the bundled
+`meetingmemory-whisper` engine and a model downloaded on demand from the
+catalog (tiny, base, small, medium, large-v3-turbo, large-v3; `small` is
+recommended). Models are stored under app-data `models/asr/<id>.bin`; URLs,
+paths and hashes stay in Rust. Leading silence is compensated before word
+alignment. **OpenAI-compatible API** remains available; it stays disabled until
+an endpoint and model are configured in Settings or through the environment.
+For `npm run dev:local`, stage the bundled engine once with
+`npm run assets:fetch -- --only whisper`; otherwise local ASR reports
+`asr_engine_missing`.
+
+Example for a local OpenAI-compatible server:
 
 ```bash
 export MEETINGMEMORY_ASR_URL=http://127.0.0.1:8000/v1
 export MEETINGMEMORY_ASR_MODEL=whisper-1
 # optional: MEETINGMEMORY_ASR_LANGUAGE=ru
 # optional: MEETINGMEMORY_ASR_API_KEY=...  (memory only; never SQLite or logs)
+# optional local engine override: MEETINGMEMORY_WHISPER=/path/to/whisper-cli
+# optional: MEETINGMEMORY_WHISPER_THREADS=4
 npm run tauri dev
 ```
 

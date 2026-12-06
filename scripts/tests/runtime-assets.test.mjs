@@ -12,14 +12,41 @@ import {
   isSafeRelativePath,
   loadManifest,
   readArchiveMember,
+  REPO_ROOT,
   sha256Buffer,
   validateManifest,
 } from "../lib/runtime-assets.mjs";
+import {
+  parseCrateApiFeature,
+  validateOrtCompatibility,
+  verifyRuntimeAssets,
+} from "../verify-runtime-assets.mjs";
 
 const manifest = loadManifest();
 
 function clone() {
   return JSON.parse(JSON.stringify(manifest));
+}
+
+function temporaryRepo(value, dylib) {
+  const root = mkdtempSync(path.join(os.tmpdir(), "mm-verify-"));
+  mkdirSync(path.join(root, "packaging"), { recursive: true });
+  mkdirSync(path.join(root, "src-tauri", "resources", "ort"), { recursive: true });
+  writeFileSync(
+    path.join(root, "packaging", "runtime-assets.json"),
+    JSON.stringify(value),
+  );
+  writeFileSync(
+    path.join(root, "src-tauri", "Cargo.toml"),
+    readFileSync(path.join(REPO_ROOT, "src-tauri", "Cargo.toml")),
+  );
+  if (dylib) {
+    writeFileSync(
+      path.join(root, "src-tauri", "resources", "ort", "libonnxruntime.dylib"),
+      dylib,
+    );
+  }
+  return root;
 }
 
 describe("runtime asset manifest", () => {
@@ -72,6 +99,87 @@ describe("runtime asset manifest", () => {
   it("does not let staging escape src-tauri", () => {
     expect(() => assetPath("/tmp/repo", "../escape", "ort/")).toThrow();
     expect(() => assetPath("/tmp/repo", "ort/libonnxruntime.so", "ort/")).not.toThrow();
+  });
+});
+
+describe("ONNX Runtime and ort crate compatibility", () => {
+  const cargoToml = readFileSync(
+    path.join(REPO_ROOT, "src-tauri", "Cargo.toml"),
+    "utf8",
+  );
+
+  it("parses the api feature of the ort dependency", () => {
+    expect(parseCrateApiFeature(cargoToml)).toBe(manifest.onnxruntime.apiVersion);
+  });
+
+  it("accepts the pinned manifest with the current Cargo.toml", () => {
+    expect(validateOrtCompatibility(manifest, cargoToml)).toEqual([]);
+  });
+
+  it("rejects a runtime api that does not match the crate feature", () => {
+    const value = clone();
+    value.onnxruntime.apiVersion = 24;
+    value.onnxruntime.version = "1.24.0";
+    const errors = validateOrtCompatibility(value, cargoToml).join("\n");
+    expect(errors).toMatch(/api-23/);
+    expect(errors).toMatch(/same API version/);
+  });
+
+  it("rejects a runtime version that does not map to its apiVersion", () => {
+    const value = clone();
+    value.onnxruntime.version = "1.22.0";
+    const errors = validateOrtCompatibility(value, cargoToml).join("\n");
+    expect(errors).toMatch(/maps to API 22/);
+  });
+
+  it("rejects a Cargo.toml without an api feature", () => {
+    const errors = validateOrtCompatibility(
+      manifest,
+      'ort = { version = "=2.0.0-rc.15", features = ["std"] }\n',
+    ).join("\n");
+    expect(errors).toMatch(/api-NN/);
+  });
+});
+
+describe("staged runtime verification", () => {
+  it("fails when the manifest apiVersion disagrees with Cargo.toml", () => {
+    const value = clone();
+    value.onnxruntime.version = "1.22.0";
+    value.onnxruntime.apiVersion = 22;
+    const result = verifyRuntimeAssets({
+      root: temporaryRepo(value),
+      host: "x86_64-unknown-linux-gnu",
+    });
+    expect(result.ok).toBe(false);
+    expect(result.errors.join("\n")).toMatch(/api-23/);
+  });
+
+  it("rejects a macOS dylib staged for the other architecture", () => {
+    const value = clone();
+    const arm = Buffer.from("synthetic aarch64 onnxruntime dylib");
+    const intel = Buffer.from("synthetic x86_64 onnxruntime dylib");
+    for (const [target, bytes] of [
+      ["aarch64-apple-darwin", arm],
+      ["x86_64-apple-darwin", intel],
+    ]) {
+      value.onnxruntime.targets[target].fileSha256 = sha256Buffer(bytes);
+      value.onnxruntime.targets[target].fileSize = bytes.length;
+    }
+
+    const wrong = verifyRuntimeAssets({
+      root: temporaryRepo(value, intel),
+      host: "aarch64-apple-darwin",
+    });
+    expect(wrong.ok).toBe(false);
+    expect(wrong.errors.join("\n")).toMatch(
+      /staged ONNX Runtime aarch64-apple-darwin/,
+    );
+
+    const right = verifyRuntimeAssets({
+      root: temporaryRepo(value, arm),
+      host: "aarch64-apple-darwin",
+    });
+    expect(right.ok).toBe(true);
   });
 });
 

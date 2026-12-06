@@ -7,17 +7,11 @@ use serde::Deserialize;
 
 use crate::db::models::IdentitySettings;
 
-use super::asr::DEFAULT_PROVIDER;
-
-fn default_provider() -> String {
-    DEFAULT_PROVIDER.to_string()
-}
-
 /// Editable ASR fields. An empty `api_key` means "keep the stored key".
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AsrSettingsInput {
-    #[serde(default = "default_provider")]
+    #[serde(default)]
     pub provider: String,
     #[serde(default)]
     pub base_url: Option<String>,

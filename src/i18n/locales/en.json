@@ -220,7 +220,19 @@
     "model_download_in_progress": "This model is already being downloaded.",
     "model_download_cancelled": "The download was cancelled.",
     "model_download_failed": "Could not download the model. Check the network connection and try again.",
-    "model_checksum_mismatch": "The downloaded file failed the SHA-256 check and was discarded."
+    "model_checksum_mismatch": "The downloaded file failed the SHA-256 check and was discarded.",
+    "asr_engine_missing": "The local Whisper engine is missing. Reinstall the app or set MEETINGMEMORY_WHISPER.",
+    "asr_engine_failed": "The local Whisper engine failed. Try again or choose another model.",
+    "asr_timeout": "Local transcription exceeded the time limit.",
+    "asr_cancelled": "Local transcription was cancelled.",
+    "asr_audio_invalid": "The normalized WAV could not be read for local transcription.",
+    "asr_model_missing": "The Whisper model is not downloaded. Open settings and download a model.",
+    "asr_model_corrupt": "The Whisper model file is corrupt. Delete it and download it again.",
+    "asr_model_already_installed": "The model is already downloaded.",
+    "asr_model_not_downloadable": "This model cannot be downloaded.",
+    "asr_model_in_progress": "This model is already being downloaded.",
+    "asr_model_download_cancelled": "The model download was cancelled.",
+    "asr_model_download_failed": "The Whisper model could not be downloaded."
   },
   "format": {
     "untitled": "Untitled",
@@ -357,7 +369,10 @@
       "modeNotConfigured": "not configured",
       "sourceDatabase": "database",
       "sourceEnvironment": "environment",
-      "sourceNone": "none"
+      "sourceNone": "none",
+      "modeLabel": "Recognition mode",
+      "localProvider": "Local Whisper (offline)",
+      "apiProvider": "OpenAI-compatible API"
     },
     "retention": {
       "title": "Audio retention",
@@ -434,6 +449,37 @@
       "staleProfiles": "Stale profiles",
       "activeJobs": "Active jobs",
       "modelListNotStored": "The ASR model list is not saved: request it with the “Check connection” button."
+    },
+    "localAsr": {
+      "hint": "Whisper models are downloaded only when you ask. After downloading, audio is processed on this device.",
+      "engine": "whisper.cpp engine {{version}}",
+      "active": "Active model",
+      "installed": "Downloaded",
+      "notInstalled": "Not downloaded",
+      "corrupt": "File is corrupt",
+      "optionDetails": "{{size}} · ~{{ram}} MB RAM · RTF ≈ {{speed}}",
+      "downloadTitle": "Download {{model}}?",
+      "downloadBody": "The model file ({{size}}) will be downloaded. License: {{license}}.",
+      "confirmDownload": "Download",
+      "downloading": "Downloading {{model}}…",
+      "downloadProgress": "Download progress for {{model}}",
+      "cancelDownload": "Cancel",
+      "cancelling": "Cancelling…",
+      "downloadDone": "{{model}} has been downloaded.",
+      "retry": "Retry",
+      "delete": "Delete",
+      "confirmDelete": "Delete file?",
+      "download": "Download",
+      "modelNames": {
+        "whisper-tiny": "Whisper Tiny",
+        "whisper-base": "Whisper Base",
+        "whisper-small": "Whisper Small (recommended)",
+        "whisper-medium": "Whisper Medium",
+        "whisper-large-v3-turbo": "Whisper Large v3 Turbo",
+        "whisper-large-v3": "Whisper Large v3"
+      },
+      "cancelDownloadConfirm": "Do not download",
+      "cancelDelete": "Keep file"
     }
   },
   "updates": {
@@ -481,7 +527,8 @@
       "title": "Local models",
       "body": "Diarization and ONNX Runtime will be included in the release build, so there is nothing to choose.",
       "releaseNotice": "The dev build shows the current model status and a developer hint below.",
-      "devHint": "For development, set MEETINGMEMORY_DIARIZATION_SEGMENTATION_MODEL and MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL or place files in the models directory."
+      "devHint": "For development, set MEETINGMEMORY_DIARIZATION_SEGMENTATION_MODEL and MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL or place files in the models directory.",
+      "whisperHint": "For offline transcription download a Whisper model; start with Small."
     },
     "retention": {
       "title": "Audio retention",

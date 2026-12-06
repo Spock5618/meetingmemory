@@ -148,10 +148,11 @@ jobs:
           path: |
             .cache/runtime-assets
             .cache/ffmpeg-build
+            .cache/whisper-build
             src-tauri/resources/models
             src-tauri/resources/ort
             src-tauri/binaries
-          key: runtime-assets-${{ matrix.target }}-${{ hashFiles('packaging/runtime-assets.json', 'scripts/lib/ffmpeg.mjs', 'scripts/lib/runtime-assets.mjs') }}
+          key: runtime-assets-${{ matrix.target }}-${{ hashFiles('packaging/runtime-assets.json', 'scripts/lib/ffmpeg.mjs', 'scripts/lib/whisper.mjs', 'scripts/lib/runtime-assets.mjs') }}
 
       - name: Fetch runtime assets and build ffmpeg (Windows)
         if: runner.os == 'Windows'
@@ -161,12 +162,16 @@ jobs:
           MSYS2_PATH_TYPE: inherit
         run: npm run assets:fetch -- --target ${{ matrix.target }} --only models,ort,ffmpeg
 
+      - name: Build whisper engine (Windows)
+        if: runner.os == 'Windows'
+        run: npm run assets:fetch -- --target ${{ matrix.target }} --only whisper
+
       - name: Fetch runtime assets and build ffmpeg
         if: runner.os != 'Windows'
-        run: npm run assets:fetch -- --target ${{ matrix.target }} --only models,ort,ffmpeg
+        run: npm run assets:fetch -- --target ${{ matrix.target }} --only models,ort,ffmpeg,whisper
 
       - name: Verify staged runtime assets
-        run: npm run assets:fetch -- --check --target ${{ matrix.target }} --only models,ort,ffmpeg
+        run: npm run assets:fetch -- --check --target ${{ matrix.target }} --only models,ort,ffmpeg,whisper
 
       - name: Configure optional macOS signing
         if: startsWith(matrix.platform, 'macos')

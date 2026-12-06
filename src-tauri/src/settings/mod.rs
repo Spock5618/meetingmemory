@@ -16,7 +16,7 @@ mod tests;
 
 use std::collections::BTreeMap;
 
-use crate::asr::{AsrClient, ENV_API_KEY};
+use crate::asr::{AsrClient, ENV_API_KEY, LocalAsrClient, LocalAsrError};
 use crate::db::Database;
 use crate::db::models::{EmbeddingModel, IdentitySettings};
 use crate::db::settings::SettingsRepo;
@@ -27,6 +27,14 @@ pub use error::{SettingsError, SettingsResult};
 pub use input::{AsrSettingsInput, IdentitySettingsInput};
 pub use models::{ModelDefinition, ModelOption, ModelResolution};
 pub use models_download::{DownloadEvent, DownloadRegistry, ModelDownloadError};
+/// Persisted settings plus the built remote/local clients. A local build
+/// error is returned instead of failing the save.
+pub type SavedAsrSettings = (
+    AsrSettings,
+    Option<AsrClient>,
+    Result<Option<LocalAsrClient>, LocalAsrError>,
+);
+
 pub use secret::{
     ASR_API_KEY_ACCOUNT, KeyringSecretStore, MemorySecretStore, SECRET_SERVICE, SecretStore,
     SecretStoreError,
@@ -47,6 +55,8 @@ impl EnvSettings {
             crate::asr::ENV_MODEL,
             crate::asr::ENV_LANGUAGE,
             crate::asr::ENV_PROVIDER,
+            crate::asr::ENV_WHISPER,
+            crate::asr::local::ENV_THREADS,
             crate::diarize::ENV_SEGMENTATION_MODEL,
             crate::diarize::ENV_EMBEDDING_MODEL,
             crate::diarize::ENV_THREADS,
@@ -99,6 +109,7 @@ impl AppSettings {
             onboarding_completed: false,
             asr: AsrSettings {
                 provider: asr::DEFAULT_PROVIDER.to_string(),
+                model: Some(crate::asr::catalog::DEFAULT_MODEL_ID.to_string()),
                 ..AsrSettings::default()
             },
             retention_days: DEFAULT_AUDIO_RETENTION_DAYS,
@@ -155,17 +166,32 @@ pub fn save_asr(
     secrets: &dyn SecretStore,
     env: &EnvSettings,
     input: AsrSettingsInput,
-) -> SettingsResult<(AsrSettings, Option<AsrClient>)> {
+    app_data: &std::path::Path,
+) -> SettingsResult<SavedAsrSettings> {
     let provider = {
         let provider = input.provider.trim();
         if provider.is_empty() {
-            asr::DEFAULT_PROVIDER.to_string()
+            if input
+                .base_url
+                .as_deref()
+                .map(str::trim)
+                .is_some_and(|value| !value.is_empty())
+            {
+                "openai-compatible".to_string()
+            } else {
+                crate::asr::LOCAL_PROVIDER.to_string()
+            }
         } else {
             provider.to_string()
         }
     };
-    let base_url = normalize_optional(input.base_url);
-    let model = if base_url.is_some() {
+    let local_provider = provider == crate::asr::LOCAL_PROVIDER;
+    let base_url = if local_provider {
+        None
+    } else {
+        normalize_optional(input.base_url)
+    };
+    let model = if local_provider || base_url.is_some() {
         normalize_optional(input.model)
     } else {
         None
@@ -206,13 +232,17 @@ pub fn save_asr(
     let key = effective_key(secrets, env);
     candidate.api_key_set = key.is_some();
 
-    let client = match (&candidate.base_url, &candidate.model) {
-        (Some(_), Some(_)) => Some(
-            candidate
-                .build_client(key.as_deref())
-                .map_err(|_| SettingsError::AsrBuildFailed)?,
-        ),
-        _ => None,
+    let client = if candidate.is_local_whisper() {
+        None
+    } else {
+        match (&candidate.base_url, &candidate.model) {
+            (Some(_), Some(_)) => Some(
+                candidate
+                    .build_client(key.as_deref())
+                    .map_err(|_| SettingsError::AsrBuildFailed)?,
+            ),
+            _ => None,
+        }
     };
 
     db.with_conn(|conn| {
@@ -226,7 +256,16 @@ pub fn save_asr(
         Ok(())
     })?;
 
-    Ok((candidate, client))
+    let local_client = if candidate.is_local_whisper() {
+        // Persisting provider/model must not fail just because the engine or
+        // model file is missing. The typed local error is returned for the
+        // runtime status instead.
+        candidate.build_local_client(env, app_data)
+    } else {
+        Ok(None)
+    };
+
+    Ok((candidate, client, local_client))
 }
 
 /// Persist the consent flag without changing the endpoint. The caller cancels
@@ -236,9 +275,10 @@ pub fn set_consent(
     secrets: &dyn SecretStore,
     env: &EnvSettings,
     consent: bool,
+    app_data: &std::path::Path,
 ) -> SettingsResult<AsrSettings> {
     let current = load_asr(db, secrets, env)?;
-    let (settings, _) = save_asr(
+    let (settings, _, _) = save_asr(
         db,
         secrets,
         env,
@@ -251,8 +291,15 @@ pub fn set_consent(
             clear_api_key: false,
             consent,
         },
+        app_data,
     )?;
     Ok(settings)
+}
+
+/// Forget the selected local model without changing the provider or language.
+pub fn clear_asr_model(db: &Database) -> SettingsResult<()> {
+    db.with_conn(|conn| SettingsRepo::write_json(conn, asr::KEY_MODEL, &Option::<String>::None))?;
+    Ok(())
 }
 
 pub fn clear_api_key(
@@ -280,15 +327,29 @@ pub fn build_current_asr(
     db: &Database,
     secrets: &dyn SecretStore,
     env: &EnvSettings,
-) -> SettingsResult<Option<AsrClient>> {
+    app_data: &std::path::Path,
+) -> SettingsResult<(Option<AsrClient>, Option<LocalAsrClient>)> {
     let asr = load_asr(db, secrets, env)?;
     if !asr.is_configured() {
-        return Ok(None);
+        return Ok((None, None));
+    }
+    let local = asr
+        .build_local_client(env, app_data)
+        .map_err(|error| match error {
+            LocalAsrError::EngineMissing => SettingsError::AsrEngineMissing,
+            LocalAsrError::ModelMissing => SettingsError::AsrModelMissing,
+            LocalAsrError::ModelCorrupt => SettingsError::AsrModelCorrupt,
+            _ => SettingsError::AsrBuildFailed,
+        })?;
+    if asr.is_local_whisper() {
+        return Ok((None, local));
     }
     let key = effective_key(secrets, env);
-    asr.build_client(key.as_deref())
+    let client = asr
+        .build_client(key.as_deref())
         .map(Some)
-        .map_err(|_| SettingsError::AsrBuildFailed)
+        .map_err(|_| SettingsError::AsrBuildFailed)?;
+    Ok((client, None))
 }
 
 /// Save the retention default. Saving never deletes audio.

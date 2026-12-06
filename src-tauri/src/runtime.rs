@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
-use crate::asr::{AsrClient, ENV_API_KEY};
+use crate::asr::{AsrClient, ENV_API_KEY, LocalAsrClient, LocalAsrError};
 use crate::diarize::{DiarizeConfig, Diarizer, ENV_THREADS};
 use crate::settings::{AppSettings, EnvSettings, ModelResolution, SecretStore, secret};
 
@@ -118,6 +118,9 @@ pub fn configure_ort_dylib(resource_dir: Option<&Path>) -> OrtSetup {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuntimeIssue {
     AsrBuildFailed,
+    AsrEngineMissing,
+    AsrModelMissing,
+    AsrModelCorrupt,
     ModelNotInstalled,
     ModelUnavailable,
     ModelIncompatible,
@@ -127,6 +130,9 @@ impl RuntimeIssue {
     pub const fn code(self) -> &'static str {
         match self {
             Self::AsrBuildFailed => "asr_build_failed",
+            Self::AsrEngineMissing => "asr_engine_missing",
+            Self::AsrModelMissing => "asr_model_missing",
+            Self::AsrModelCorrupt => "asr_model_corrupt",
             Self::ModelNotInstalled => "model_not_installed",
             Self::ModelUnavailable => "model_unavailable",
             Self::ModelIncompatible => "model_incompatible",
@@ -137,6 +143,7 @@ impl RuntimeIssue {
 #[derive(Default)]
 struct RuntimeState {
     asr: Option<Arc<AsrClient>>,
+    local_asr: Option<Arc<LocalAsrClient>>,
     diarizer: Option<Arc<Diarizer>>,
     asr_error: Option<RuntimeIssue>,
     diarizer_error: Option<RuntimeIssue>,
@@ -145,6 +152,7 @@ struct RuntimeState {
 /// Cloned runtime handles and errors for status assembly.
 pub struct RuntimeSnapshot {
     pub asr: Option<Arc<AsrClient>>,
+    pub local_asr: Option<Arc<LocalAsrClient>>,
     pub diarizer: Option<Arc<Diarizer>>,
     pub asr_error: Option<RuntimeIssue>,
     pub diarizer_error: Option<RuntimeIssue>,
@@ -165,10 +173,26 @@ impl Runtime {
         models: &ModelResolution,
         secrets: &dyn SecretStore,
         env: &EnvSettings,
+        app_data: &Path,
     ) -> Self {
         let mut state = RuntimeState::default();
 
-        if settings.asr.is_configured() {
+        if settings.asr.is_local_whisper() {
+            match settings.asr.build_local_client(env, app_data) {
+                Ok(Some(client)) => state.local_asr = Some(Arc::new(client)),
+                Ok(None) => state.asr_error = Some(RuntimeIssue::AsrModelMissing),
+                Err(LocalAsrError::EngineMissing) => {
+                    state.asr_error = Some(RuntimeIssue::AsrEngineMissing);
+                }
+                Err(LocalAsrError::ModelMissing) => {
+                    state.asr_error = Some(RuntimeIssue::AsrModelMissing);
+                }
+                Err(LocalAsrError::ModelCorrupt) => {
+                    state.asr_error = Some(RuntimeIssue::AsrModelCorrupt);
+                }
+                Err(_) => state.asr_error = Some(RuntimeIssue::AsrBuildFailed),
+            }
+        } else if settings.asr.is_configured() {
             let key = effective_key(secrets, env);
             match settings.asr.build_client(key.as_deref()) {
                 Ok(client) => state.asr = Some(Arc::new(client)),
@@ -194,6 +218,7 @@ impl Runtime {
         let state = self.state.read().unwrap_or_else(|error| error.into_inner());
         RuntimeSnapshot {
             asr: state.asr.clone(),
+            local_asr: state.local_asr.clone(),
             diarizer: state.diarizer.clone(),
             asr_error: state.asr_error,
             diarizer_error: state.diarizer_error,
@@ -204,17 +229,48 @@ impl Runtime {
         self.snapshot().asr
     }
 
+    pub fn local_asr(&self) -> Option<Arc<LocalAsrClient>> {
+        self.snapshot().local_asr
+    }
+
+    /// Stop an in-flight local transcription, if any.
+    pub fn cancel_local_asr(&self) {
+        if let Some(client) = self.local_asr() {
+            client.cancel();
+        }
+    }
+
     pub fn diarizer(&self) -> Option<Arc<Diarizer>> {
         self.snapshot().diarizer
     }
 
     pub fn replace_asr(&self, client: Option<AsrClient>) {
+        self.replace_asr_bundle(client, None);
+    }
+
+    pub fn replace_local_asr(&self, client: Option<LocalAsrClient>) {
+        self.replace_asr_bundle(None, client);
+    }
+
+    pub fn replace_asr_bundle(&self, remote: Option<AsrClient>, local: Option<LocalAsrClient>) {
+        self.replace_asr_state(remote, local, None);
+    }
+
+    /// Replace ASR backends together with a safe error code. Used when local
+    /// Whisper is selected but no model/client is available yet.
+    pub fn replace_asr_state(
+        &self,
+        remote: Option<AsrClient>,
+        local: Option<LocalAsrClient>,
+        error: Option<RuntimeIssue>,
+    ) {
         let mut state = self
             .state
             .write()
             .unwrap_or_else(|error| error.into_inner());
-        state.asr = client.map(Arc::new);
-        state.asr_error = None;
+        state.asr = remote.map(Arc::new);
+        state.local_asr = local.map(Arc::new);
+        state.asr_error = error;
     }
 
     pub fn replace_diarizer(&self, diarizer: Arc<Diarizer>) {
@@ -275,6 +331,7 @@ impl std::fmt::Debug for Runtime {
         formatter
             .debug_struct("Runtime")
             .field("asr", &snapshot.asr.is_some())
+            .field("local_asr", &snapshot.local_asr.is_some())
             .field("diarizer", &snapshot.diarizer.is_some())
             .field("asr_error", &snapshot.asr_error)
             .field("diarizer_error", &snapshot.diarizer_error)
@@ -372,6 +429,7 @@ mod tests {
             &resolution(temp.path()),
             &secrets,
             &EnvSettings::default(),
+            temp.path(),
         );
         let snapshot = runtime.snapshot();
         assert!(snapshot.asr.is_none());
@@ -391,6 +449,7 @@ mod tests {
             &resolution(temp.path()),
             &secrets,
             &EnvSettings::default(),
+            temp.path(),
         );
         assert!(runtime.asr().is_some());
         assert!(runtime.snapshot().asr_error.is_none());
@@ -404,6 +463,7 @@ mod tests {
             &resolution(temp.path()),
             &MemorySecretStore::new(),
             &EnvSettings::default(),
+            temp.path(),
         );
         let before = runtime.asr().expect("asr");
         // The command layer builds first; this simulates that a caller never
@@ -415,6 +475,39 @@ mod tests {
     }
 
     #[test]
+    fn local_whisper_runtime_builds_the_process_client() {
+        let temp = tempfile::tempdir().expect("temp");
+        let definition = crate::asr::catalog::find("whisper-tiny").expect("tiny");
+        let model = crate::asr::catalog::model_path(temp.path(), &definition.id).expect("path");
+        std::fs::create_dir_all(model.parent().expect("parent")).expect("dir");
+        let file = std::fs::File::create(&model).expect("model");
+        file.set_len(definition.size).expect("size");
+        drop(file);
+        crate::asr::catalog::write_marker(temp.path(), definition).expect("marker");
+        let engine = temp.path().join("meetingmemory-whisper");
+        std::fs::write(&engine, b"engine").expect("engine");
+        let env = EnvSettings::from_pairs([(
+            crate::asr::ENV_WHISPER,
+            engine.to_str().expect("engine path"),
+        )]);
+        let mut settings = settings(None, false);
+        settings.asr.provider = crate::asr::LOCAL_PROVIDER.to_string();
+        settings.asr.base_url = None;
+        settings.asr.model = Some("whisper-tiny".to_string());
+        let runtime = Runtime::build(
+            &settings,
+            &resolution(temp.path()),
+            &MemorySecretStore::new(),
+            &env,
+            temp.path(),
+        );
+        let snapshot = runtime.snapshot();
+        assert!(snapshot.local_asr.is_some());
+        assert!(snapshot.asr.is_none());
+        assert!(snapshot.asr_error.is_none());
+    }
+
+    #[test]
     fn migration_flag_is_exclusive() {
         let temp = tempfile::tempdir().expect("temp");
         let runtime = Runtime::build(
@@ -422,6 +515,7 @@ mod tests {
             &resolution(temp.path()),
             &MemorySecretStore::new(),
             &EnvSettings::default(),
+            temp.path(),
         );
         assert!(runtime.begin_migration());
         assert!(!runtime.begin_migration());
@@ -438,6 +532,7 @@ mod tests {
             &resolution(temp.path()),
             &MemorySecretStore::new(),
             &EnvSettings::default(),
+            temp.path(),
         );
         let debug = format!("{runtime:?}");
         assert!(!debug.contains("127.0.0.1"));

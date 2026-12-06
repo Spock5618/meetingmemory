@@ -8,7 +8,8 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
 use crate::asr::{
-    AsrClient, AsrConfig, AsrError, ENV_LANGUAGE, ENV_MODEL, ENV_PROVIDER, ENV_URL, is_loopback_url,
+    AsrClient, AsrConfig, AsrError, ENV_LANGUAGE, ENV_MODEL, ENV_PROVIDER, ENV_URL, LOCAL_PROVIDER,
+    LocalAsrClient, LocalAsrError, catalog, is_loopback_url,
 };
 use crate::db::DbResult;
 use crate::db::settings::SettingsRepo;
@@ -22,7 +23,7 @@ pub const KEY_MODEL: &str = "asr_model";
 pub const KEY_LANGUAGE: &str = "asr_language";
 pub const KEY_CONSENT: &str = "asr_cloud_consent";
 
-pub const DEFAULT_PROVIDER: &str = "openai-compatible";
+pub const DEFAULT_PROVIDER: &str = LOCAL_PROVIDER;
 
 const MAX_PROVIDER: usize = 64;
 const MAX_URL: usize = 2048;
@@ -59,7 +60,21 @@ pub struct AsrSettings {
 }
 
 impl AsrSettings {
+    pub fn is_local_whisper(&self) -> bool {
+        self.provider == LOCAL_PROVIDER
+    }
+
+    pub fn local_model_id(&self) -> Option<&str> {
+        self.is_local_whisper()
+            .then_some(self.model.as_deref())
+            .flatten()
+            .filter(|value| !value.trim().is_empty())
+    }
+
     pub fn mode(&self) -> AsrMode {
+        if self.is_local_whisper() {
+            return AsrMode::Local;
+        }
         match self.base_url.as_deref() {
             Some(url) if is_loopback_url(url) => AsrMode::Local,
             Some(_) => AsrMode::Remote,
@@ -72,7 +87,31 @@ impl AsrSettings {
     }
 
     pub fn is_configured(&self) -> bool {
+        if self.is_local_whisper() {
+            return self.local_model_id().is_some();
+        }
         self.base_url.is_some() && self.model.is_some()
+    }
+
+    /// Build the local process client when the provider is `local-whisper`.
+    pub fn build_local_client(
+        &self,
+        env: &EnvSettings,
+        app_data: &std::path::Path,
+    ) -> Result<Option<LocalAsrClient>, LocalAsrError> {
+        if !self.is_local_whisper() {
+            return Ok(None);
+        }
+        let Some(model_id) = self.local_model_id() else {
+            return Ok(None);
+        };
+        LocalAsrClient::from_model(
+            model_id,
+            app_data,
+            env.get(crate::asr::ENV_WHISPER).as_deref(),
+            env.get(crate::asr::local::ENV_THREADS).as_deref(),
+        )
+        .map(Some)
     }
 
     /// Build a client from the stored settings and the effective key.
@@ -110,6 +149,15 @@ impl AsrSettings {
             && !valid_language(language)
         {
             return Err(SettingsError::InvalidLanguage);
+        }
+
+        if self.is_local_whisper() {
+            if let Some(model) = &self.model
+                && catalog::find(model).is_none()
+            {
+                return Err(SettingsError::InvalidAsrModel);
+            }
+            return Ok(());
         }
 
         let Some(base_url) = &self.base_url else {
@@ -150,11 +198,13 @@ impl AsrSettings {
             || db_provider.is_some()
             || db_language.is_some();
         let env_base = env.get(ENV_URL);
+        let has_base_url = db_base.is_some() || env_base.is_some();
         let env_key_present = env.get(crate::asr::ENV_API_KEY).is_some();
+        let default_local_model = !db_has_config && env_base.is_none();
 
         let (base_url, model, provider, language) = if db_has_config {
             (db_base, db_model, db_provider, db_language)
-        } else if env_base.is_some() {
+        } else if env_base.is_some() || env.get(ENV_PROVIDER).as_deref() == Some(LOCAL_PROVIDER) {
             (
                 env_base,
                 env.get(ENV_MODEL),
@@ -168,7 +218,13 @@ impl AsrSettings {
         let provider = provider
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty())
-            .unwrap_or_else(|| DEFAULT_PROVIDER.to_string());
+            .unwrap_or_else(|| {
+                if has_base_url {
+                    "openai-compatible".to_string()
+                } else {
+                    DEFAULT_PROVIDER.to_string()
+                }
+            });
         let language = language.and_then(|value| normalize_language(&value));
         let base_url = base_url
             .map(|value| value.trim().to_string())
@@ -176,6 +232,11 @@ impl AsrSettings {
         let model = model
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty());
+        let model = if model.is_none() && provider == LOCAL_PROVIDER && default_local_model {
+            Some(catalog::DEFAULT_MODEL_ID.to_string())
+        } else {
+            model
+        };
 
         Ok(Self {
             provider,
@@ -235,7 +296,7 @@ mod tests {
 
     fn settings(base: &str, model: &str) -> AsrSettings {
         AsrSettings {
-            provider: DEFAULT_PROVIDER.to_string(),
+            provider: "openai-compatible".to_string(),
             base_url: Some(base.to_string()),
             model: Some(model.to_string()),
             language: None,
@@ -259,6 +320,25 @@ mod tests {
             AsrMode::Remote
         );
         assert_eq!(AsrSettings::default().mode(), AsrMode::NotConfigured);
+    }
+
+    #[test]
+    fn local_whisper_provider_is_local_and_has_no_endpoint() {
+        let mut local = AsrSettings {
+            provider: LOCAL_PROVIDER.to_string(),
+            model: Some("whisper-small".to_string()),
+            ..AsrSettings::default()
+        };
+        assert!(local.is_local_whisper());
+        assert!(local.is_configured());
+        assert_eq!(local.mode(), AsrMode::Local);
+        assert!(!local.consent_required());
+        assert!(local.validate().is_ok());
+        local.model = Some("not-a-model".to_string());
+        assert!(matches!(
+            local.validate(),
+            Err(SettingsError::InvalidAsrModel)
+        ));
     }
 
     #[test]

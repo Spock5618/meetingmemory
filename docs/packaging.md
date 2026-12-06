@@ -14,17 +14,20 @@ Committed:
 - `packaging/winget/` — winget templates;
 - `packaging/homebrew/Casks/meetingmemory.rb.template` — cask template;
 - `scripts/fetch-runtime-assets.mjs`, `scripts/verify-runtime-assets.mjs`,
-  `scripts/build-ffmpeg.mjs`, `scripts/lib/*`;
+  `scripts/build-ffmpeg.mjs`, `scripts/lib/*` (including `whisper.mjs`);
 - `src-tauri/tauri.release*.conf.json` — release-only bundle configuration.
 
 Never committed (ignored by git):
 
 - `.cache/runtime-assets/` — downloaded archives;
 - `.cache/ffmpeg-build/` — ffmpeg source tree and build output;
+- `.cache/whisper-build/` — whisper.cpp source tree and build output;
 - `src-tauri/resources/models/` — base ONNX models;
+- `src-tauri/resources/asr/` — optional local ASR staging (ignored; runtime
+  models live in app data `models/asr/`);
 - `src-tauri/resources/ort/` — ONNX Runtime shared library;
 - `src-tauri/resources/ffmpeg-build-info.json`;
-- `src-tauri/binaries/ffmpeg-*`, `ffprobe-*`;
+- `src-tauri/binaries/ffmpeg-*`, `ffprobe-*`, `meetingmemory-whisper-*`;
 - `dist/ffmpeg-relink/` — generated LGPL relink archives.
 
 `npm run assets:verify` also fails if git tracks a file with an installer,
@@ -37,13 +40,14 @@ npm run assets:verify
 npm run assets:fetch -- --target x86_64-unknown-linux-gnu
 npm run assets:fetch -- --target x86_64-unknown-linux-gnu --only models,ort
 npm run assets:fetch -- --target x86_64-unknown-linux-gnu --only ffmpeg
+npm run assets:fetch -- --target x86_64-unknown-linux-gnu --only whisper
 npm run assets:fetch -- --all-models --only models
 npm run assets:fetch -- --check --target x86_64-unknown-linux-gnu
 npm run ffmpeg:relink -- --target x86_64-unknown-linux-gnu
 npm run assets:clean
 ```
 
-`--only` accepts `models`, `ort`, `ffmpeg` (comma separated). Without
+`--only` accepts `models`, `ort`, `ffmpeg`, `whisper` (comma separated). Without
 `--target` the host triple is used. Without `--all-models`, only models with
 `"bundled": true` are fetched. `--check` verifies staged files and never
 downloads; `--clean` removes caches and staged outputs.
@@ -75,8 +79,8 @@ If anything fails, no partially extracted set is left behind.
 
 ## ONNX Runtime
 
-`onnxruntime.version` is `1.22.0`, matching `ort = 2.0.0-rc.15` with
-`api-22`. Shared libraries are extracted from Microsoft's official PyPI
+`onnxruntime.version` is `1.23.2`, matching `ort = 2.0.0-rc.15` with
+`api-23`. Shared libraries are extracted from Microsoft's official PyPI
 wheel distribution, pinned by URL and SHA-256:
 
 | Target | Destination |
@@ -85,6 +89,20 @@ wheel distribution, pinned by URL and SHA-256:
 | `x86_64-unknown-linux-gnu` | `resources/ort/libonnxruntime.so` |
 | `aarch64-unknown-linux-gnu` | `resources/ort/libonnxruntime.so` |
 | macOS arm64/x64 | `resources/ort/libonnxruntime.dylib` |
+
+The runtime and the crate feature must expose the same API version: the
+diarizer requests `GraphOptimizationLevel::Level3`, which `ort` rc.15 maps to
+`ORT_ENABLE_LAYOUT = 3`, and that level exists only in ONNX Runtime 1.23.
+A 1.22 runtime rejects the session with
+`ModelLoad("graph_optimization_level is not valid")`. `npm run assets:verify`
+therefore fails when `onnxruntime.apiVersion` differs from the `api-NN`
+feature in `src-tauri/Cargo.toml`, or when the pinned `major.minor` version
+does not map to `apiVersion` (API 23 ↔ 1.23).
+
+ONNX Runtime 1.23 no longer ships a macOS `universal2` wheel. Apple Silicon
+and Intel builds are pinned separately (`macosx_13_0_arm64` and
+`macosx_13_0_x86_64`); both extract `libonnxruntime.1.23.2.dylib` to
+`resources/ort/libonnxruntime.dylib`.
 
 On macOS the dylib is listed in `bundle.macOS.frameworks`, so Tauri places it
 in `Contents/Frameworks` and signs it with the application. On Windows and
@@ -148,11 +166,57 @@ Development keeps working without bundled tools:
    next to the current executable;
 3. `ffmpeg` / `ffprobe` from `PATH`.
 
+## Whisper engine (externalBin)
+
+Release builds bundle a static `whisper-cli` 1.9.6 from
+`https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz`
+(SHA-256 `7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445`).
+`npm run assets:fetch -- --only whisper` builds it natively and writes
+`binaries/meetingmemory-whisper-<target>` (`.exe` on Windows). The manifest
+pins:
+
+- `BUILD_SHARED_LIBS=OFF` — a single file usable as `externalBin`;
+- `WHISPER_BUILD_TESTS=OFF` and `WHISPER_BUILD_EXAMPLES=ON` — only the CLI;
+- `GGML_OPENMP=OFF` — no `libgomp`/`vcomp` runtime dependency;
+- `-ffile-prefix-map` (or MSVC `/pathmap:`) — no local build path is embedded
+  in the binary.
+
+The build requires CMake and a C++17 compiler (GitHub runners include both);
+it is cached in `.cache/whisper-build/` by source hash and target. The output
+is ~3.3 MB on Linux x64. `tauri.release.conf.json` lists it in
+`externalBin`; Tauri copies and signs it next to the application executable.
+
+Development resolves the engine in this order:
+
+1. `MEETINGMEMORY_WHISPER`;
+2. `meetingmemory-whisper` (or `whisper-cli`) next to the current executable;
+3. `meetingmemory-whisper` (or `whisper-cli`) in `PATH`.
+
+A missing engine is not fatal: the app opens and local transcription reports
+`asr_engine_missing`. For `npm run dev:local`, stage the engine once with
+`npm run assets:fetch -- --only whisper`; the script sets
+`MEETINGMEMORY_WHISPER` to the staged target binary.
+
+## Whisper models
+
+The six multilingual models are **not bundled**. The manifest pins their HTTPS
+URLs, sizes, SHA-256 and MIT license in `asrModels`. The user downloads a model
+explicitly from Settings; it is stored as
+`<app-data>/models/asr/<id>.bin`. The recommended default is `whisper-small`
+(q5_1, ~190 MB). The catalog includes tiny, base, small, medium,
+large-v3-turbo and large-v3. URLs, paths and hashes never reach the WebView.
+Downloads reuse the same `.part`, size/redirect limit, incremental SHA-256,
+cancellation and atomic rename path as the optional diarization models. On
+first activation the model SHA-256 is verified again; a `<id>.verified` marker
+keyed by size and mtime caches the result so the settings view does not rehash
+large files.
+
 ## Release configuration
 
 `src-tauri/tauri.conf.json` remains resource-free. The release workflow adds:
 
-- `src-tauri/tauri.release.conf.json` — base models and `externalBin`;
+- `src-tauri/tauri.release.conf.json` — base models and `externalBin`
+  (ffmpeg, ffprobe and `meetingmemory-whisper`);
 - `src-tauri/tauri.release.linux.conf.json` — ORT in resources;
 - `src-tauri/tauri.release.windows.conf.json` — ORT in resources;
 - `src-tauri/tauri.release.macos.conf.json` — ORT as a framework.
@@ -166,19 +230,22 @@ After a release build, check the packaged layout before publishing:
 
 ```bash
 dpkg-deb -c src-tauri/target/release/bundle/deb/*/*.deb | \
-  grep -E 'meetingmemory-ffmpeg|models/|ort/|ffmpeg-build-info'
+  grep -E 'meetingmemory-(ffmpeg|whisper)|models/|ort/|ffmpeg-build-info'
 ! dpkg-deb -c src-tauri/target/release/bundle/deb/*/*.deb | grep -E '/usr/bin/ffmpeg$|/usr/bin/ffprobe$'
 
 src-tauri/target/release/bundle/appimage/*.AppImage --appimage-extract
-find squashfs-root/usr -maxdepth 4 | grep -E 'meetingmemory-ffmpeg|models/|ort/|build-info'
+find squashfs-root/usr -maxdepth 4 | grep -E 'meetingmemory-(ffmpeg|whisper)|models/|ort/|build-info'
 
 strings squashfs-root/usr/bin/meetingmemory-ffmpeg | grep -F "$PWD"
+strings squashfs-root/usr/bin/meetingmemory-whisper | grep -F "$PWD"
 ```
 
 The last command must print nothing. `.deb` and `.rpm` must contain
 `usr/bin/meetingmemory-ffmpeg` and `usr/bin/meetingmemory-ffprobe`, never plain
 `usr/bin/ffmpeg`. Both package formats and the AppImage must contain `models/`,
-`ort/` and `ffmpeg-build-info.json`. The build-info file has only version,
+`ort/`, `ffmpeg-build-info.json` and `meetingmemory-whisper` (without a
+target suffix; Tauri strips it from `externalBin`). The ASR model
+files are not in the bundle; they appear under app data after a user download. The build-info file has only version,
 target, URL, SHA-256 and configure data.
 
 ## winget

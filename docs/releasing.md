@@ -103,12 +103,13 @@ To prepare a release:
    - macOS x64 (`x86_64-apple-darwin`) on `macos-15-intel`.
 
    Before `tauri-action`, each job runs
-   `npm run assets:fetch -- --target <triple> --only models,ort,ffmpeg` and
+   `npm run assets:fetch -- --target <triple> --only models,ort,ffmpeg,whisper`
+   (Windows builds ffmpeg under MSYS2 and whisper.cpp separately) and
    caches `.cache/`, `src-tauri/resources/` and `src-tauri/binaries/` by the
    manifest hash. The build uses
    `--config src-tauri/tauri.release.conf.json` plus the platform release
-   config. The job timeout is 90 minutes because ffmpeg may need to be
-   compiled.
+   config. The job timeout is 90 minutes because ffmpeg and whisper.cpp may
+   need to be compiled.
 
    It calls `tauri-apps/tauri-action@v1` with `releaseDraft: true`,
    `uploadUpdaterJson: true`, `updaterJsonPreferNsis: true` and the signing
@@ -118,7 +119,10 @@ To prepare a release:
    After the build, the same job runs `npm run ffmpeg:relink` and uploads
    `ffmpeg-<version>-<target>-relink.tar.gz` (static libraries, headers,
    ffmpeg/ffprobe object files and the exact build configuration) to the
-   draft. The LGPL source tarball remains the written source offer.
+   draft. The whisper.cpp source is pinned in the manifest and is not a
+   separate release asset; its MIT license is recorded in
+   `THIRD_PARTY_LICENSES.md`. The LGPL source tarball remains the written
+   source offer for ffmpeg.
 3. `verify-release` — downloads every draft asset with `gh release download`,
    and checks `latest.json`, the local files and the five relink archives
    (`scripts/check-release.mjs --release-dir draft-assets --relink`).
@@ -151,7 +155,8 @@ job fails and the release must not be published.
 3. Confirm that `verify-release` passed and that `latest.json` has all five
    platform keys with non-empty signatures/URLs.
 4. Install the draft artifact on a clean machine or VM, confirm the app starts
-   and the version is correct.
+   and the version is correct. Open Settings → ASR → Local Whisper, download
+   `whisper-small` and transcribe a short synthetic WAV offline.
 5. Only then publish the draft release. Verify that
    `https://github.com/Spock5618/meetingmemory/releases/latest/download/latest.json`
    becomes reachable and points to the same version.
@@ -190,7 +195,7 @@ optional and do not replace the minisign check.
 - Apple Developer Program membership is optional for TASK-021 and required
   only for notarized public macOS builds.
 - ONNX Runtime is bundled as `Contents/Frameworks/libonnxruntime.dylib` and
-  ffmpeg/ffprobe as `externalBin`. Tauri signs these nested files with the
+  ffmpeg/ffprobe/whisper as `externalBin`. Tauri signs these nested files with the
   same identity. After a local build verify with
   `codesign --verify --deep --strict MeetingMemory.app`; a warning about a
   modified or unsigned dylib means the framework list or signing step is

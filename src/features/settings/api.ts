@@ -77,6 +77,24 @@ export function cancelModelDownload(id: string): Promise<boolean> {
   return invoke<boolean>("cancel_model_download", { id });
 }
 
+/** Explicit download of a Whisper model; only the catalog id is sent. */
+export function downloadAsrModel(
+  id: string,
+  onEvent: (event: ModelDownloadEvent) => void,
+): Promise<void> {
+  const channel = new Channel<ModelDownloadEvent>();
+  channel.onmessage = onEvent;
+  return invoke<void>("download_asr_model", { id, onEvent: channel });
+}
+
+export function cancelAsrModelDownload(id: string): Promise<boolean> {
+  return invoke<boolean>("cancel_asr_model_download", { id });
+}
+
+export function deleteAsrModel(id: string): Promise<void> {
+  return invoke<void>("delete_asr_model", { id });
+}
+
 export function getModelMigrationPreview(
   modelId: string,
 ): Promise<ModelMigrationPreview> {

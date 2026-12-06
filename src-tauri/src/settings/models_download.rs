@@ -7,7 +7,7 @@
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufWriter, Write};
+use std::io::{BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -16,6 +16,8 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
+
+use crate::asr::catalog::{self, AsrModelDefinition};
 
 const MANIFEST: &str = include_str!("../../../packaging/runtime-assets.json");
 const MAX_REDIRECTS: usize = 3;
@@ -94,6 +96,14 @@ impl ModelDownloadError {
             Self::Failed => "model_download_failed",
         }
     }
+}
+
+/// A single file to download. URLs, hashes and sizes stay inside Rust.
+struct DownloadSpec<'a> {
+    id: &'a str,
+    url: &'a str,
+    sha256: &'a str,
+    size: u64,
 }
 
 /// Progress event sent over a Tauri channel.
@@ -223,6 +233,7 @@ fn validate_url(url: &str) -> Result<reqwest::Url, ModelDownloadError> {
     Ok(parsed)
 }
 
+#[cfg(test)]
 fn sha_hex(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     let mut output = String::with_capacity(64);
@@ -240,6 +251,18 @@ fn remove_part(part: &Path) {
     }
 }
 
+/// Remove a stale model destination of any file type before a fresh download.
+fn remove_destination(path: &Path) {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return;
+    };
+    if metadata.file_type().is_dir() {
+        let _ = fs::remove_dir_all(path);
+    } else {
+        let _ = fs::remove_file(path);
+    }
+}
+
 /// Verify a completed `.part` file and rename it into place without
 /// overwriting an existing valid model.
 pub fn finalize_download(
@@ -253,11 +276,33 @@ pub fn finalize_download(
         remove_part(part);
         return Err(ModelDownloadError::Failed);
     }
-    let bytes = fs::read(part).map_err(|_| {
+    if metadata.len() != expected_size {
+        remove_part(part);
+        return Err(ModelDownloadError::ChecksumMismatch);
+    }
+    let mut file = File::open(part).map_err(|_| {
         remove_part(part);
         ModelDownloadError::Failed
     })?;
-    if bytes.len() as u64 != expected_size || sha_hex(&bytes) != expected_sha256 {
+    let mut hasher = Sha256::new();
+    let mut buffer = [0_u8; 64 * 1024];
+    loop {
+        let read = match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(_) => {
+                remove_part(part);
+                return Err(ModelDownloadError::Failed);
+            }
+        };
+        hasher.update(&buffer[..read]);
+    }
+    let digest: String = hasher
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    if digest != expected_sha256 {
         remove_part(part);
         return Err(ModelDownloadError::ChecksumMismatch);
     }
@@ -286,8 +331,42 @@ fn open_part(part: &Path) -> Result<File, ModelDownloadError> {
         .map_err(|_| ModelDownloadError::Failed)
 }
 
-/// Download one optional model. The callback receives progress events; it is
-/// called on the async task and must not block.
+fn part_path(destination: &Path) -> PathBuf {
+    destination.with_extension(format!(
+        "{}.part",
+        destination
+            .extension()
+            .and_then(|value| value.to_str())
+            .unwrap_or("part")
+    ))
+}
+
+async fn download_into<F>(
+    registry: Arc<DownloadRegistry>,
+    destination: &Path,
+    spec: &DownloadSpec<'_>,
+    on_event: F,
+) -> Result<u64, ModelDownloadError>
+where
+    F: Fn(DownloadEvent) + Send + Sync,
+{
+    let url = validate_url(spec.url)?;
+    let guard = registry
+        .begin(spec.id)
+        .ok_or(ModelDownloadError::InProgress)?;
+    let directory = destination.parent().ok_or(ModelDownloadError::Failed)?;
+    fs::create_dir_all(directory).map_err(|_| ModelDownloadError::Failed)?;
+    let part = part_path(destination);
+
+    let result = download_inner(&url, spec, &part, destination, &guard, &on_event).await;
+    if result.is_err() {
+        remove_part(&part);
+    }
+    result
+}
+
+/// Download one optional embedding model. The callback receives progress
+/// events; it is called on the async task and must not block.
 pub async fn download<F>(
     registry: Arc<DownloadRegistry>,
     app_data: &Path,
@@ -304,33 +383,94 @@ where
     if !model.downloadable {
         return Err(ModelDownloadError::NotDownloadable);
     }
-    let url = validate_url(&model.url)?;
     let destination = model_path(app_data, model).ok_or(ModelDownloadError::Failed)?;
     if fs::symlink_metadata(&destination).is_ok() {
         return Err(ModelDownloadError::AlreadyInstalled);
     }
-    let guard = registry.begin(id).ok_or(ModelDownloadError::InProgress)?;
+    let spec = DownloadSpec {
+        id: &model.id,
+        url: &model.url,
+        sha256: &model.file_sha256,
+        size: model.file_size,
+    };
+    download_into(registry, &destination, &spec, on_event).await
+}
 
-    let directory = models_dir(app_data);
-    fs::create_dir_all(&directory).map_err(|_| ModelDownloadError::Failed)?;
-    let part = destination.with_extension(format!(
-        "{}.part",
-        destination
-            .extension()
-            .and_then(|value| value.to_str())
-            .unwrap_or("part")
-    ));
-
-    let result = download_inner(&url, model, &part, &destination, &guard, &on_event).await;
-    if result.is_err() {
-        remove_part(&part);
+/// Download one ASR model into `<app_data>/models/asr/<id>.bin`.
+///
+/// A corrupt/truncated file is replaced after an explicit user request; an
+/// installed model is never overwritten silently.
+pub async fn download_asr<F>(
+    registry: Arc<DownloadRegistry>,
+    app_data: &Path,
+    definition: &AsrModelDefinition,
+    on_event: F,
+) -> Result<u64, ModelDownloadError>
+where
+    F: Fn(DownloadEvent) + Send + Sync,
+{
+    if definition.bundled || !definition.downloadable || !catalog::valid_id(&definition.id) {
+        return Err(ModelDownloadError::NotDownloadable);
     }
-    result
+    let destination =
+        catalog::model_path(app_data, &definition.id).ok_or(ModelDownloadError::Failed)?;
+    match catalog::inspect(app_data, definition).0 {
+        catalog::ModelState::Installed => return Err(ModelDownloadError::AlreadyInstalled),
+        catalog::ModelState::Corrupt => remove_destination(&destination),
+        catalog::ModelState::Missing => {}
+    }
+    if let Some(marker) = catalog::marker_path(app_data, &definition.id)
+        && fs::symlink_metadata(&marker).is_ok_and(|metadata| metadata.file_type().is_file())
+    {
+        let _ = fs::remove_file(marker);
+    }
+    if fs::symlink_metadata(&destination).is_ok() {
+        return Err(ModelDownloadError::AlreadyInstalled);
+    }
+    let spec = DownloadSpec {
+        id: &definition.id,
+        url: definition.url.as_str(),
+        sha256: definition.sha256.as_str(),
+        size: definition.size,
+    };
+    let size = download_into(registry, &destination, &spec, on_event).await?;
+    // The download already verified size and SHA-256; seed the activation
+    // cache to avoid a second full hash on the next settings save.
+    let _ = catalog::write_marker(app_data, definition);
+    Ok(size)
+}
+
+/// Remove an installed or corrupt ASR model. Returns whether a file existed.
+pub fn delete_asr_model(app_data: &Path, id: &str) -> Result<bool, ModelDownloadError> {
+    let definition = catalog::find(id).ok_or(ModelDownloadError::NotDownloadable)?;
+    let path = catalog::model_path(app_data, &definition.id).ok_or(ModelDownloadError::Failed)?;
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_file() => {
+            fs::remove_file(&path).map_err(|_| ModelDownloadError::Failed)?;
+            if let Some(marker) = catalog::marker_path(app_data, &definition.id)
+                && fs::symlink_metadata(&marker)
+                    .is_ok_and(|metadata| metadata.file_type().is_file())
+            {
+                let _ = fs::remove_file(marker);
+            }
+            Ok(true)
+        }
+        Ok(_) => Err(ModelDownloadError::Failed),
+        Err(_) => {
+            if let Some(marker) = catalog::marker_path(app_data, &definition.id)
+                && fs::symlink_metadata(&marker)
+                    .is_ok_and(|metadata| metadata.file_type().is_file())
+            {
+                let _ = fs::remove_file(marker);
+            }
+            Ok(false)
+        }
+    }
 }
 
 async fn download_inner<F>(
     url: &reqwest::Url,
-    model: &'static ManifestModel,
+    spec: &DownloadSpec<'_>,
     part: &Path,
     destination: &Path,
     guard: &DownloadGuard,
@@ -366,7 +506,7 @@ where
         return Err(ModelDownloadError::Failed);
     }
     if let Some(length) = response.content_length()
-        && length > model.file_size
+        && length > spec.size
     {
         return Err(ModelDownloadError::ChecksumMismatch);
     }
@@ -376,9 +516,7 @@ where
     let mut hasher = Sha256::new();
     let mut downloaded: u64 = 0;
     let mut reported: u64 = 0;
-    on_event(DownloadEvent::Started {
-        total: model.file_size,
-    });
+    on_event(DownloadEvent::Started { total: spec.size });
 
     loop {
         if guard.cancelled() {
@@ -390,18 +528,18 @@ where
             Err(_) => return Err(ModelDownloadError::Failed),
         };
         downloaded = downloaded.saturating_add(chunk.len() as u64);
-        if downloaded > model.file_size {
+        if downloaded > spec.size {
             return Err(ModelDownloadError::ChecksumMismatch);
         }
         hasher.update(&chunk);
         writer
             .write_all(&chunk)
             .map_err(|_| ModelDownloadError::Failed)?;
-        if downloaded == model.file_size || downloaded - reported >= PROGRESS_STEP_BYTES {
+        if downloaded == spec.size || downloaded - reported >= PROGRESS_STEP_BYTES {
             reported = downloaded;
             on_event(DownloadEvent::Progress {
                 downloaded,
-                total: model.file_size,
+                total: spec.size,
             });
         }
     }
@@ -418,14 +556,14 @@ where
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
-    if downloaded != model.file_size || digest != model.file_sha256 {
+    if downloaded != spec.size || digest != spec.sha256 {
         return Err(ModelDownloadError::ChecksumMismatch);
     }
     if guard.cancelled() {
         return Err(ModelDownloadError::Cancelled);
     }
 
-    let size = finalize_download(part, destination, &model.file_sha256, model.file_size)?;
+    let size = finalize_download(part, destination, spec.sha256, spec.size)?;
     on_event(DownloadEvent::Finished { size });
     Ok(size)
 }
@@ -606,5 +744,114 @@ mod tests {
             assert!(!text.contains("\\"));
             assert!(error.code().starts_with("model_"));
         }
+    }
+}
+
+#[cfg(test)]
+mod asr_tests {
+    use super::*;
+    use crate::asr::catalog;
+    use std::fs;
+    use tempfile::TempDir;
+
+    #[test]
+    fn asr_models_live_under_models_asr_and_can_be_deleted() {
+        let temp = TempDir::new().expect("temp");
+        let definition = catalog::find("whisper-tiny").expect("tiny");
+        let path = catalog::model_path(temp.path(), &definition.id).expect("path");
+        fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        fs::write(&path, b"model").expect("write");
+        assert!(delete_asr_model(temp.path(), &definition.id).expect("delete"));
+        assert!(!delete_asr_model(temp.path(), &definition.id).expect("missing"));
+        assert!(!path.exists());
+        assert_eq!(
+            delete_asr_model(temp.path(), "../escape").expect_err("unsafe"),
+            ModelDownloadError::NotDownloadable
+        );
+    }
+
+    #[test]
+    fn deleting_a_missing_model_removes_a_stale_marker() {
+        let temp = TempDir::new().expect("temp");
+        let definition = catalog::find("whisper-tiny").expect("tiny");
+        let marker = catalog::marker_path(temp.path(), &definition.id).expect("marker");
+        fs::create_dir_all(marker.parent().expect("parent")).expect("dir");
+        fs::write(&marker, b"stale").expect("marker");
+        assert!(!delete_asr_model(temp.path(), &definition.id).expect("delete"));
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn a_stale_directory_or_symlink_is_replaced_before_download() {
+        let temp = TempDir::new().expect("temp");
+        let definition = catalog::find("whisper-tiny").expect("tiny");
+        let path = catalog::model_path(temp.path(), &definition.id).expect("path");
+        fs::create_dir_all(&path).expect("stale dir");
+        remove_destination(&path);
+        assert!(!path.exists());
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let target = temp.path().join("target.bin");
+            fs::write(&target, b"x").expect("target");
+            symlink(&target, &path).expect("stale symlink");
+            remove_destination(&path);
+            assert!(!path.exists());
+            assert!(target.exists());
+        }
+    }
+
+    #[test]
+    fn asr_error_codes_are_stable_and_safe() {
+        for error in [
+            ModelDownloadError::AlreadyInstalled,
+            ModelDownloadError::NotDownloadable,
+            ModelDownloadError::InProgress,
+            ModelDownloadError::Cancelled,
+            ModelDownloadError::ChecksumMismatch,
+            ModelDownloadError::Failed,
+        ] {
+            let text = format!("{error:?} {error}");
+            assert!(!text.contains("https"));
+            assert!(!text.contains('/'));
+        }
+    }
+
+    #[test]
+    fn asr_download_can_retry_after_cancellation() {
+        let registry = Arc::new(DownloadRegistry::default());
+        let guard = registry.begin("whisper-small").expect("begin");
+        assert!(registry.cancel("whisper-small"));
+        drop(guard);
+        assert!(registry.begin("whisper-small").is_some());
+    }
+
+    #[tokio::test]
+    async fn asr_download_does_not_overwrite_an_installed_model() {
+        let temp = TempDir::new().expect("temp");
+        let registry = Arc::new(DownloadRegistry::default());
+        let definition = catalog::find("whisper-tiny").expect("tiny");
+        let path = catalog::model_path(temp.path(), &definition.id).expect("path");
+        fs::create_dir_all(path.parent().expect("parent")).expect("dir");
+        let file = fs::File::create(&path).expect("model");
+        file.set_len(definition.size).expect("size");
+        drop(file);
+        let error = download_asr(Arc::clone(&registry), temp.path(), definition, |_| {})
+            .await
+            .expect_err("installed");
+        assert_eq!(error, ModelDownloadError::AlreadyInstalled);
+    }
+
+    #[tokio::test]
+    async fn asr_download_rejects_bundled_or_unknown_models_without_network() {
+        let temp = TempDir::new().expect("temp");
+        let registry = Arc::new(DownloadRegistry::default());
+        let mut definition = catalog::find("whisper-tiny").expect("tiny").clone();
+        definition.bundled = true;
+        let error = download_asr(Arc::clone(&registry), temp.path(), &definition, |_| {})
+            .await
+            .expect_err("bundled");
+        assert_eq!(error, ModelDownloadError::NotDownloadable);
     }
 }

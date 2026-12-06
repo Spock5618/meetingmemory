@@ -1,3 +1,5 @@
+use serde_json::json;
+
 use crate::db::Database;
 use crate::db::settings::SettingsRepo;
 
@@ -50,7 +52,8 @@ fn empty_database_uses_documented_defaults() {
         crate::db::models::IdentitySettings::default()
     );
     assert!(settings.active_model.is_none());
-    assert_eq!(settings.asr.mode(), AsrMode::NotConfigured);
+    assert_eq!(settings.asr.mode(), AsrMode::Local);
+    assert_eq!(settings.asr.local_model_id(), Some("whisper-small"));
     assert!(!settings.asr.api_key_set);
     assert_eq!(
         settings.asr_source(&db).expect("source"),
@@ -78,6 +81,8 @@ fn database_wins_over_environment() {
         Some("https://db.example.test/v1")
     );
     assert_eq!(settings.asr.model.as_deref(), Some("db-model"));
+    assert_eq!(settings.asr.provider, "openai-compatible");
+    assert_eq!(settings.asr.mode(), AsrMode::Remote);
     assert_eq!(
         settings.asr_source(&db).expect("source"),
         SettingsSource::Database
@@ -107,7 +112,14 @@ fn saving_asr_stores_values_and_key_separately() {
     let secrets = MemorySecretStore::new();
     let env = EnvSettings::default();
 
-    let (saved, client) = save_asr(&db, &secrets, &env, local_input(Some("secret"))).expect("save");
+    let (saved, client, _) = save_asr(
+        &db,
+        &secrets,
+        &env,
+        local_input(Some("secret")),
+        std::path::Path::new("."),
+    )
+    .expect("save");
     assert!(client.is_some());
     assert!(saved.api_key_set);
     assert!(!saved.consent_required());
@@ -142,7 +154,14 @@ fn clearing_the_key_keeps_the_endpoint() {
     let db = Database::open_in_memory().expect("open");
     let secrets = MemorySecretStore::new();
     let env = EnvSettings::default();
-    save_asr(&db, &secrets, &env, local_input(Some("secret"))).expect("save");
+    let _ = save_asr(
+        &db,
+        &secrets,
+        &env,
+        local_input(Some("secret")),
+        std::path::Path::new("."),
+    )
+    .expect("save");
     super::clear_api_key(&db, &secrets, &env).expect("clear");
     let loaded = load_asr(&db, &secrets, &env).expect("load");
     assert!(!loaded.api_key_set);
@@ -163,11 +182,13 @@ fn remote_consent_is_stored_and_can_be_revoked() {
     let mut input = local_input(None);
     input.base_url = Some("https://asr.example.test/v1".to_string());
     input.consent = true;
-    let (saved, _) = save_asr(&db, &secrets, &env, input).expect("save");
+    let (saved, _, _) =
+        save_asr(&db, &secrets, &env, input, std::path::Path::new(".")).expect("save");
     assert_eq!(saved.mode(), AsrMode::Remote);
     assert!(!saved.consent_required());
 
-    let revoked = set_consent(&db, &secrets, &env, false).expect("revoke");
+    let revoked =
+        set_consent(&db, &secrets, &env, false, std::path::Path::new(".")).expect("revoke");
     assert!(revoked.consent_required());
 }
 
@@ -179,7 +200,7 @@ fn invalid_configuration_is_rejected_before_writing() {
     let mut input = local_input(None);
     input.base_url = Some("http://remote.example.test/v1".to_string());
     assert!(matches!(
-        save_asr(&db, &secrets, &env, input),
+        save_asr(&db, &secrets, &env, input, std::path::Path::new(".")),
         Err(SettingsError::InvalidAsrUrl)
     ));
     assert!(
@@ -194,7 +215,13 @@ fn invalid_configuration_is_rejected_before_writing() {
 fn secret_store_failure_is_reported_without_sqlite_fallback() {
     let db = Database::open_in_memory().expect("open");
     let env = EnvSettings::default();
-    let result = save_asr(&db, &FailingStore, &env, local_input(Some("secret")));
+    let result = save_asr(
+        &db,
+        &FailingStore,
+        &env,
+        local_input(Some("secret")),
+        std::path::Path::new("."),
+    );
     assert!(matches!(result, Err(SettingsError::SecretStoreUnavailable)));
     assert!(
         db.with_conn(|conn| SettingsRepo::read_json::<Option<String>>(conn, KEY_BASE_URL))
@@ -241,4 +268,61 @@ fn onboarding_flag_round_trips() {
         db.with_conn(|conn| SettingsRepo::onboarding_completed(conn))
             .expect("read")
     );
+}
+
+#[test]
+fn local_whisper_settings_require_an_installed_model_and_engine() {
+    let temp = tempfile::tempdir().expect("temp");
+    let db = Database::open_in_memory().expect("open");
+    let secrets = MemorySecretStore::new();
+    let definition = crate::asr::catalog::find("whisper-tiny").expect("tiny");
+    let model = crate::asr::catalog::model_path(temp.path(), &definition.id).expect("path");
+    std::fs::create_dir_all(model.parent().expect("parent")).expect("dir");
+    let file = std::fs::File::create(&model).expect("model");
+    file.set_len(definition.size).expect("size");
+    drop(file);
+    crate::asr::catalog::write_marker(temp.path(), definition).expect("marker");
+    let engine = temp.path().join("meetingmemory-whisper");
+    std::fs::write(&engine, b"engine").expect("engine");
+    let env = EnvSettings::from_pairs([(
+        crate::asr::ENV_WHISPER,
+        engine.to_str().expect("engine path"),
+    )]);
+    let input = AsrSettingsInput {
+        provider: "local-whisper".to_string(),
+        base_url: Some("https://ignored.example.test/v1".to_string()),
+        model: Some("whisper-tiny".to_string()),
+        language: Some("ru".to_string()),
+        api_key: None,
+        clear_api_key: false,
+        consent: false,
+    };
+    let (saved, remote, local) = save_asr(&db, &secrets, &env, input, temp.path()).expect("save");
+    assert!(remote.is_none());
+    assert!(local.expect("local client").is_some());
+    assert!(saved.is_local_whisper());
+    assert_eq!(saved.mode(), AsrMode::Local);
+    assert_eq!(saved.local_model_id(), Some("whisper-tiny"));
+    assert!(saved.base_url.is_none());
+}
+
+#[test]
+fn asr_input_default_provider_follows_the_presence_of_a_base_url() {
+    let db = Database::open_in_memory().expect("open");
+    let secrets = MemorySecretStore::new();
+    let env = EnvSettings::default();
+    let input: AsrSettingsInput = serde_json::from_value(json!({
+        "baseUrl": "https://asr.example.test/v1",
+        "model": "whisper-1"
+    }))
+    .expect("deserialize");
+    let (saved, client, local) =
+        save_asr(&db, &secrets, &env, input, std::path::Path::new(".")).expect("save");
+    assert_eq!(saved.provider, "openai-compatible");
+    assert_eq!(
+        saved.base_url.as_deref(),
+        Some("https://asr.example.test/v1")
+    );
+    assert!(client.is_some());
+    assert!(local.expect("local result").is_none());
 }

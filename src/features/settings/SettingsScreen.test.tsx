@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/i18n";
 
+import { LocalWhisperSection } from "./LocalWhisperSection";
 import { Onboarding } from "./Onboarding";
 import { SettingsScreen } from "./SettingsScreen";
 import * as api from "./api";
@@ -24,6 +25,9 @@ vi.mock("./api", () => ({
   migrateEmbeddingModel: vi.fn(),
   downloadModel: vi.fn(),
   cancelModelDownload: vi.fn(),
+  downloadAsrModel: vi.fn(),
+  cancelAsrModelDownload: vi.fn(),
+  deleteAsrModel: vi.fn(),
 }));
 
 const getSettingsMock = api.getSettings as unknown as ReturnType<typeof vi.fn>;
@@ -42,6 +46,7 @@ const applyRetentionMock = api.applyRetentionToExisting as unknown as ReturnType
   typeof vi.fn
 >;
 const downloadModelMock = api.downloadModel as unknown as ReturnType<typeof vi.fn>;
+const downloadAsrMock = api.downloadAsrModel as unknown as ReturnType<typeof vi.fn>;
 const cancelDownloadMock = api.cancelModelDownload as unknown as ReturnType<
   typeof vi.fn
 >;
@@ -109,6 +114,28 @@ function fixture(overrides: Partial<SettingsView> = {}): SettingsView {
         },
       ],
       diarizerError: null,
+    },
+    asrModels: {
+      engineVersion: "1.9.6",
+      engineAvailable: true,
+      active: null,
+      models: [
+        {
+          id: "whisper-small",
+          label: "Whisper Small (recommended)",
+          version: "q5_1",
+          sizeBytes: 190085487,
+          license: "MIT",
+          languages: ["multilingual"],
+          ramMb: 1200,
+          speedRtf: 0.2,
+          installed: false,
+          corrupt: false,
+          active: false,
+          downloadable: true,
+          bundled: false,
+        },
+      ],
     },
     diagnostics: {
       appVersion: "0.1.0",
@@ -645,4 +672,255 @@ describe("settings", () => {
     ).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("Language"), "en");
   });
+
+  it("shows local Whisper models and starts an explicit download", async () => {
+    const user = userEvent.setup();
+    const local = fixture({
+      asr: {
+        provider: "local-whisper",
+        baseUrl: null,
+        model: null,
+        language: "ru",
+        apiKeySet: false,
+        source: "database",
+        mode: "local",
+        consentGiven: false,
+        consentRequired: false,
+        error: null,
+      },
+      asrModels: {
+        engineVersion: "1.9.6",
+        engineAvailable: true,
+        active: null,
+        models: [
+          {
+            id: "whisper-small",
+            label: "Whisper Small",
+            version: "q5_1",
+            sizeBytes: 190085487,
+            license: "MIT",
+            languages: ["multilingual"],
+            ramMb: 1200,
+            speedRtf: 0.2,
+            installed: false,
+            corrupt: false,
+            active: false,
+            downloadable: true,
+            bundled: false,
+          },
+        ],
+      },
+    });
+    resetStore(local);
+    downloadAsrMock.mockResolvedValue(undefined);
+    getSettingsMock.mockResolvedValue(local);
+
+    render(<SettingsScreen />);
+
+    expect(screen.getByText(/Whisper Small/)).toBeInTheDocument();
+    expect(screen.getByText("Не скачана")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Скачать" }));
+    expect(screen.getByText(/Скачать Whisper Small/)).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Скачать" }).at(-1)!);
+    await waitFor(() =>
+      expect(downloadAsrMock).toHaveBeenCalledWith(
+        "whisper-small",
+        expect.any(Function),
+      ),
+    );
+  });
+
+  it("shows a clear status when the local engine is missing", () => {
+    resetStore(
+      fixture({
+        asr: {
+          provider: "local-whisper",
+          baseUrl: null,
+          model: "whisper-small",
+          language: null,
+          apiKeySet: false,
+          source: "database",
+          mode: "local",
+          consentGiven: false,
+          consentRequired: false,
+          error: "asr_engine_missing",
+        },
+        asrModels: {
+          engineVersion: "1.9.6",
+          engineAvailable: false,
+          active: "whisper-small",
+          models: [],
+        },
+      }),
+    );
+
+    render(<SettingsScreen />);
+    expect(
+      screen.getAllByText(/Локальный движок Whisper не найден/).length,
+    ).toBeGreaterThan(0);
+  });
+
+
+  it("keeps a custom API provider when saving the form", async () => {
+    const user = userEvent.setup();
+    const custom = asrFixture({
+      provider: "lmstudio",
+      baseUrl: "http://127.0.0.1:1234/v1",
+      model: "whisper-1",
+    });
+    resetStore(custom);
+    saveAsrMock.mockResolvedValue(custom);
+
+    render(<SettingsScreen />);
+    await user.click(within(asrForm()).getByRole("button", { name: "Сохранить" }));
+
+    expect(lastAsrInput().provider).toBe("lmstudio");
+  });
+
+  it("opens the local Whisper form for the default local provider", () => {
+    const local = fixture({
+      asr: {
+        provider: "local-whisper",
+        baseUrl: null,
+        model: "whisper-small",
+        language: null,
+        apiKeySet: false,
+        source: "database",
+        mode: "local",
+        consentGiven: false,
+        consentRequired: false,
+        error: "asr_model_missing",
+      },
+      asrModels: {
+        engineVersion: "1.9.6",
+        engineAvailable: true,
+        active: "whisper-small",
+        models: [
+          {
+            id: "whisper-small",
+            label: "Whisper Small",
+            version: "q5_1",
+            sizeBytes: 190085487,
+            license: "MIT",
+            languages: ["multilingual"],
+            ramMb: 1200,
+            speedRtf: 0.2,
+            installed: false,
+            corrupt: false,
+            active: true,
+            downloadable: true,
+            bundled: false,
+          },
+        ],
+      },
+    });
+    resetStore(local);
+
+    render(<SettingsScreen />);
+
+    expect(screen.getByLabelText("Режим распознавания")).toHaveValue(
+      "local-whisper",
+    );
+    expect(screen.getByText(/Whisper Small/)).toBeInTheDocument();
+  });
+
+
+  it("does not replace a configured API endpoint when downloading a model", async () => {
+    const user = userEvent.setup();
+    const api = asrFixture({
+      provider: "openai-compatible",
+      baseUrl: "https://asr.example.test/v1",
+      model: "whisper-1",
+      mode: "remote",
+    });
+    api.asrModels = {
+      engineVersion: "1.9.6",
+      engineAvailable: true,
+      active: null,
+      models: [
+        {
+          id: "whisper-small",
+          label: "Whisper Small",
+          version: "q5_1",
+          sizeBytes: 100,
+          license: "MIT",
+          languages: ["multilingual"],
+          ramMb: 1200,
+          speedRtf: 0.2,
+          installed: false,
+          corrupt: false,
+          active: false,
+          downloadable: true,
+          bundled: false,
+        },
+      ],
+    };
+    resetStore(api);
+    downloadAsrMock.mockResolvedValue(undefined);
+    getSettingsMock.mockResolvedValue(api);
+
+    render(<LocalWhisperSection settings={api} activateLocal />);
+    await user.click(screen.getByRole("button", { name: "Скачать" }));
+    await user.click(screen.getAllByRole("button", { name: "Скачать" }).at(-1)!);
+    await waitFor(() => expect(downloadAsrMock).toHaveBeenCalled());
+
+    expect(saveAsrMock).not.toHaveBeenCalled();
+  });
+
+  it("activates local mode after downloading on a fresh local setup", async () => {
+    const user = userEvent.setup();
+    const local = fixture({
+      asr: {
+        provider: "local-whisper",
+        baseUrl: null,
+        model: null,
+        language: null,
+        apiKeySet: false,
+        source: "database",
+        mode: "local",
+        consentGiven: false,
+        consentRequired: false,
+        error: null,
+      },
+      asrModels: {
+        engineVersion: "1.9.6",
+        engineAvailable: true,
+        active: null,
+        models: [
+          {
+            id: "whisper-small",
+            label: "Whisper Small",
+            version: "q5_1",
+            sizeBytes: 100,
+            license: "MIT",
+            languages: ["multilingual"],
+            ramMb: 1200,
+            speedRtf: 0.2,
+            installed: false,
+            corrupt: false,
+            active: false,
+            downloadable: true,
+            bundled: false,
+          },
+        ],
+      },
+    });
+    resetStore(local);
+    saveAsrMock.mockResolvedValue(local);
+    getSettingsMock.mockResolvedValue(local);
+    downloadAsrMock.mockResolvedValue(undefined);
+
+    render(<LocalWhisperSection settings={local} activateLocal />);
+    await user.click(screen.getByRole("button", { name: "Скачать" }));
+    await user.click(screen.getAllByRole("button", { name: "Скачать" }).at(-1)!);
+    await waitFor(() =>
+      expect(saveAsrMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          provider: "local-whisper",
+          model: "whisper-small",
+        }),
+      ),
+    );
+  });
+
 });

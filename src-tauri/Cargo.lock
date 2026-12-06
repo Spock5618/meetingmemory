@@ -2265,6 +2265,7 @@ dependencies = [
  "hound",
  "kaldi-fbank",
  "keyring",
+ "libc",
  "ort",
  "reqwest",
  "rusqlite",

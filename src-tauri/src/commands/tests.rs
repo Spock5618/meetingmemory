@@ -36,6 +36,9 @@ const MEETING: &str = "meeting_01";
 fn runtime(asr: bool, diarizer: bool) -> RuntimeStatus {
     RuntimeStatus {
         asr_configured: asr,
+        local_asr_configured: false,
+        asr_engine_available: false,
+        active_asr_model: None,
         diarizer_configured: diarizer,
         asr_mode: AsrMode::NotConfigured,
         asr_consent_required: false,
@@ -530,6 +533,10 @@ fn start_requires_asr_and_diarizer_and_creates_one_pending_job() {
     let error =
         service::start_meeting(&db, MEETING, AT, runtime(false, false)).expect_err("missing asr");
     assert_eq!(error.code, UiErrorCode::AsrNotConfigured);
+    let mut missing_model = runtime(false, false);
+    missing_model.asr_error = Some("asr_model_missing".to_string());
+    let error = service::start_meeting(&db, MEETING, AT, missing_model).expect_err("missing model");
+    assert_eq!(error.code, UiErrorCode::AsrModelMissing);
     let error = service::start_meeting(&db, MEETING, AT, runtime(true, false))
         .expect_err("missing diarizer");
     assert_eq!(error.code, UiErrorCode::DiarizerNotConfigured);
@@ -620,7 +627,7 @@ fn runtime_status_has_no_secrets_or_paths() {
     };
     let settings = AppSettings::fallback();
     let models = model_catalog::resolve(None, &env, &paths.app_data, None);
-    let runtime = Runtime::build(&settings, &models, &secrets, &env);
+    let runtime = Runtime::build(&settings, &models, &secrets, &env, &paths.app_data);
 
     let status = service::runtime_status(&db, &runtime, &secrets, &paths, &env).expect("status");
     assert!(!status.asr_configured);
@@ -655,13 +662,14 @@ fn settings_view_exposes_the_url_but_never_the_key_or_paths() {
     };
     let settings = AppSettings::fallback();
     let models = model_catalog::resolve(None, &env, &paths.app_data, None);
-    let runtime = Runtime::build(&settings, &models, &secrets, &env);
+    let runtime = Runtime::build(&settings, &models, &secrets, &env, &paths.app_data);
 
     service::save_asr_settings(
         &db,
         &runtime,
         &secrets,
         &env,
+        &paths,
         AsrSettingsInput {
             provider: "openai-compatible".to_string(),
             base_url: Some("http://127.0.0.1:8000/v1".to_string()),
@@ -1909,4 +1917,303 @@ fn export_error_codes_are_stable() {
     ] {
         assert_eq!(UiError::from(error).code, code);
     }
+}
+
+#[test]
+fn local_mode_without_a_model_reports_model_missing_and_delete_clears_it() {
+    let temp = tempfile::tempdir().expect("temp");
+    let db = Database::open_in_memory().expect("open db");
+    let secrets = MemorySecretStore::new();
+    let paths = crate::AppPaths {
+        app_data: temp.path().to_path_buf(),
+        resource: None,
+    };
+    let env = EnvSettings::default();
+    let models = model_catalog::resolve(None, &env, &paths.app_data, None);
+    let runtime = Runtime::build(
+        &AppSettings::fallback(),
+        &models,
+        &secrets,
+        &env,
+        &paths.app_data,
+    );
+
+    service::save_asr_settings(
+        &db,
+        &runtime,
+        &secrets,
+        &env,
+        &paths,
+        AsrSettingsInput {
+            provider: "local-whisper".to_string(),
+            base_url: None,
+            model: None,
+            language: None,
+            api_key: None,
+            clear_api_key: false,
+            consent: false,
+        },
+        AT,
+    )
+    .expect("save local mode");
+    assert_eq!(
+        runtime.snapshot().asr_error,
+        Some(crate::runtime::RuntimeIssue::AsrModelMissing)
+    );
+
+    let definition = crate::asr::catalog::find("whisper-tiny").expect("tiny");
+    let model = crate::asr::catalog::model_path(&paths.app_data, &definition.id).expect("path");
+    fs::create_dir_all(model.parent().expect("parent")).expect("dir");
+    let file = fs::File::create(&model).expect("model");
+    file.set_len(definition.size).expect("size");
+    drop(file);
+    crate::asr::catalog::write_marker(&paths.app_data, definition).expect("marker");
+    let engine = temp.path().join("meetingmemory-whisper");
+    fs::write(&engine, b"engine").expect("engine");
+    let env = EnvSettings::from_pairs([(
+        crate::asr::ENV_WHISPER,
+        engine.to_str().expect("engine path"),
+    )]);
+    service::save_asr_settings(
+        &db,
+        &runtime,
+        &secrets,
+        &env,
+        &paths,
+        AsrSettingsInput {
+            provider: "local-whisper".to_string(),
+            base_url: None,
+            model: Some("whisper-tiny".to_string()),
+            language: None,
+            api_key: None,
+            clear_api_key: false,
+            consent: false,
+        },
+        AT,
+    )
+    .expect("save model");
+    assert!(runtime.snapshot().local_asr.is_some());
+    service::delete_asr_model(&db, &runtime, &secrets, &env, &paths, "whisper-tiny")
+        .expect("delete");
+    assert!(!model.exists());
+    assert_eq!(
+        runtime.snapshot().asr_error,
+        Some(crate::runtime::RuntimeIssue::AsrModelMissing)
+    );
+}
+
+#[test]
+fn saving_local_model_without_engine_persists_and_reports_engine_missing() {
+    let temp = tempfile::tempdir().expect("temp");
+    let db = Database::open_in_memory().expect("open db");
+    let secrets = MemorySecretStore::new();
+    let paths = crate::AppPaths {
+        app_data: temp.path().to_path_buf(),
+        resource: None,
+    };
+    let env = EnvSettings::default();
+    let models = model_catalog::resolve(None, &env, &paths.app_data, None);
+    let runtime = Runtime::build(
+        &AppSettings::fallback(),
+        &models,
+        &secrets,
+        &env,
+        &paths.app_data,
+    );
+
+    let definition = crate::asr::catalog::find("whisper-tiny").expect("tiny");
+    let model = crate::asr::catalog::model_path(&paths.app_data, &definition.id).expect("path");
+    fs::create_dir_all(model.parent().expect("parent")).expect("dir");
+    let file = fs::File::create(&model).expect("model");
+    file.set_len(definition.size).expect("size");
+    drop(file);
+    crate::asr::catalog::write_marker(&paths.app_data, definition).expect("marker");
+
+    service::save_asr_settings(
+        &db,
+        &runtime,
+        &secrets,
+        &env,
+        &paths,
+        AsrSettingsInput {
+            provider: "local-whisper".to_string(),
+            base_url: None,
+            model: Some("whisper-tiny".to_string()),
+            language: None,
+            api_key: None,
+            clear_api_key: false,
+            consent: false,
+        },
+        AT,
+    )
+    .expect("save local model");
+    assert_eq!(
+        runtime.snapshot().asr_error,
+        Some(crate::runtime::RuntimeIssue::AsrEngineMissing)
+    );
+    let stored = crate::settings::load_asr(&db, &secrets, &env).expect("load");
+    assert_eq!(stored.local_model_id(), Some("whisper-tiny"));
+
+    service::save_asr_settings(
+        &db,
+        &runtime,
+        &secrets,
+        &env,
+        &paths,
+        AsrSettingsInput {
+            provider: "local-whisper".to_string(),
+            base_url: None,
+            model: Some("whisper-base".to_string()),
+            language: None,
+            api_key: None,
+            clear_api_key: false,
+            consent: false,
+        },
+        AT,
+    )
+    .expect("save missing model");
+    assert_eq!(
+        runtime.snapshot().asr_error,
+        Some(crate::runtime::RuntimeIssue::AsrModelMissing)
+    );
+    let stored = crate::settings::load_asr(&db, &secrets, &env).expect("load");
+    assert_eq!(stored.local_model_id(), Some("whisper-base"));
+}
+
+#[test]
+#[ignore = "requires a staged whisper engine and a local small model"]
+fn manual_small_model_flow_with_staged_engine() {
+    let engine = std::env::var("MEETINGMEMORY_WHISPER").expect("engine");
+    let source_model = std::env::var("MEETINGMEMORY_WHISPER_SMOKE_MODEL").expect("model path");
+    let audio = std::env::var("MEETINGMEMORY_WHISPER_SMOKE_AUDIO").expect("audio path");
+    let temp = tempfile::tempdir().expect("temp");
+    let db = Database::open_in_memory().expect("open db");
+    let secrets = MemorySecretStore::new();
+    let paths = crate::AppPaths {
+        app_data: temp.path().to_path_buf(),
+        resource: None,
+    };
+    let env = EnvSettings::from_pairs([(crate::asr::ENV_WHISPER, engine)]);
+    let models = model_catalog::resolve(None, &env, &paths.app_data, None);
+    let runtime = Runtime::build(
+        &AppSettings::fallback(),
+        &models,
+        &secrets,
+        &env,
+        &paths.app_data,
+    );
+    assert_eq!(
+        runtime.snapshot().asr_error,
+        Some(crate::runtime::RuntimeIssue::AsrModelMissing)
+    );
+
+    service::save_asr_settings(
+        &db,
+        &runtime,
+        &secrets,
+        &env,
+        &paths,
+        AsrSettingsInput {
+            provider: "local-whisper".to_string(),
+            base_url: None,
+            model: Some("whisper-small".to_string()),
+            language: Some("en".to_string()),
+            api_key: None,
+            clear_api_key: false,
+            consent: false,
+        },
+        AT,
+    )
+    .expect("save selection without a model");
+    assert_eq!(
+        runtime.snapshot().asr_error,
+        Some(crate::runtime::RuntimeIssue::AsrModelMissing)
+    );
+
+    let definition = crate::asr::catalog::find("whisper-small").expect("small");
+    let destination =
+        crate::asr::catalog::model_path(&paths.app_data, &definition.id).expect("model path");
+    fs::create_dir_all(destination.parent().expect("parent")).expect("dir");
+    fs::copy(source_model, &destination).expect("copy model");
+    crate::asr::catalog::write_marker(&paths.app_data, definition).expect("marker");
+
+    service::save_asr_settings(
+        &db,
+        &runtime,
+        &secrets,
+        &env,
+        &paths,
+        AsrSettingsInput {
+            provider: "local-whisper".to_string(),
+            base_url: None,
+            model: Some("whisper-small".to_string()),
+            language: Some("en".to_string()),
+            api_key: None,
+            clear_api_key: false,
+            consent: false,
+        },
+        AT,
+    )
+    .expect("save selection with a model");
+    assert_eq!(runtime.snapshot().asr_error, None);
+    let transcript = runtime
+        .local_asr()
+        .expect("local client")
+        .transcribe(Path::new(&audio), Some("en"))
+        .expect("transcribe");
+    assert!(transcript.word_timestamps);
+    assert!(!transcript.words.is_empty());
+}
+
+#[test]
+#[ignore = "downloads whisper-small and requires a staged whisper engine"]
+fn manual_small_download_activation_and_transcription() {
+    let engine = std::env::var("MEETINGMEMORY_WHISPER").expect("engine");
+    let audio = std::env::var("MEETINGMEMORY_WHISPER_SMOKE_AUDIO").expect("audio path");
+    let temp = tempfile::tempdir().expect("temp");
+    let app_data = temp.path().to_path_buf();
+    let definition = crate::asr::catalog::find("whisper-small").expect("small");
+    let registry = std::sync::Arc::new(crate::settings::DownloadRegistry::default());
+    let runtime = tokio::runtime::Runtime::new().expect("tokio runtime");
+    runtime
+        .block_on(crate::settings::models_download::download_asr(
+            registry,
+            &app_data,
+            definition,
+            |_| {},
+        ))
+        .expect("download small");
+    let model = crate::asr::catalog::model_path(&app_data, &definition.id).expect("path");
+    assert!(model.is_file());
+    assert!(
+        crate::asr::catalog::marker_path(&app_data, &definition.id)
+            .expect("marker")
+            .is_file()
+    );
+
+    let db = Database::open_in_memory().expect("open db");
+    let secrets = MemorySecretStore::new();
+    let paths = crate::AppPaths {
+        app_data,
+        resource: None,
+    };
+    let env = EnvSettings::from_pairs([(crate::asr::ENV_WHISPER, engine)]);
+    let models = model_catalog::resolve(None, &env, &paths.app_data, None);
+    let runtime = Runtime::build(
+        &AppSettings::fallback(),
+        &models,
+        &secrets,
+        &env,
+        &paths.app_data,
+    );
+    assert!(runtime.snapshot().local_asr.is_some());
+    assert_eq!(runtime.snapshot().asr_error, None);
+    let transcript = runtime
+        .local_asr()
+        .expect("local client")
+        .transcribe(Path::new(&audio), Some("en"))
+        .expect("transcribe");
+    assert!(transcript.word_timestamps);
+    assert!(!transcript.words.is_empty());
+    let _ = db;
 }

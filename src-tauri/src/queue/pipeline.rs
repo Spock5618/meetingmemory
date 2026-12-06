@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use crate::align::{align_transcription, persist_alignment};
-use crate::asr::{AsrClient, Transcription};
+use crate::asr::{AsrClient, LocalAsrClient, Transcription};
 use crate::db::Database;
 use crate::db::meeting_speakers::MeetingSpeakersRepo;
 use crate::db::meetings::MeetingsRepo;
@@ -42,17 +42,31 @@ pub trait PipelineExecutor {
 /// error, which the queue retries and eventually reports as a failed job.
 pub struct LocalPipeline<'a> {
     asr: Option<&'a AsrClient>,
+    local_asr: Option<&'a LocalAsrClient>,
     diarizer: Option<&'a Diarizer>,
 }
 
 impl<'a> LocalPipeline<'a> {
-    pub fn new(asr: Option<&'a AsrClient>, diarizer: Option<&'a Diarizer>) -> Self {
-        Self { asr, diarizer }
+    pub fn new(
+        asr: Option<&'a AsrClient>,
+        local_asr: Option<&'a LocalAsrClient>,
+        diarizer: Option<&'a Diarizer>,
+    ) -> Self {
+        Self {
+            asr,
+            local_asr,
+            diarizer,
+        }
     }
 }
 
 impl PipelineExecutor for LocalPipeline<'_> {
     fn transcribe(&self, meeting: &Meeting, audio: &Path) -> Result<Transcription, PipelineError> {
+        if let Some(client) = self.local_asr {
+            return client
+                .transcribe(audio, meeting.language.as_deref())
+                .map_err(PipelineError::from);
+        }
         let client = self.asr.ok_or(PipelineError::AsrNotConfigured)?;
         let future = client.transcribe(audio, meeting.language.as_deref());
         // Run the request on a scoped thread so a caller that happens to be
