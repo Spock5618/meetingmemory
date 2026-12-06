@@ -1,7 +1,7 @@
 # TASK-022b — IMPL/QA: завершение TASK-022 — release smoke и найденные проблемы
 
-Status: IN PROGRESS (Linux x64 smoke выполнен; сборки и проверки Windows/macOS
-и релизные секреты остаются)
+Status: PAUSED (Linux x64 smoke выполнен; кросс-платформенные сборки и
+проверки вернутся после TASK-022c–022f)
 Type: IMPL/QA follow-up (реальные сборки и smoke TASK-022; без новых
 пользовательских функций, схемы БД, пайплайна и формата экспорта)
 Зависимости: TASK-022 (`87e0680` + исправление имён `externalBin`), TASK-021,

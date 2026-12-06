@@ -172,12 +172,27 @@ TASK-021 — IMPL: автообновление и подпись — DONE. За
 
 TASK-022 — IMPL: сборки трёх платформ, arm64 Linux, бандлинг ONNX
 Runtime/моделей/ffmpeg и winget/brew — DONE. Задание —
-`tasks/TASK-022-platform-builds-bundling.md`. TASK-022b (release smoke и
-завершение TASK-022) — IN PROGRESS: Linux x64 проверен, исправлена утечка
-локального build-пути в ffmpeg и добавлены LGPL relink-архивы; остались
-Windows/macOS/arm64, `latest.json`, подпись и winget/brew. Затем TASK-023
-(smoke на Win/macOS/Linux). Задание 22b —
+`tasks/TASK-022-platform-builds-bundling.md`.
+
+TASK-022b — release smoke — PAUSED: Linux x64 проверен, исправлена утечка
+локального build-пути в ffmpeg и добавлены LGPL relink-архивы;
+кросс-платформенный smoke вернётся после TASK-022c–022f. Задание —
 `tasks/TASK-022b-release-smoke.md`.
+
+TASK-022c — IMPL: локальный Whisper и менеджер моделей — NEXT. Задание —
+`tasks/TASK-022c-local-whisper.md`.
+
+TASK-022d — IMPL: ASR по API — после 022c. Задание —
+`tasks/TASK-022d-asr-api.md`.
+
+TASK-022e — IMPL: MCP read-only — после 022d. Задание —
+`tasks/TASK-022e-mcp-read-only.md`.
+
+TASK-022f — IMPL: MCP write и внешний ASR — после 022e. Задание —
+`tasks/TASK-022f-mcp-write-external-asr.md`.
+
+Затем TASK-023 (smoke на Win/macOS/Linux) и TASK-024 (v0.1.0). Платных
+функций в проекте нет.
 
 TASK-011 — IMPL: эмбеддинги + реестр + матчинг — DONE. Задание —
 `tasks/TASK-011-embeddings-registry-matching.md`.

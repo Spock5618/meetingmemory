@@ -1234,15 +1234,25 @@ draft-релизный workflow, `latest.json`, `version:check` и
 бандлинг ONNX Runtime/базовых моделей/LGPL ffmpeg, загрузку альтернативных
 моделей и генерацию winget/Homebrew. TASK-022b уже проверила Linux x64:
 артефакты содержат prefixed ffmpeg/ffprobe, модели и ORT; исправлена утечка
-локального build-пути в ffmpeg и добавлены LGPL relink-архивы. Остались
-сборки и smoke Windows/macOS/arm64, `latest.json`, подпись и winget/brew.
-Затем TASK-023 (smoke на Windows/macOS/Linux); задания TASK-020, TASK-020b,
-TASK-021, TASK-022 и TASK-022b —
+локального build-пути в ffmpeg и добавлены LGPL relink-архивы.
+
+Перед кросс-платформенным smoke решено закрыть ASR и агентский доступ:
+TASK-022c (локальный Whisper + менеджер моделей), TASK-022d (ASR по API),
+TASK-022e (MCP read-only), TASK-022f (MCP write + внешний транскрипт).
+TASK-022b приостановлена, затем TASK-023 (smoke на Windows/macOS/Linux) и
+TASK-024 (v0.1.0). Платных функций в проекте нет.
+
+Задания TASK-020, TASK-020b, TASK-021, TASK-022, TASK-022b, TASK-022c,
+TASK-022d, TASK-022e и TASK-022f —
 `tasks/TASK-020-onboarding-settings-models.md`,
 `tasks/TASK-020b-asr-model-discovery.md`,
 `tasks/TASK-021-auto-update-signing.md`,
-`tasks/TASK-022-platform-builds-bundling.md` и
-`tasks/TASK-022b-release-smoke.md`.
+`tasks/TASK-022-platform-builds-bundling.md`,
+`tasks/TASK-022b-release-smoke.md`,
+`tasks/TASK-022c-local-whisper.md`,
+`tasks/TASK-022d-asr-api.md`,
+`tasks/TASK-022e-mcp-read-only.md` и
+`tasks/TASK-022f-mcp-write-external-asr.md`.
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
@@ -1254,6 +1264,30 @@ TASK-021, TASK-022 и TASK-022b —
 | TASK-018 | IMPL: слияние/разделение кластеров, отмена матча — DONE | `tasks/TASK-018-merge-split-unmatch.md`, управление |
 | TASK-019 | IMPL: экспорт JSON + Markdown — DONE | `tasks/TASK-019-export-json-markdown.md`, контракт для агентов |
 
+### Фаза 2.5 — ASR и агентский доступ (перед релизным smoke)
+
+Цель: офлайн-работа «из коробки» с локальным Whisper, OpenAI-совместимый API
+для продвинутых и MCP-доступ для агента пользователя (Codex/Claude Code).
+Платных функций нет.
+
+| ID | Задача | Выход |
+|---|---|---|
+| TASK-022c | IMPL: локальный Whisper и менеджер моделей | движок в приложении, каталог, скачивание и выбор моделей |
+| TASK-022d | IMPL: ASR по API | OpenAI-совместимый endpoint, пресеты, keychain, consent |
+| TASK-022e | IMPL: MCP read-only | агент читает встречи, транскрипты и людей |
+| TASK-022f | IMPL: MCP write и внешний ASR | импорт аудио, запуск, `submit_transcript`, статус, экспорт |
+
+Границы фазы:
+
+- по умолчанию — локальный Whisper с рекомендованной моделью `small`;
+  модели скачиваются по действию пользователя, не автоматически;
+- API — только свой ключ пользователя или локальный endpoint; шлюзов,
+  биллинга и подписок нет;
+- MCP — локальный, сначала read-only, затем write с явным включением;
+  диаризация остаётся локальной;
+- вне фазы: GPU, не-Whisper локальные движки, GigaAM/T-one, адаптеры
+  Deepgram/AssemblyAI, удалённый MCP, операции со спикерами через MCP.
+
 ### Фаза 3 — Релиз (2 недели)
 
 | ID | Задача | Выход |
@@ -1262,7 +1296,8 @@ TASK-021, TASK-022 и TASK-022b —
 | TASK-020b | IMPL: подключение ASR и выбор модели из доступных — DONE | `tasks/TASK-020b-asr-model-discovery.md`, `/models` probe и селект |
 | TASK-021 | IMPL: автообновление + подпись — DONE | `tasks/TASK-021-auto-update-signing.md`, подписанные обновления |
 | TASK-022 | IMPL: сборки трёх платформ, arm64 Linux, бандлинг runtime, winget/brew — DONE | `tasks/TASK-022-platform-builds-bundling.md`, установка |
-| TASK-022b | IMPL/QA: release smoke и завершение TASK-022 — IN PROGRESS (Linux x64 проверен) | `tasks/TASK-022b-release-smoke.md`, проверенные артефакты |
+| TASK-022b | IMPL/QA: release smoke и завершение TASK-022 — PAUSED (Linux x64 проверен; остальное после 022c–022f) | `tasks/TASK-022b-release-smoke.md`, проверенные артефакты |
+| TASK-022c–022f | Prerequisites: локальный Whisper, ASR по API, MCP read-only и write | `tasks/TASK-022c…022f`, ASR и агентский доступ |
 | TASK-023 | QA: smoke на Win/macOS/Linux | чеклист |
 | TASK-024 | RELEASE: v0.1.0 | публичный релиз |
 
@@ -1413,4 +1448,5 @@ TASK-021, TASK-022 и TASK-022b —
 | 2026-12-06 | TASK-022: манифест runtime-ресурсов с HTTPS/SHA-256, безопасная распаковка, бандлинг ORT 1.22 (macOS frameworks) и базовых моделей, static LGPL ffmpeg/ffprobe, явная загрузка CAM++/ERes2NetV2 с Channel-прогрессом и отменой, пять платформ и `linux-aarch64` в `latest.json`, winget/Homebrew из реальных артефактов; без Windows arm64/universal, статического ORT и автозагрузки |
 | 2026-12-06 | TASK-022b (Linux x64): prefixed `externalBin` подтверждён в AppImage/`.deb` (нет `/usr/bin/ffmpeg`), модели/ORT/build-info внутри, импорт wav/mp3/m4a/mp4/mov/webm бандленным ffmpeg; исправлена утечка локального build-пути в `configuration`/datadir/`config.mak` (`--prefix=/usr` + `DESTDIR`, проверка в build и `--check`), добавлены LGPL relink-архивы и `check-release --relink`; Windows/macOS/arm64, `latest.json`, подпись и winget/brew остаются |
 | 2026-12-06 | Решение: в приложении не будет платных функций, подписок, тарифов, аккаунтов, биллинга и шлюзов оплаты — ни в v0.1, ни позже. «Подписка» — только внешняя подписка пользователя на Codex/Claude, которая подключается через агента/MCP; приложение её не продаёт и не проксирует |
+| 2026-12-06 | Roadmap: до TASK-023 — TASK-022c (локальный Whisper и модели), TASK-022d (ASR по API), TASK-022e (MCP read-only), TASK-022f (MCP write и внешний ASR); затем TASK-023 (smoke) и TASK-024 (v0.1.0). TASK-022b приостановлена |
 | 2026-12-06 | TASK-021: автообновление и подпись — официальные `tauri-plugin-updater`/`tauri-plugin-process` (Rust + JS), capabilities `updater:allow-check`/`updater:allow-download-and-install`/`process:allow-restart`, `bundle.createUpdaterArtifacts`, публичный minisign-ключ и GitHub `latest.json`, feature `updates` с баннером/прогрессом/настройками, автопроверка только в production, stable-коды без raw-текста и plain-text release notes, `scripts/check-version.mjs` и `npm run version:check`, tag-only release workflow с draft-релизом, `.sig` и четырьмя платформами, опциональные macOS/Windows signing-хуки, `docs/releasing.md`; приватный ключ только в GitHub secrets, бандлинг/arm64/winget/brew — TASK-022 |
