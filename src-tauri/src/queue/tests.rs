@@ -8,9 +8,17 @@ use crate::db::Database;
 use crate::db::jobs::{JobUpdate, JobsRepo};
 use crate::db::meeting_speakers::MeetingSpeakersRepo;
 use crate::db::meetings::{MeetingsRepo, NewMeeting};
-use crate::db::models::{Job, JobStatus, Meeting, MeetingStatus, TimeRange, Word};
+use crate::db::models::{
+    IdentitySettings, Job, JobStatus, Meeting, MeetingStatus, SpeakerStatus, TimeRange, Word,
+};
+use crate::db::people::PeopleRepo;
+use crate::db::profiles::VoiceProfilesRepo;
 use crate::db::segments::SegmentsRepo;
-use crate::diarize::{Cluster, Diarization, DiarizationModel, DiarizationStats, Turn};
+use crate::db::settings::SettingsRepo;
+use crate::diarize::{
+    Cluster, Diarization, DiarizationModel, DiarizationStats, Turn, UNKNOWN_LABEL,
+};
+use crate::export::build_export;
 use crate::identity::register_diarization;
 
 use super::*;
@@ -20,8 +28,12 @@ const LATER: &str = "2026-12-05T00:00:30Z";
 const MEETING: &str = "meeting_01";
 
 fn new_meeting(audio_path: Option<&str>) -> NewMeeting {
+    new_meeting_with_id(MEETING, audio_path)
+}
+
+fn new_meeting_with_id(id: &str, audio_path: Option<&str>) -> NewMeeting {
     NewMeeting {
-        id: MEETING.to_string(),
+        id: id.to_string(),
         title: Some("Synthetic sync".to_string()),
         started_at: AT.to_string(),
         duration_ms: 2_000,
@@ -38,7 +50,21 @@ fn setup_db(audio_path: Option<&str>) -> Database {
     let db = Database::open_in_memory().expect("open db");
     db.with_conn(|conn| MeetingsRepo::create(conn, &new_meeting(audio_path)))
         .expect("meeting");
+    // The synthetic clusters below carry one second of speech each. Keep the
+    // identity gate from folding them so the pipeline tests exercise the rest
+    // of the flow with the same data as before; the gate itself is covered by
+    // its own unit tests and `run_next_folds_short_clusters...`.
+    set_min_speech_match(&db, 1_000);
     db
+}
+
+fn set_min_speech_match(db: &Database, min_speech_match_ms: i64) {
+    let settings = IdentitySettings {
+        min_speech_match_ms,
+        ..IdentitySettings::default()
+    };
+    db.with_conn(|conn| SettingsRepo::set_identity_settings(conn, &settings))
+        .expect("identity settings");
 }
 
 fn audio_file(directory: &TempDir) -> String {
@@ -131,6 +157,26 @@ fn diarization() -> Diarization {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn speaker_cluster(
+    label: &str,
+    speech_ms: i64,
+    start_ms: i64,
+    end_ms: i64,
+    quality: f64,
+    samples: i64,
+) -> Cluster {
+    Cluster {
+        local_label: label.to_string(),
+        turns: vec![TimeRange { start_ms, end_ms }],
+        speech_ms,
+        embedding: vec![1.0, 0.0],
+        dim: 2,
+        quality,
+        samples,
+    }
+}
+
 struct FakeExecutor {
     transcription: Transcription,
     diarization: Diarization,
@@ -164,6 +210,11 @@ impl FakeExecutor {
         let executor = Self::new();
         executor.diarize_failures.set(times);
         executor
+    }
+
+    fn with_diarization(mut self, diarization: Diarization) -> Self {
+        self.diarization = diarization;
+        self
     }
 }
 
@@ -573,6 +624,192 @@ fn run_next_completes_the_pipeline_and_persists_segments() {
         .with_conn(|conn| MeetingSpeakersRepo::list_by_meeting(conn, MEETING))
         .expect("clusters");
     assert_eq!(clusters.len(), 2);
+}
+
+#[test]
+fn run_next_folds_short_clusters_before_registration() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let audio = audio_file(&directory);
+    let db = setup_db(Some(&audio));
+    set_min_speech_match(&db, 10_000);
+    enqueue(&db, MEETING, AT).expect("enqueue");
+
+    let mut custom = diarization();
+    custom.clusters[0].speech_ms = 12_000;
+    custom.clusters[1].speech_ms = 9_999;
+    let executor = FakeExecutor::new().with_diarization(custom);
+
+    let outcome = run_next(&db, &executor, AT, RetryPolicy::default()).expect("run");
+    let output = match outcome {
+        RunOutcome::Completed { output, .. } => output,
+        other => panic!("unexpected outcome: {other:?}"),
+    };
+    let registration = output.registration.expect("registration");
+    assert_eq!(
+        registration.clusters, 2,
+        "short cluster must not be a speaker"
+    );
+
+    let clusters = db
+        .with_conn(|conn| MeetingSpeakersRepo::list_by_meeting(conn, MEETING))
+        .expect("clusters");
+    assert_eq!(clusters.len(), 2);
+    let known = clusters
+        .iter()
+        .find(|cluster| cluster.local_label == "SPK_00")
+        .expect("kept cluster");
+    let unknown = clusters
+        .iter()
+        .find(|cluster| cluster.local_label == "SPK_UNKNOWN")
+        .expect("unknown cluster");
+    assert_eq!(known.speech_ms, 12_000);
+    assert_eq!(unknown.speech_ms, 9_999);
+    assert_eq!(
+        unknown.turns,
+        vec![TimeRange {
+            start_ms: 1_000,
+            end_ms: 2_000,
+        }]
+    );
+    assert_eq!(unknown.samples, 1);
+    assert!(unknown.person_id.is_none());
+    assert!(unknown.profile_id.is_none());
+    assert_eq!(unknown.status, crate::db::models::SpeakerStatus::Unknown);
+    assert_eq!(
+        known.speech_ms + unknown.speech_ms,
+        12_000 + 9_999,
+        "speech totals must be preserved"
+    );
+
+    let segments = db
+        .with_conn(|conn| SegmentsRepo::list_by_meeting(conn, MEETING))
+        .expect("segments");
+    assert_eq!(segments.len(), 2);
+    assert_eq!(segments[0].local_label, "SPK_00");
+    assert_eq!(segments[0].text, "hello world");
+    assert_eq!(segments[1].local_label, "SPK_UNKNOWN");
+    assert_eq!(segments[1].text, "again");
+}
+
+#[test]
+fn run_next_never_matches_aggregated_unknown() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let audio = audio_file(&directory);
+    let db = setup_db(Some(&audio));
+    set_min_speech_match(&db, 10_000);
+
+    // Seed one person/profile so a non-unknown cluster would have candidates.
+    db.with_conn(|conn| {
+        MeetingsRepo::create(conn, &new_meeting_with_id("meeting_seed", None)).map(|_| ())
+    })
+    .expect("seed meeting");
+    let mut seed = diarization();
+    seed.duration_ms = 130_000;
+    seed.turns = vec![Turn {
+        start_ms: 0,
+        end_ms: 130_000,
+        local_label: "SPK_00".to_string(),
+    }];
+    seed.clusters = vec![speaker_cluster("SPK_00", 130_000, 0, 130_000, 0.9, 5)];
+    seed.stats.segments = 1;
+    seed.stats.clusters = 1;
+    register_diarization(&db, "meeting_seed", &seed, AT).expect("seed registration");
+
+    enqueue(&db, MEETING, AT).expect("enqueue");
+    let mut custom = diarization();
+    custom.clusters = vec![
+        speaker_cluster("SPK_00", 12_000, 0, 1_000, 0.9, 1),
+        speaker_cluster(UNKNOWN_LABEL, 1_000, 1_000, 2_000, 0.0, 1),
+        speaker_cluster("SPK_01", 9_000, 2_000, 3_000, 0.9, 1),
+        speaker_cluster("SPK_02", 9_000, 3_000, 4_000, 0.9, 1),
+        speaker_cluster("SPK_03", 9_000, 4_000, 5_000, 0.9, 1),
+        speaker_cluster("SPK_04", 9_000, 5_000, 6_000, 0.9, 1),
+    ];
+    custom.turns = vec![
+        Turn {
+            start_ms: 0,
+            end_ms: 1_000,
+            local_label: "SPK_00".to_string(),
+        },
+        Turn {
+            start_ms: 1_000,
+            end_ms: 2_000,
+            local_label: UNKNOWN_LABEL.to_string(),
+        },
+        Turn {
+            start_ms: 2_000,
+            end_ms: 3_000,
+            local_label: "SPK_01".to_string(),
+        },
+        Turn {
+            start_ms: 3_000,
+            end_ms: 4_000,
+            local_label: "SPK_02".to_string(),
+        },
+        Turn {
+            start_ms: 4_000,
+            end_ms: 5_000,
+            local_label: "SPK_03".to_string(),
+        },
+        Turn {
+            start_ms: 5_000,
+            end_ms: 6_000,
+            local_label: "SPK_04".to_string(),
+        },
+    ];
+    custom.stats.segments = 6;
+    custom.stats.clusters = 6;
+    let executor = FakeExecutor::new().with_diarization(custom);
+
+    let outcome = run_next(&db, &executor, AT, RetryPolicy::default()).expect("run");
+    let output = match outcome {
+        RunOutcome::Completed { output, .. } => output,
+        other => panic!("unexpected outcome: {other:?}"),
+    };
+    assert_eq!(output.registration.expect("registration").clusters, 2);
+
+    let clusters = db
+        .with_conn(|conn| MeetingSpeakersRepo::list_by_meeting(conn, MEETING))
+        .expect("clusters");
+    let labels: Vec<&str> = clusters
+        .iter()
+        .map(|cluster| cluster.local_label.as_str())
+        .collect();
+    assert_eq!(labels, vec!["SPK_00", UNKNOWN_LABEL]);
+
+    let unknown = clusters
+        .iter()
+        .find(|cluster| cluster.local_label == UNKNOWN_LABEL)
+        .expect("unknown cluster");
+    assert_eq!(unknown.speech_ms, 1_000 + 4 * 9_000);
+    assert_eq!(unknown.status, SpeakerStatus::Unknown);
+    assert!(unknown.person_id.is_none());
+    assert!(unknown.profile_id.is_none());
+    assert!(
+        unknown.candidates.is_empty(),
+        "SPK_UNKNOWN must not keep match candidates"
+    );
+
+    let people = db
+        .with_conn(|conn| PeopleRepo::list(conn, false))
+        .expect("people");
+    assert_eq!(people.len(), 1, "no person may be created for unknown");
+    let profiles = db
+        .with_conn(|conn| VoiceProfilesRepo::list_all(conn))
+        .expect("profiles");
+    assert_eq!(profiles.len(), 1, "no profile may be created for unknown");
+
+    let transcript = build_export(&db, MEETING, AT).expect("export");
+    let exported = transcript
+        .speakers
+        .iter()
+        .find(|speaker| speaker.local_label == UNKNOWN_LABEL)
+        .expect("unknown speaker in export");
+    assert!(exported.id.is_none());
+    assert!(exported.person_id.is_none());
+    assert!(exported.profile_id.is_none());
+    assert!(exported.suggested_id.is_none());
+    assert_eq!(exported.status, SpeakerStatus::Unknown);
 }
 
 #[test]

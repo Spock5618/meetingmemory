@@ -13,7 +13,8 @@ use crate::db::Database;
 use crate::db::meeting_speakers::MeetingSpeakersRepo;
 use crate::db::meetings::MeetingsRepo;
 use crate::db::models::{Job, Meeting};
-use crate::diarize::{Diarization, Diarizer, Turn};
+use crate::db::settings::SettingsRepo;
+use crate::diarize::{Diarization, Diarizer, Turn, apply_speech_gate};
 use crate::identity::{RegistrationSummary, register_diarization};
 
 use super::error::PipelineError;
@@ -122,6 +123,10 @@ pub(crate) fn execute(
 
     stage(db, job.id, PipelineStage::Diarizing, now)?;
     let diarization = executor.diarize(&meeting, audio)?;
+    let min_speech_ms = db
+        .with_conn(|conn| SettingsRepo::identity_settings(conn))?
+        .min_speech_match_ms;
+    let diarization = apply_speech_gate(diarization, min_speech_ms);
     db.with_conn(|conn| {
         MeetingsRepo::update_diarization_metadata(
             conn,

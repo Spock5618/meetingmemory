@@ -72,6 +72,24 @@ def main() -> int:
             print(row(json.load(handle), manifest))
 
     print()
+    print("Before/after the `min_speech_match_ms = 10 000` gate:")
+    print(
+        "| fixture | clusters before | clusters after | ui rows | turns before | "
+        "turns after | speech before | speech after |"
+    )
+    print("|---|---|---|---|---|---|---|---|")
+    for path in sorted(glob.glob(os.path.join(args.dir, "diag_*.json"))):
+        with open(path, encoding="utf-8") as handle:
+            report = json.load(handle)
+        gated = report["gated"]
+        print(
+            f"| {report['fixture']} | {report['cluster_stats']['total']} | "
+            f"{gated['clusters']} | {gated['ui_rows']} | "
+            f"{gated['turns_before']} | {gated['turns_after']} | "
+            f"{gated['speech_ms_before']} | {gated['speech_ms_after']} |"
+        )
+
+    print()
     print("AHC threshold sweep (number of clusters at cosine-distance threshold):")
     print("| fixture | 0.4 | 0.5 | 0.6 | 0.7 | 0.8 |")
     print("|---|---|---|---|---|---|")

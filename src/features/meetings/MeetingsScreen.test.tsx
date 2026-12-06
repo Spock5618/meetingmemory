@@ -545,6 +545,68 @@ describe("MeetingsScreen", () => {
     expect(await screen.findByText("Подтверждено: Person A")).toBeInTheDocument();
   });
 
+  it("groups short fragments into one other-voices row", async () => {
+    const item = meetingItem();
+    const known = speakerView({ localLabel: "SPK_00", speechMs: 60_000 });
+    const unknown = speakerView({
+      id: "ms_0002",
+      localLabel: "SPK_UNKNOWN",
+      status: "unknown",
+      quality: 0,
+      speechMs: 12_000,
+      turns: [
+        { startMs: 0, endMs: 1_000 },
+        { startMs: 2_000, endMs: 3_000 },
+        { startMs: 4_000, endMs: 5_000 },
+      ],
+      excerpt: { startMs: 2_000, endMs: 3_000 },
+    });
+    const detail = detailFor(item, { speakers: [known, unknown] });
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detail,
+      meeting_audio_source: () => "/tmp/audio.wav",
+    });
+
+    render(<MeetingsScreen />);
+
+    const title = await screen.findByText("Другие голоса (3 реплики)");
+    const row = title.closest("li");
+    expect(row).not.toBeNull();
+    if (!row) {
+      return;
+    }
+    expect(within(row).getByText("Речь: 12 с")).toBeInTheDocument();
+    expect(
+      within(row).getByRole("button", { name: /Прослушать/ }),
+    ).toBeInTheDocument();
+    expect(within(row).queryByText("Найти человека")).toBeNull();
+    expect(within(row).queryByText("Создать")).toBeNull();
+  });
+
+  it("pluralizes the other-voices counter in ru and en", async () => {
+    expect(i18n.t("speakerReview.otherVoices", { count: 1 })).toBe(
+      "Другие голоса (1 реплика)",
+    );
+    expect(i18n.t("speakerReview.otherVoices", { count: 3 })).toBe(
+      "Другие голоса (3 реплики)",
+    );
+    expect(i18n.t("speakerReview.otherVoices", { count: 5 })).toBe(
+      "Другие голоса (5 реплик)",
+    );
+
+    await i18n.changeLanguage("en");
+    expect(i18n.t("speakerReview.otherVoices", { count: 1 })).toBe(
+      "Other voices (1 turn)",
+    );
+    expect(i18n.t("speakerReview.otherVoices", { count: 3 })).toBe(
+      "Other voices (3 turns)",
+    );
+    await i18n.changeLanguage("ru");
+  });
+
   it("confirms an automatic match", async () => {
     const user = userEvent.setup();
     const item = meetingItem();

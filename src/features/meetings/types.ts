@@ -1,5 +1,8 @@
 export type MeetingStatus = "imported" | "processing" | "ready" | "failed";
 
+/** Meeting-local label for fragments that are not reliable speakers. */
+export const UNKNOWN_LOCAL_LABEL = "SPK_UNKNOWN";
+
 export type JobStatus = "pending" | "running" | "done" | "failed" | "cancelled";
 
 export type SpeakerStatus =

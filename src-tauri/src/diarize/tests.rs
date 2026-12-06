@@ -392,6 +392,68 @@ fn ux001_diagnostics() {
         super::cluster::cluster_spans(&spans, &audio, &mut official_embedder, &config)
             .expect("clusters");
     let clustering_ms = clustering_started.elapsed().as_millis() as u64;
+
+    fn coverage(turns: &[Turn]) -> i64 {
+        let mut ranges: Vec<(i64, i64)> = turns
+            .iter()
+            .map(|turn| (turn.start_ms, turn.end_ms))
+            .collect();
+        ranges.sort_by_key(|range| *range);
+        let mut total = 0_i64;
+        let mut current: Option<(i64, i64)> = None;
+        for (start, end) in ranges {
+            match current {
+                Some((lo, hi)) if start <= hi => current = Some((lo, hi.max(end))),
+                Some((lo, hi)) => {
+                    total += hi - lo;
+                    current = Some((start, end));
+                }
+                None => current = Some((start, end)),
+            }
+        }
+        if let Some((lo, hi)) = current {
+            total += hi - lo;
+        }
+        total
+    }
+
+    let speech_before: i64 = clusters.iter().map(|cluster| cluster.speech_ms).sum();
+    let gated = super::apply_speech_gate(
+        super::Diarization {
+            duration_ms,
+            turns: turns.clone(),
+            clusters: clusters.clone(),
+            model: super::DiarizationModel {
+                segmentation_model: config.segmentation_model_id.clone(),
+                embedding_model: config.embedding_model_id.clone(),
+                model_version: config.model_version.clone(),
+                dim,
+            },
+            stats: super::DiarizationStats {
+                duration_ms,
+                segments: spans.len(),
+                clusters: clusters.len(),
+                segmentation_ms,
+                clustering_ms,
+                total_ms: 0,
+            },
+        },
+        10_000,
+    );
+    let speech_after: i64 = gated.clusters.iter().map(|cluster| cluster.speech_ms).sum();
+    let gated_rows: Vec<serde_json::Value> = gated
+        .clusters
+        .iter()
+        .map(|cluster| {
+            serde_json::json!({
+                "label": cluster.local_label,
+                "speech_ms": cluster.speech_ms,
+                "samples": cluster.samples,
+                "turns": cluster.turns.len(),
+            })
+        })
+        .collect();
+
     let mut by_label: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
     for (position, label) in labels.iter().enumerate() {
         by_label.entry(*label).or_default().push(position);
@@ -611,6 +673,18 @@ fn ux001_diagnostics() {
             "speech_lt_30s": short_clusters,
             "speech_ge_30s": main_clusters,
             "ahc_raw_clusters": by_label.len(),
+        },
+        "gated": {
+            "min_speech_ms": 10_000,
+            "clusters": gated.clusters.len(),
+            "ui_rows": gated.clusters.len(),
+            "speech_ms_before": speech_before,
+            "speech_ms_after": speech_after,
+            "turns_before": turns.len(),
+            "turns_after": gated.turns.len(),
+            "coverage_ms_before": coverage(&turns),
+            "coverage_ms_after": coverage(&gated.turns),
+            "rows": gated_rows,
         },
         "threshold_sweep": sweep,
         "similarity": {

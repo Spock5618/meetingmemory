@@ -314,6 +314,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Short diarization clusters no longer become separate speakers (UX-001).
+  Before registration, clusters shorter than `min_speech_match_ms` (10 s by
+  default, read from identity settings) are folded into one `SPK_UNKNOWN`
+  cluster: their turns, `speech_ms` and `samples` are aggregated. Folded
+  clusters are not written as separate `meeting_speakers` rows and never enter
+  matching. The aggregate `SPK_UNKNOWN` row is still registered once (needed
+  for turn/alignment integrity), but it is never matched: status is always
+  `unknown`, `person_id`/`profile_id` and candidates stay empty, and no voice
+  profile is created. The speaker review screen shows one localized
+  “Other voices” row with playback instead of dozens of unnameable entries.
+  The diarization algorithm, AHC threshold, database schema and export format
+  are unchanged. The gate applies on a new pipeline run; an already registered
+  meeting is not recalculated without re-importing it.
+
 - Repository documentation now links the product plan, identity design, JSON
   Schemas, contribution rules, security policy, and third-party attribution.
 - SQLite is accessed only from Rust; the earlier `tauri-plugin-sql` plan was

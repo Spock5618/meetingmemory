@@ -38,6 +38,7 @@ pub enum MatchReason {
     EmptyRegistry,
     StaleProfilesExist,
     ClusterModelMismatch,
+    UnknownLabel,
 }
 
 /// One suggested person for `needs_review`.
@@ -73,6 +74,24 @@ pub fn match_cluster(
     validate_settings(settings)?;
     validate_active_model(active_model)?;
     validate_cluster(cluster)?;
+
+    // `SPK_UNKNOWN` is an aggregate of short/noisy fragments, not a voice.
+    // It must never produce a candidate, confidence or profile, even when its
+    // aggregated speech exceeds the profile threshold.
+    if cluster.local_label == UNKNOWN_LABEL {
+        return Ok(MatchResult {
+            decision: MatchDecision::Unknown,
+            person_id: None,
+            profile_id: None,
+            score: None,
+            runner_up: None,
+            margin: None,
+            candidates: Vec::new(),
+            reasons: vec![MatchReason::UnknownLabel],
+            auto_profile_allowed: false,
+        });
+    }
+
     for profile in profiles {
         validate_profile(profile)?;
     }

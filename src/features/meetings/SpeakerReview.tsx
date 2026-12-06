@@ -2,11 +2,16 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { MergeSpeakersDialog } from "./MergeSpeakersDialog";
+import { OtherVoicesRow } from "./OtherVoicesRow";
 import { SpeakerRow } from "./SpeakerRow";
 import { SpeakerSelection } from "./SpeakerSelection";
 import { SplitSpeakerDialog } from "./SplitSpeakerDialog";
 import { UnmatchSpeakerDialog } from "./UnmatchSpeakerDialog";
-import type { SpeakerView, TimeRangeInput } from "./types";
+import {
+  UNKNOWN_LOCAL_LABEL,
+  type SpeakerView,
+  type TimeRangeInput,
+} from "./types";
 
 type Notice = "merge" | "split" | "unmatch" | null;
 type Dialog = "merge" | "split" | "unmatch" | null;
@@ -55,13 +60,22 @@ export function SpeakerReview({
   const visible = speakers.filter(
     (speaker) => speaker.status !== "superseded",
   );
-
   if (visible.length === 0) {
     return null;
   }
 
+  const otherVoices =
+    visible.find(
+      (speaker) =>
+        speaker.localLabel === UNKNOWN_LOCAL_LABEL &&
+        speaker.turns.length > 0,
+    ) ?? null;
+  const named = visible.filter(
+    (speaker) => speaker.localLabel !== UNKNOWN_LOCAL_LABEL,
+  );
+
   const busy = busyLabel !== null;
-  const targetSpeaker = visible.find(
+  const targetSpeaker = named.find(
     (speaker) => speaker.localLabel === target,
   ) ?? null;
 
@@ -123,15 +137,17 @@ export function SpeakerReview({
         </p>
       </div>
 
-      <SpeakerSelection
-        selectedCount={selected.length}
-        busy={busy}
-        blocked={blocked}
-        onMerge={() => setDialog("merge")}
-      />
+      {named.length > 0 ? (
+        <SpeakerSelection
+          selectedCount={selected.length}
+          busy={busy}
+          blocked={blocked}
+          onMerge={() => setDialog("merge")}
+        />
+      ) : null}
 
       <ul className="flex flex-col gap-2">
-        {visible.map((speaker) => (
+        {named.map((speaker) => (
           <SpeakerRow
             key={`${speaker.id}:${speaker.status}:${speaker.name ?? ""}`}
             meetingId={meetingId}
@@ -162,6 +178,18 @@ export function SpeakerReview({
         ))}
       </ul>
 
+      {otherVoices ? (
+        <ul className="flex flex-col gap-2">
+          <OtherVoicesRow
+            speaker={otherVoices}
+            audioAvailable={audioAvailable}
+            busy={busyLabel === otherVoices.localLabel}
+            blocked={blocked}
+            onPlayExcerpt={onPlayExcerpt}
+          />
+        </ul>
+      ) : null}
+
       {notice ? (
         <p className="text-sm" role="status">
           {t(
@@ -177,7 +205,7 @@ export function SpeakerReview({
       <MergeSpeakersDialog
         open={dialog === "merge"}
         labels={selected}
-        speakers={visible}
+        speakers={named}
         busy={busy}
         onConfirm={() => void confirmMerge()}
         onCancel={() => setDialog(null)}

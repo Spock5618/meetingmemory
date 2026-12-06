@@ -3,6 +3,7 @@ mod config;
 mod embed;
 mod error;
 mod fbank;
+mod gate;
 mod onnx;
 mod segment;
 mod wav;
@@ -22,6 +23,7 @@ pub use config::{
     MODEL_VERSION, SAMPLE_RATE, SEGMENTATION_MODEL_ID,
 };
 pub use error::{DiarizeError, DiarizeResult};
+pub use gate::apply_speech_gate;
 
 pub use self::cluster::UNKNOWN_LABEL;
 use self::cluster::{cluster_spans, cosine as range_cosine, weighted_mean as range_centroid};
