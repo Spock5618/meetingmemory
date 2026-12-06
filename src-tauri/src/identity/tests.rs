@@ -236,6 +236,31 @@ fn low_margin_blocks_auto_and_single_person_does_not() {
 }
 
 #[test]
+fn unknown_label_never_matches_even_with_a_perfect_profile() {
+    let settings = IdentitySettings::default();
+    let active = active_model();
+    let mut cluster = sample_cluster(40_000, 0.0);
+    cluster.local_label = crate::diarize::UNKNOWN_LABEL.to_string();
+    let profiles = vec![profile(
+        "vp_0001",
+        "spk_0001",
+        1.0,
+        130_000,
+        0.90,
+        ProfileStatus::Active,
+    )];
+
+    let result = match_cluster(&cluster, &profiles, &settings, &active).expect("match");
+    assert_eq!(result.decision, MatchDecision::Unknown);
+    assert_eq!(result.reasons, vec![MatchReason::UnknownLabel]);
+    assert!(result.person_id.is_none());
+    assert!(result.profile_id.is_none());
+    assert!(result.score.is_none());
+    assert!(result.candidates.is_empty());
+    assert!(!result.auto_profile_allowed);
+}
+
+#[test]
 fn short_clusters_never_produce_candidates() {
     let settings = IdentitySettings::default();
     let active = active_model();
@@ -541,7 +566,7 @@ fn numeric_boundaries_are_inclusive_or_exclusive_as_documented() {
 }
 
 #[test]
-fn zero_unknown_centroid_is_a_review_case_not_an_error() {
+fn unknown_label_is_unknown_and_never_a_review_case() {
     let settings = IdentitySettings::default();
     let active = active_model();
     let mut cluster = sample_cluster(40_000, 0.0);
@@ -556,8 +581,8 @@ fn zero_unknown_centroid_is_a_review_case_not_an_error() {
         ProfileStatus::Active,
     )];
     let result = match_cluster(&cluster, &profiles, &settings, &active).expect("match");
-    assert_eq!(result.decision, MatchDecision::NeedsReview);
-    assert_eq!(result.reasons, vec![MatchReason::LowQuality]);
+    assert_eq!(result.decision, MatchDecision::Unknown);
+    assert_eq!(result.reasons, vec![MatchReason::UnknownLabel]);
     assert!(result.candidates.is_empty());
     assert!(result.score.is_none());
 }
@@ -874,13 +899,14 @@ fn unknown_bucket_without_a_centroid_is_registered_without_a_profile() {
     )]);
 
     let summary = register_diarization(&db, "meeting_01", &diarization, AT).expect("register");
-    assert_eq!(summary.needs_review, 1);
+    assert_eq!(summary.unknown, 1);
     db.with_conn(|conn| {
         assert_eq!(PeopleRepo::list(conn, false)?.len(), 0);
         assert_eq!(VoiceProfilesRepo::list_all(conn)?.len(), 0);
         let clusters = MeetingSpeakersRepo::list_by_meeting(conn, "meeting_01")?;
-        assert_eq!(clusters[0].status, SpeakerStatus::NeedsReview);
+        assert_eq!(clusters[0].status, SpeakerStatus::Unknown);
         assert!(clusters[0].confidence.is_none());
+        assert!(clusters[0].candidates.is_empty());
         Ok(())
     })
     .expect("inspect");
