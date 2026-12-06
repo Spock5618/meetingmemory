@@ -187,10 +187,22 @@ TASK-022b — release smoke — PAUSED: Linux x64 проверен, исправ
 кросс-платформенный smoke вернётся после TASK-022c–022f. Задание —
 `tasks/TASK-022b-release-smoke.md`.
 
-TASK-022c — IMPL: локальный Whisper и менеджер моделей — NEXT. Задание —
-`tasks/TASK-022c-local-whisper.md`.
+TASK-022c — IMPL: локальный Whisper и менеджер моделей — DONE. Движок —
+`externalBin` whisper-cli 1.9.6, модели качаются по действию пользователя,
+проверяются по SHA-256. Ручная проверка: созвон распознан в живом приложении.
+Задание — `tasks/TASK-022c-local-whisper.md`, решение — ADR 0013.
 
-TASK-022d — IMPL: ASR по API — после 022c. Задание —
+TASK-022g — IMPL: ONNX Runtime 1.23.2 и `api-23` — DONE. Исправлена
+несовместимость встроенного ORT 1.22 с крейтом `ort 2.0.0-rc.15`
+(`graph_optimization_level is not valid`), из-за которой не работала
+диаризация. Задание — `tasks/TASK-022g-ort-1.23.md`.
+
+Сейчас действует режим UX-итераций (см. выше): пользователь проверяет
+приложение и описывает проблемы, агент ведёт `tasks/UX-000-feedback-log.md`.
+Первая партия — `UX-001` (P0: пере-разбиение спикеров), затем UX-002–UX-008.
+После UX — TASK-022d.
+
+TASK-022d — IMPL: ASR по API — после UX-001…UX-008. Задание —
 `tasks/TASK-022d-asr-api.md`.
 
 TASK-022e — IMPL: MCP read-only — после 022d. Задание —

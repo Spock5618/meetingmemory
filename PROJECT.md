@@ -1243,8 +1243,16 @@ TASK-022e (MCP read-only), TASK-022f (MCP write + внешний транскр�
 TASK-022b приостановлена, затем TASK-023 (smoke на Windows/macOS/Linux) и
 TASK-024 (v0.1.0). Платных функций в проекте нет.
 
+TASK-022c и TASK-022g выполнены: локальный Whisper через `externalBin`
+whisper-cli 1.9.6 распознаёт созвон офлайн, модели качаются по действию
+пользователя, ONNX Runtime обновлён до 1.23.2 под крейт `ort` `api-23`.
+Пользователь прошёл сквозной сценарий в живом приложении и открыл режим
+UX-итераций: замечания ведутся в `tasks/UX-000-feedback-log.md`, первая
+партия — UX-001…UX-008 (P0: пере-разбиение спикеров). TASK-022d…TASK-022f
+идут после UX-правок.
+
 Задания TASK-020, TASK-020b, TASK-021, TASK-022, TASK-022b, TASK-022c,
-TASK-022d, TASK-022e, TASK-022f, TASK-023 и TASK-024 —
+TASK-022d, TASK-022e, TASK-022f, TASK-022g, TASK-023 и TASK-024 —
 `tasks/TASK-020-onboarding-settings-models.md`,
 `tasks/TASK-020b-asr-model-discovery.md`,
 `tasks/TASK-021-auto-update-signing.md`,
@@ -1254,8 +1262,10 @@ TASK-022d, TASK-022e, TASK-022f, TASK-023 и TASK-024 —
 `tasks/TASK-022d-asr-api.md`,
 `tasks/TASK-022e-mcp-read-only.md`,
 `tasks/TASK-022f-mcp-write-external-asr.md`,
+`tasks/TASK-022g-ort-1.23.md`,
 `tasks/TASK-023-final-smoke.md` и
 `tasks/TASK-024-release-v0.1.0.md`.
+UX-замечания — `tasks/UX-000-feedback-log.md` и файлы `tasks/UX-0NN-*.md`.
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
