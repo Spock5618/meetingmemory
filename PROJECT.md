@@ -1130,6 +1130,7 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 | ID | Задача | Выход |
 |---|---|---|
 | TASK-020 | IMPL: онбординг, настройки, выбор моделей — DONE | `tasks/TASK-020-onboarding-settings-models.md`, первый запуск |
+| TASK-020b | IMPL: подключение ASR и выбор модели из доступных | `tasks/TASK-020b-asr-model-discovery.md`, `/models` probe и селект |
 | TASK-021 | IMPL: автообновление + подпись | обновления |
 | TASK-022 | IMPL: сборки трёх платформ + winget/brew | установка |
 | TASK-023 | QA: smoke на Win/macOS/Linux | чеклист |
