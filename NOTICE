@@ -46,24 +46,47 @@ The default speaker-embedding model, when local diarization is configured, is
 - No endorsement by the model authors, WeSpeaker, or the VoxCeleb authors is
   implied.
 
+### ONNX Runtime — MIT
+
+Release builds include ONNX Runtime 1.22.0 as a dynamically loaded shared
+library. It performs local inference for segmentation and embeddings. License:
+MIT, <https://github.com/microsoft/onnxruntime/blob/main/LICENSE>. The
+application uses no telemetry from ONNX Runtime.
+
+### pyannote/segmentation-3.0 — MIT
+
+The base segmentation model is distributed in ONNX form inside the installer.
+License: MIT. Model card:
+<https://huggingface.co/pyannote/segmentation-3.0>. The ONNX file is obtained
+from the pinned `sherpa-onnx` release listed in
+`packaging/runtime-assets.json`.
+
+### Optional CAM++ and ERes2NetV2 — Apache-2.0
+
+These embedding models are not part of the installer. They are downloaded only
+after an explicit confirmation in Settings, with SHA-256 verification.
+Licenses: Apache-2.0, <https://www.apache.org/licenses/LICENSE-2.0>.
+
+### ffmpeg and ffprobe — LGPL-2.1-or-later
+
+Release builds include ffmpeg and ffprobe 7.1.1 built from the source tarball
+`https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz` with GPL and nonfree
+components disabled. The exact configure line is in
+`THIRD_PARTY_LICENSES.md`, `packaging/runtime-assets.json` and
+`ffmpeg-build-info.json`. Source code, build scripts and relink materials are
+made available with each release. See <https://ffmpeg.org/legal.html>.
+
 ### Other third-party software
 
-The current application build uses Tauri, React, SQLite (public domain, bundled
-through `rusqlite`), the `reqwest` HTTP client with `rustls` and `ring`
-(MIT/Apache-2.0/ISC), ONNX Runtime loaded dynamically through `ort`
-(MIT/Apache-2.0), `uuid` (Apache-2.0 OR MIT) for meeting identifiers,
-`tauri-plugin-dialog` (MIT OR Apache-2.0) for the native file-open dialog, and
+The application uses Tauri, React, SQLite (public domain, bundled through
+`rusqlite`), the `reqwest` HTTP client with `rustls` and `ring`
+(MIT/Apache-2.0/ISC), `sha2` (MIT/Apache-2.0) for download checksums, `uuid`
+(Apache-2.0 OR MIT) for meeting identifiers, `tauri-plugin-dialog`
+(MIT OR Apache-2.0) for the native file-open dialog, and
 `tauri-plugin-updater`/`tauri-plugin-process` (MIT OR Apache-2.0) for signed
-updates from GitHub Releases and restarting the app. Other libraries are
-listed in `THIRD_PARTY_LICENSES.md`. The Tauri asset
-protocol is used for local audio playback and is scoped to the application's
-`audio/` directory.
-Audio import invokes the user's system `ffmpeg` and `ffprobe`
-(LGPL-2.1-or-later; not bundled or redistributed by this repository).
-Components that are **not bundled yet** include:
+updates from GitHub Releases and restarting the app. Other libraries are listed
+in `THIRD_PARTY_LICENSES.md`. The Tauri asset protocol is used for local audio
+playback and is scoped to the application's `audio/` directory.
 
-- pyannote/segmentation-3.0 (MIT);
-- CAM++ and ERes2NetV2 speaker-embedding models (Apache-2.0);
-- sherpa-onnx (Apache-2.0; spike only) and ONNX Runtime (MIT).
-
-See `THIRD_PARTY_LICENSES.md` for versions, sources, and license links.
+Audio import uses either the bundled LGPL ffmpeg/ffprobe pair or, in a source
+checkout, the system tools. No GPL ffmpeg build is redistributed.

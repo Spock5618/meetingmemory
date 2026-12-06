@@ -20,6 +20,7 @@ use tauri::Manager;
 use crate::audio::AudioImporter;
 use crate::db::Database;
 use crate::runtime::Runtime;
+use crate::settings::models_download::DownloadRegistry;
 use crate::settings::{
     AppSettings, EnvSettings, KeyringSecretStore, ModelResolution, SecretStore, models,
 };
@@ -45,6 +46,9 @@ pub fn run() {
                 app_data: data_dir.clone(),
                 resource: resource_dir,
             };
+
+            // Must happen before any ONNX session or worker thread starts.
+            runtime::configure_ort_dylib(paths.resource.as_deref());
 
             let database = Database::open(data_dir.join("meetingmemory.sqlite3"))?;
             let audio = AudioImporter::new(data_dir);
@@ -77,6 +81,7 @@ pub fn run() {
             app.manage(paths);
             app.manage(secret_store);
             app.manage(runtime);
+            app.manage(Arc::new(DownloadRegistry::default()));
             let worker = worker::Worker::spawn(app.handle().clone())?;
             app.manage(worker);
             Ok(())
@@ -108,6 +113,8 @@ pub fn run() {
             commands::set_onboarding_completed,
             commands::get_model_migration_preview,
             commands::migrate_embedding_model,
+            commands::download_model,
+            commands::cancel_model_download,
             commands::list_people,
             commands::get_person,
             commands::update_person,

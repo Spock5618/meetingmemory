@@ -92,7 +92,38 @@ issue, pull request, or test fixture:
   the affected tag and artifact name. Do not open a public issue with key
   material or a working exploit.
 
-See [docs/releasing.md](docs/releasing.md) for the operational procedure.
+## Runtime asset integrity
+
+- ONNX Runtime, ffmpeg/ffprobe and every model are pinned in
+  `packaging/runtime-assets.json` by HTTPS URL, size and SHA-256. Binaries and
+  models are never committed to git; `git ls-files` is checked for installer,
+  library and model extensions.
+- `npm run assets:verify` validates the manifest, rejects insecure URLs,
+  duplicate ids, traversal paths, missing licenses and mismatched staged
+  files. `assets:fetch` verifies the archive and the extracted file before an
+  atomic rename; a mismatch leaves no partial output.
+- Optional model downloads are performed by a Rust command, not by the
+  WebView. Only a catalog id crosses the IPC boundary. The URL, expected
+  checksum, absolute paths, upstream response body and raw errors stay in
+  Rust. Redirects, time and size are bounded, the file is written to `.part`,
+  hashed incrementally, fsynced and renamed without overwriting an existing
+  model.
+- A model file that fails SHA-256 is deleted. Symlinks, directories and paths
+  outside the app-data `models/` directory are rejected. There is no automatic
+  model download and no model telemetry.
+- Releases are checked with `scripts/check-release.mjs`: all five platforms
+  must have non-empty updater URLs/signatures and every referenced asset must
+  be present. winget and Homebrew metadata is generated from the downloaded
+  installers, not typed by hand.
+- `WINGET_TOKEN` and `HOMEBREW_TAP_TOKEN` are optional GitHub secrets. They
+  are never printed, committed or attached to artifacts. Without them the
+  manifests are published as a build artifact for a manual update.
+- ffmpeg is built without GPL/nonfree components. Source, configure line and
+  relink information are documented in `THIRD_PARTY_LICENSES.md`; the
+  `ffmpeg-build-info.json` artifact contains no local paths.
+
+See [docs/releasing.md](docs/releasing.md) and
+[docs/packaging.md](docs/packaging.md) for the operational procedure.
 
 ## Disclosure process
 

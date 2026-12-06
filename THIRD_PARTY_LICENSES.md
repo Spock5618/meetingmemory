@@ -6,12 +6,12 @@ and the models and audio components planned for the local transcription
 pipeline.
 
 > **Status note.** This is not a complete legal audit of transitive
-> dependencies. Components marked **not bundled yet** or **planned** are not
-> part of the application build today. Automated license auditing
-> (`cargo deny`, npm license checks, model checksum verification) is planned
-> as a separate task. The resolved dependency graphs are in
-> `package-lock.json`, `src-tauri/Cargo.lock`, and `THIRD_PARTY_LICENSES.md`
-> should be updated whenever dependencies change.
+> dependencies. Automated license auditing (`cargo deny`, npm license checks)
+> is planned as a separate task. Runtime binaries and models are pinned by
+> URL and SHA-256 in `packaging/runtime-assets.json`; they are not committed.
+> The resolved dependency graphs are in `package-lock.json`,
+> `src-tauri/Cargo.lock`, and `THIRD_PARTY_LICENSES.md` should be updated
+> whenever dependencies change.
 
 ## Current JavaScript runtime dependencies
 
@@ -58,6 +58,7 @@ toolchain and are not redistributed by this repository.
 | `tao` | 0.38.0 | MIT OR Apache-2.0 | Cross-platform windowing | <https://github.com/tauri-apps/tao> |
 | `serde` | 1.0.229 | MIT OR Apache-2.0 | Serialization | <https://serde.rs/> |
 | `serde_json` | 1.0.154 | MIT OR Apache-2.0 | JSON serialization | <https://serde.rs/> |
+| `sha2` | 0.11.3 | MIT OR Apache-2.0 | Incremental SHA-256 verification of downloaded models | <https://github.com/RustCrypto/hashes> |
 | `rusqlite` | 0.43.0 | MIT | Local SQLite access layer | <https://github.com/rusqlite/rusqlite> |
 | `rusqlite_migration` | 2.9.0 | Apache-2.0 | Embedded schema migrations via `PRAGMA user_version` | <https://github.com/cljoly/rusqlite_migration> |
 | `libsqlite3-sys` | 0.40.0 | MIT | Bundled SQLite bindings used by `rusqlite` | <https://github.com/rusqlite/rusqlite> |
@@ -113,37 +114,59 @@ dev-dependency for the async ASR tests and is already part of the Tauri
 runtime. Their license metadata is recorded in `package-lock.json` and
 `src-tauri/Cargo.lock`.
 
-## External runtime tools (not redistributed)
+## Bundled runtime tools
 
-MeetingMemory invokes these tools from the user's `PATH`; they are not bundled
-or redistributed by this repository. Distributors that ship ffmpeg with the
-application must provide an LGPL build and the corresponding notices and
-source offer.
+Release builds include an LGPL ffmpeg/ffprobe pair built from the pinned source
+tarball. Development builds may instead use the system tools from `PATH`.
+The application never ships a GPL or nonfree ffmpeg build.
 
 | Component | Version / source | License | How it is used | Upstream / license link |
 |---|---|---|---|---|
-| ffmpeg / ffprobe | system installation; LGPL build only | LGPL-2.1-or-later | Probe media metadata and normalise audio to mono 16 kHz PCM WAV | <https://ffmpeg.org/legal.html>, source: <https://ffmpeg.org/download.html> |
+| ffmpeg / ffprobe | 7.1.1 source, `<https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz>` (SHA-256 `733984395e0dbbe5c046abda2dc49a5544e7e0e1e2366bba849222ae9e3a03b1`) | LGPL-2.1-or-later | Probe media metadata and normalize audio to mono 16 kHz PCM WAV | <https://ffmpeg.org/legal.html> |
 
-## Diarization models and ONNX Runtime (not bundled yet)
+Configure line (also stored in `packaging/runtime-assets.json` and in the
+`ffmpeg-build-info.json` release artifact):
 
-**None of the components in this section are redistributed by this
-repository.** They document the local pipeline from
-`docs/adr/0001-speaker-stack.md`; TASK-010 uses the first two models and ONNX
-Runtime when the user points the application at local files. TASK-020 added the
-fixed settings catalog (WeSpeaker, CAM++, ERes2NetV2), installation checks and
-explicit migration, but still does not download or bundle anything. Bundling,
-model checksums and license display before download are TASK-022.
+```text
+--disable-gpl --disable-nonfree --disable-doc --disable-debug
+--disable-network --disable-autodetect --enable-static --disable-shared
+--disable-encoders --enable-encoder=pcm_s16le --disable-muxers
+--enable-muxer=wav --enable-protocol=file
+```
 
-| Component | Version / source | License | Planned use | Upstream / license link |
+LGPL compliance for the bundled build:
+
+- no GPL or nonfree components are enabled;
+- the exact source tarball is available at the URL above and is attached to
+  each draft release together with this configure line and the build script
+  (`scripts/lib/ffmpeg.mjs`); object files/static libraries needed to relink
+  ffmpeg and ffprobe are produced by the build and can be published on
+  request;
+- a written offer is included in `NOTICE` and in the release notes;
+- relinking instructions: unpack the source tarball, apply the same configure
+  line, replace the object files with the provided ones and relink with the
+  system C compiler. The build is native to each target triple.
+
+## Bundled ONNX Runtime and models
+
+The installer contains ONNX Runtime and the two base models. CAM++ and
+ERes2NetV2 are **not** in the installer: they can be downloaded only after an
+explicit user action, with license confirmation and SHA-256 verification.
+
+| Component | Version / source | License | How it is used | Upstream / license link |
 |---|---|---|---|---|
-| pyannote/segmentation-3.0 | model weights; Hugging Face | MIT | Voice-activity / speaker segmentation | <https://huggingface.co/pyannote/segmentation-3.0> |
-| WeSpeaker ResNet34-LM (VoxCeleb) | model weights; Hugging Face model card | CC BY 4.0 | Default 256-dimensional speaker embeddings | <https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM> |
+| ONNX Runtime | 1.22.0 shared library (official Microsoft PyPI wheel, pinned in `packaging/runtime-assets.json`) | MIT | Local inference for segmentation and embeddings; loaded dynamically with `ORT_DYLIB_PATH` | <https://github.com/microsoft/onnxruntime/blob/main/LICENSE> |
+| pyannote/segmentation-3.0 | ONNX weights from `sherpa-onnx` release `speaker-segmentation-models` | MIT | Voice-activity / speaker segmentation | <https://huggingface.co/pyannote/segmentation-3.0> |
+| WeSpeaker ResNet34-LM (VoxCeleb) | ONNX weights from `sherpa-onnx` release `speaker-recongition-models` | CC-BY-4.0 | Default 256-dimensional speaker embeddings | <https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM> |
 | WeSpeaker code | upstream project | Apache-2.0 | Training/export tooling for the embedding model | <https://github.com/wenet-e2e/wespeaker> |
-| CAM++ (`speech_campplus_sv_en_voxceleb_16k`) | ModelScope | Apache-2.0 | Optional alternative speaker embeddings | <https://www.modelscope.cn/models/iic/speech_campplus_sv_en_voxceleb_16k> |
-| ERes2NetV2 (`speech_eres2netv2_sv_zh-cn_16k-common`) | ModelScope | Apache-2.0 | Optional alternative speaker embeddings | <https://www.modelscope.cn/models/iic/speech_eres2netv2_sv_zh-cn_16k-common> |
+| CAM++ (`speech_campplus_sv_en_voxceleb_16k`) | optional download from the pinned `sherpa-onnx` release | Apache-2.0 | Optional alternative speaker embeddings | <https://www.modelscope.cn/models/iic/speech_campplus_sv_en_voxceleb_16k> |
+| ERes2NetV2 (`speech_eres2netv2_sv_zh-cn_16k-common`) | optional download from the pinned `sherpa-onnx` release | Apache-2.0 | Optional alternative speaker embeddings | <https://www.modelscope.cn/models/iic/speech_eres2netv2_sv_zh-cn_16k-common> |
 | sherpa-onnx | 2.0.3 (spike only) | Apache-2.0 | Reference CLI during the TASK-001 spike; not shipped | <https://github.com/k2-fsa/sherpa-onnx> |
-| ONNX Runtime | supplied locally; loaded dynamically | MIT | Local inference for segmentation and embeddings | <https://github.com/microsoft/onnxruntime> |
 | pyannote.audio | 4.0.7 (spike/baseline only) | MIT | Reference baseline during the TASK-001 spike; not shipped | <https://github.com/pyannote/pyannote-audio> |
+
+Exact sizes and SHA-256 digests live in `packaging/runtime-assets.json`. The
+manifest is the source of truth; this table documents the component and its
+license.
 
 ### WeSpeaker / VoxCeleb attribution
 
@@ -157,8 +180,9 @@ Creative Commons Attribution 4.0 International (CC BY 4.0),
 - Papers: "VoxCeleb: a large-scale speaker identification dataset"
   (Interspeech 2017) and "VoxCeleb2: Deep Speaker Recognition"
   (Interspeech 2018).
-- Changes: MeetingMemory plans to convert the model to ONNX for local
-  inference. The dataset itself is not redistributed.
+- Changes: the model is distributed in ONNX form for local inference. This is
+  a format change only; no retraining is performed. The dataset itself is not
+  redistributed.
 - No endorsement by the model authors, WeSpeaker, or the VoxCeleb authors is
   implied.
 
@@ -170,6 +194,6 @@ Creative Commons Attribution 4.0 International (CC BY 4.0),
   components**.
 - New dependencies and model weights require an update to this file and, where
   attribution is required, to `NOTICE`.
-- When a planned component becomes part of the product, replace its
-  "not bundled yet" status with the exact version, source, and checksum used
-  in the build.
+- Every bundled or downloadable runtime component must keep its version,
+  source URL, checksum and license in sync with
+  `packaging/runtime-assets.json`.

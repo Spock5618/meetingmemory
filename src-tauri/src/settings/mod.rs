@@ -8,6 +8,7 @@ pub mod asr;
 pub mod error;
 pub mod input;
 pub mod models;
+pub mod models_download;
 pub mod secret;
 
 #[cfg(test)]
@@ -25,6 +26,7 @@ pub use asr::{AsrMode, AsrSettings, SettingsSource};
 pub use error::{SettingsError, SettingsResult};
 pub use input::{AsrSettingsInput, IdentitySettingsInput};
 pub use models::{ModelDefinition, ModelOption, ModelResolution};
+pub use models_download::{DownloadEvent, DownloadRegistry, ModelDownloadError};
 pub use secret::{
     ASR_API_KEY_ACCOUNT, KeyringSecretStore, MemorySecretStore, SECRET_SERVICE, SecretStore,
     SecretStoreError,
@@ -48,6 +50,8 @@ impl EnvSettings {
             crate::diarize::ENV_SEGMENTATION_MODEL,
             crate::diarize::ENV_EMBEDDING_MODEL,
             crate::diarize::ENV_THREADS,
+            crate::audio::ENV_FFMPEG,
+            crate::audio::ENV_FFPROBE,
         ] {
             if let Ok(value) = std::env::var(name) {
                 values.insert(name.to_string(), value);

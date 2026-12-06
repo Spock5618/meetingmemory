@@ -8,6 +8,7 @@ mod wire;
 mod tests;
 
 pub use client::AsrClient;
+pub(crate) use client::install_crypto_provider;
 pub use config::{
     AsrConfig, ENV_API_KEY, ENV_LANGUAGE, ENV_MODEL, ENV_PROVIDER, ENV_URL, is_loopback_url,
 };

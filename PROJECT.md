@@ -111,8 +111,9 @@ audio
 - **SQLite** через `rusqlite` (feature `bundled`) в Rust; миграции —
   `rusqlite_migration`. Доступ к БД остаётся в Rust, WebView не получает SQL.
 - **Rust** — тяжёлые локальные вычисления: ONNX-инференс, аудио, импорт
-  через системные `ffmpeg`/`ffprobe` (LGPL-сборка; упаковка — TASK-022).
-- **ONNX Runtime** — диаризация и эмбеддинги (кандидат; финал — после TASK-001).
+  через бандленную LGPL-пару `ffmpeg`/`ffprobe` (в dev — системную).
+- **ONNX Runtime 1.22** — диаризация и эмбеддинги; динамическая загрузка,
+  бандлится в релиз вместе с базовыми моделями.
 - **OS keychain** через `keyring` — только API-ключ ASR (TASK-020); настройки и
   эмбеддинги остаются в SQLite.
 
@@ -545,8 +546,10 @@ LLM.
   заменяются на `<path>`.
 - Импорт не выбирает ASR, не диаризует и не пишет в БД: он возвращает
   `ImportedAudio` с путём, длительностью и исходным форматом/кодеком.
-- Для v1 используются системные `ffmpeg`/`ffprobe` из PATH. Бандлинг
-  LGPL-сборки и подпись — TASK-021/TASK-022.
+- Релиз использует бандленную статическую LGPL-пару ffmpeg/ffprobe
+  (`externalBin`); dev — системные `ffmpeg`/`ffprobe` из PATH либо
+  `MEETINGMEMORY_FFMPEG`/`MEETINGMEMORY_FFPROBE`. Подпись — в релизном
+  workflow.
 
 ### ASR-адаптер (TASK-009)
 
@@ -594,8 +597,9 @@ LLM.
 - ONNX Runtime загружается динамически (`ort`, `load-dynamic`,
   `ORT_DYLIB_PATH`); модели задаются путями
   `MEETINGMEMORY_DIARIZATION_SEGMENTATION_MODEL` и
-  `MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL`. Ничего не скачивается и не
-  бандлится: каталог выбора добавлен в TASK-020, упаковка — TASK-022.
+  `MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL`. TASK-022 бандлит ORT и две
+  базовые модели; альтернативные модели скачиваются только по явному
+  действию пользователя.
 - Модуль не пишет в БД, не матчит профили и не выравнивает слова; это
   TASK-011/TASK-012.
 
@@ -890,8 +894,9 @@ UI различает `local`, `remote` и `not_configured`; футер и ба�
 эмбеддинга (WeSpeaker ResNet34-LM 256, CAM++ 512, ERes2NetV2 192). Пути ищутся
 в env → app data `models/` → resources; symlink, каталог и пустой файл
 отбрасываются; во frontend уходят только id, подпись, версия, dim, лицензия,
-`installed`, `compatible` и размер. Модели не скачиваются и не бандлятся —
-это TASK-022.
+`installed`, `compatible`, `bundled`, `downloadable`, `licenseUrl` и размер.
+Базовые модели бандлятся; CAM++/ERes2NetV2 скачиваются только по явному
+действию с проверкой SHA-256.
 
 Смена `active_model` — явная миграция после preview. Она проверяет отсутствие
 активных job'ов, берёт эксклюзивную блокировку пайплайна, пишет `active_model`
@@ -938,8 +943,9 @@ cleanup; таймер монотонный, `now` — канонический R
 - Проверка разрешена и для удалённого endpoint: это не отправка аудио. UI
   явно пишет об этом, а `start_meeting` по-прежнему требует
   `asr_cloud_consent`. Сохранение настроек не требует успешного probe, а
-  список моделей не сохраняется. Модели диаризации/ONNX Runtime и их
-  бандлинг — TASK-022; выбора ONNX-файлов в UI нет.
+  список моделей не сохраняется. Базовые модели и ONNX Runtime входят в
+  релиз; альтернативные модели скачиваются по явному действию. Выбора
+  ONNX-файлов в UI нет.
 
 ### Подсказка имени по обращениям (v0.2)
 
@@ -1079,9 +1085,10 @@ ASR, диаризация, матчинг, UI, Tauri-команды, импор�
 
 TASK-008 (2026-12-04) добавил локальный импорт: `ffprobe`-метаданные,
 нормализацию `ffmpeg` в mono/16 kHz/`pcm_s16le` WAV, атомарную запись в
-app data `audio/`, проверку выхода и тесты на синтетическом WAV. Используются
-системные `ffmpeg`/`ffprobe`, а не встроенная библиотека; установка ffmpeg
-добавлена в Linux CI. Бандлинг LGPL-сборки и подпись остаются TASK-021/022.
+app data `audio/`, проверку выхода и тесты на синтетическом WAV. TASK-022
+добавил бандленную статическую LGPL-пару ffmpeg/ffprobe (`externalBin`) и
+переопределения `MEETINGMEMORY_FFMPEG`/`MEETINGMEMORY_FFPROBE`; в dev
+сохраняется поиск рядом с исполняемым файлом и в `PATH`.
 UI, Tauri-команды, ASR, диаризация, очередь и retention не входили.
 
 TASK-009 (2026-12-04) добавил ASR-адаптер: `reqwest` с `rustls`/ring,
@@ -1097,9 +1104,11 @@ TASK-010 (2026-12-04) добавил локальную диаризацию: `o
 kaldi-fbank на чистом Rust, over-cluster AHC и детерминированные
 `SPK_00…`/`SPK_UNKNOWN`. Модуль возвращает turn'ы, центроиды, `dim`,
 `speech_ms` и `quality`, но не пишет в БД и не матчит профили.
-`Option<Diarizer>` создаётся в `setup` только при заданных путях моделей;
-ONNX Runtime берётся из `ORT_DYLIB_PATH`. Бандлинг моделей/ORT, identity,
-UI, команды и очередь не входили.
+`Option<Diarizer>` создаётся в `setup` только при заданных путях моделей.
+TASK-022 бандлит ONNX Runtime 1.22 и две базовые модели, выставляет
+`ORT_DYLIB_PATH` до инициализации ORT и не падает при отсутствии библиотеки;
+альтернативные модели скачиваются только по действию пользователя с
+проверкой SHA-256. identity, UI, команды и очередь не входили.
 
 ### Лицензионные нюансы
 
@@ -1108,7 +1117,10 @@ UI, команды и очередь не входили.
   WeSpeaker ResNet34-LM (VoxCeleb) — CC-BY-4.0 с атрибуцией; CAM++ и
   ERes2NetV2 (ModelScope) — Apache-2.0. Все совместимы с AGPL-3.0 при
   атрибуции; `NOTICE` и `THIRD_PARTY_LICENSES.md` обязательны.
-- **ffmpeg** — только LGPL-сборка, с лицензией и ссылкой на исходники.
+- **ffmpeg** — только LGPL-сборка из закреплённых исходников, без GPL/nonfree;
+  вместе с релизом публикуются исходники, configure-строка и материалы для
+  relink. Модели и ORT версионируются и хешируются в
+  `packaging/runtime-assets.json`.
 - `cargo deny` + аудит npm-лицензий в CI.
 - Contribution: **DCO**. CLA — только если появится платная версия.
 
@@ -1116,14 +1128,16 @@ UI, команды и очередь не входили.
 
 - TASK-005: GitHub Actions (`.github/workflows/ci.yml`) на push в `main`,
   pull request и вручную, с `permissions: contents: read` и без секретов.
-- frontend: lint + typecheck + unit-тесты + `i18n:check` + production-сборка.
+- frontend: lint + typecheck + unit-тесты + `i18n:check` +
+  `assets:verify` + production-сборка; Node-тесты покрывают манифест,
+  безопасную распаковку, генерацию winget/cask и проверку `latest.json`.
 - Rust: `cargo fmt --check` + `cargo clippy -D warnings` + `cargo check` +
   `cargo test` (с TASK-007 — тесты SQLite-слоя, с TASK-008 — импорт на
-  синтетическом WAV). Linux CI устанавливает `ffmpeg`.
+  синтетическом WAV, с TASK-022 — ORT/ffmpeg/модели и загрузка). Linux CI
+  устанавливает `ffmpeg` только для dev-тестов.
 - Linux: `tauri build --no-bundle` (проверка линковки, без установочных
-  пакетов); Windows/macOS: кросс-платформенный `cargo check` (macOS —
-  `macos-15-intel`; arm64-раннеры GitHub были недоступны по capacity, arm64 —
-  TASK-022).
+  пакетов); `platform-check` покрывает Windows x64, Linux arm64, macOS arm64
+  и macOS x64. Обычный CI не требует runtime-ресурсов и не собирает бандлы.
 - Локально тот же frontend-набор — `npm run ci`.
 - Релизные матрицы (актуальные поддерживаемые Windows/macOS/Ubuntu-раннеры;
   `macos-14`/`macos-13` сняты GitHub), установочные пакеты, подпись и
@@ -1133,21 +1147,24 @@ UI, команды и очередь не входили.
   TASK-006; сейчас DCO проверяется вручную по `Signed-off-by`.
 - Подпись updater обязательна; Apple notarization / Windows signing —
   опционально.
-- TASK-021: `.github/workflows/release.yml` запускается только на тег `v*` и
-  вручную, сначала выполняет `verify` (`npm run ci` с `version:check`,
-  `cargo fmt`/`clippy`/`check`/`test`), затем собирает Windows x64, Linux x64,
-  macOS arm64 и x64 через `tauri-action`, создаёт **draft**-релиз с updater
-  `.sig` и `latest.json` для четырёх платформ; `contents: write` есть только у
-  publish-job, secrets не доступны fork-PR. `bundle.createUpdaterArtifacts`,
-  `plugins.updater.pubkey`, `npm run version:check` и `docs/releasing.md`
-  входят в TASK-021; Linux arm64, `.deb`/`.rpm` как канал обновления,
-  бандлинг ресурсов и winget/brew — TASK-022.
+- TASK-021/TASK-022: `.github/workflows/release.yml` запускается только на
+  тег `v*` и вручную. `verify` прогоняет `npm run ci` и Rust-проверки.
+  `publish` собирает пять платформ (Windows x64, Linux x64/arm64, macOS
+  arm64/x64), предварительно скачивая runtime-ресурсы и собирая ffmpeg;
+  создаёт **draft** с updater `.sig` и `latest.json` для пяти платформ.
+  `verify-release` проверяет `latest.json` и наличие активов, `packaging`
+  генерирует winget/cask из реальных артефактов, опциональные jobs публикуют
+  их при наличии `WINGET_TOKEN`/`HOMEBREW_TAP_TOKEN`. `contents: write` есть
+  только у publish-job, секреты не доступны fork-PR.
 
 ### Распространение
 
-- GitHub Releases: `.msi`, `.dmg`, `.AppImage`/`.deb`.
-- Автообновление.
-- winget, Homebrew cask (v0.1); Flatpak/AUR (v0.2).
+- GitHub Releases: Windows NSIS (основной) и MSI, macOS `.dmg`/`.app.tar.gz`,
+  Linux AppImage/`.deb`/`.rpm` для x64 и arm64.
+- Автообновление: Windows NSIS, macOS, Linux AppImage (x64/arm64).
+- `.deb`/`.rpm` обновляются пакетным менеджером, не updater.
+- winget (`Spock5618.MeetingMemory`) и собственный Homebrew tap
+  (`Spock5618/homebrew-tap`) в v0.1; Flatpak/Snap/AUR — v0.2.
 - Docker — не в этом продукте.
 
 ### Управление
@@ -1202,12 +1219,14 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 селект реально доступных моделей, ручной fallback и селект языка из
 TASK-020b. TASK-021 добавил подписанные автообновления, GitHub Releases,
 draft-релизный workflow, `latest.json`, `version:check` и
-`docs/releasing.md`. Следующий шаг — TASK-022 (сборки трёх платформ, arm64
-Linux, бандлинг ONNX Runtime/моделей/ffmpeg и winget/brew); задания
-TASK-020, TASK-020b и TASK-021 —
+`docs/releasing.md`. TASK-022 добавил пять релизных артефактов, arm64 Linux,
+бандлинг ONNX Runtime/базовых моделей/LGPL ffmpeg, загрузку альтернативных
+моделей и генерацию winget/Homebrew. Следующий шаг — TASK-023 (smoke на
+Windows/macOS/Linux); задания TASK-020, TASK-020b, TASK-021 и TASK-022 —
 `tasks/TASK-020-onboarding-settings-models.md`,
-`tasks/TASK-020b-asr-model-discovery.md` и
-`tasks/TASK-021-auto-update-signing.md`.
+`tasks/TASK-020b-asr-model-discovery.md`,
+`tasks/TASK-021-auto-update-signing.md` и
+`tasks/TASK-022-platform-builds-bundling.md`.
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
@@ -1226,7 +1245,7 @@ TASK-020, TASK-020b и TASK-021 —
 | TASK-020 | IMPL: онбординг, настройки, выбор моделей — DONE | `tasks/TASK-020-onboarding-settings-models.md`, первый запуск |
 | TASK-020b | IMPL: подключение ASR и выбор модели из доступных — DONE | `tasks/TASK-020b-asr-model-discovery.md`, `/models` probe и селект |
 | TASK-021 | IMPL: автообновление + подпись — DONE | `tasks/TASK-021-auto-update-signing.md`, подписанные обновления |
-| TASK-022 | IMPL: сборки трёх платформ + winget/brew | установка |
+| TASK-022 | IMPL: сборки трёх платформ, arm64 Linux, бандлинг runtime, winget/brew — DONE | `tasks/TASK-022-platform-builds-bundling.md`, установка |
 | TASK-023 | QA: smoke на Win/macOS/Linux | чеклист |
 | TASK-024 | RELEASE: v0.1.0 | публичный релиз |
 
@@ -1276,7 +1295,7 @@ TASK-020, TASK-020b и TASK-021 —
 | Упаковка ONNX под 3 платформы | средняя | среднее | CI-сборки с первого дня |
 | Ложные матчи голосов | средняя | высокое | порог + ручное подтверждение + отмена |
 | Расползание скоупа в анализ | высокая | среднее | анализ — только v0.2 |
-| Размер бандла (модели + ffmpeg) | средняя | низкое | базовые модели бандлятся (~32.5 МБ), альтернативные — по запросу |
+| Размер бандла (модели + ffmpeg) | средняя | низкое | базовые модели бандлятся (~32.5 МБ), альтернативные — по запросу; ffmpeg статический без GPL; размер измеряется на релизе |
 | Долгая обработка 2-часовых записей | средняя | среднее | очередь, прогресс, chunking в v0.2 |
 
 ---
@@ -1291,8 +1310,9 @@ TASK-020, TASK-020b и TASK-021 —
    модели (CAM++, ERes2NetV2) скачиваются по запросу с проверкой SHA-256 и
    показом лицензии. Оба варианта легальны (ADR 0001 §9). TASK-020 добавил
    каталог трёх совместимых эмбеддингов, поиск файлов в env/app data/resources
-   и явную миграцию модели, но по-прежнему ничего не скачивает и не бандлит;
-   загрузка, проверка SHA-256 и упаковка — TASK-022.
+   и явную миграцию модели. TASK-022 бандлит базовые модели и ONNX Runtime,
+   а CAM++/ERes2NetV2 скачиваются только по явному действию с показом
+   лицензии и проверкой SHA-256; автозагрузки нет.
 3. **Минимальное железо.** Нужен ли режим «CPU only» как первый класс или GPU
    желателен?
 4. **Порог уверенности:** закрыт для v1: `score ≥ 0.80`, `margin ≥ 0.10`,
@@ -1373,4 +1393,5 @@ TASK-020, TASK-020b и TASK-021 —
 | 2026-12-05 | TASK-018: управление кластерами (ADR 0009) — Rust `identity/clusters` (merge 2–16 кластеров, `prepare_split`/`apply_split`, unmatch по §7.3), `Diarizer::embed_ranges` с окнами и честным quality, `align::reassign_segments`, репозиторные методы supersede/relabel/insert/delete, команды `merge_speakers`/`split_speaker`/`unmatch_speaker`, `SpeakerView.turns` и `ClusterEditResult`, UI выбора/диалогов merge/split/unmatch, `refreshIfLoaded`, фильтрация `superseded` в повторе очереди, RU/EN и тесты; экспорт, настройки, undo и хранение сегментных эмбеддингов не входили |
 | 2026-12-06 | TASK-019: экспорт (ADR 0010) — Rust-модуль `export` собирает `transcript.json` v1 и детерминированный `transcript.md` из одного снимка БД, миграция v3 с `meetings.diarization_model`/`diarization_version` и запись провенанса в пайплайне, гейты `ready`/`meeting_busy`, исключение `superseded`, проверки ссылок/слов/моделей, атомарная запись пары файлов только под фиксированными именами, команда `export_meeting` с выбором каталога через `dialog:allow-open`, DTO `ExportResult`, кнопка «Экспорт» и RU/EN; импорт старых транскриптов, настройки, `tauri-plugin-fs`, `dialog:allow-save`, LLM и облако не входили |
 | 2026-12-06 | TASK-020b: подключение ASR и выбор модели — metadata-only `GET {base}/models` (без аудио, job, SQLite и keychain), безопасные коды `asr_probe_failed`/`asr_probe_unauthorized`/`asr_probe_unsupported`, селект реально доступных моделей с сохранением отсутствующей модели и ручным fallback, селект языка и обновлённый онбординг; remote probe разрешён без аудио-согласия, список моделей не сохраняется, бандлинг моделей — TASK-022 |
+| 2026-12-06 | TASK-022: манифест runtime-ресурсов с HTTPS/SHA-256, безопасная распаковка, бандлинг ORT 1.22 (macOS frameworks) и базовых моделей, static LGPL ffmpeg/ffprobe, явная загрузка CAM++/ERes2NetV2 с Channel-прогрессом и отменой, пять платформ и `linux-aarch64` в `latest.json`, winget/Homebrew из реальных артефактов; без Windows arm64/universal, статического ORT и автозагрузки |
 | 2026-12-06 | TASK-021: автообновление и подпись — официальные `tauri-plugin-updater`/`tauri-plugin-process` (Rust + JS), capabilities `updater:allow-check`/`updater:allow-download-and-install`/`process:allow-restart`, `bundle.createUpdaterArtifacts`, публичный minisign-ключ и GitHub `latest.json`, feature `updates` с баннером/прогрессом/настройками, автопроверка только в production, stable-коды без raw-текста и plain-text release notes, `scripts/check-version.mjs` и `npm run version:check`, tag-only release workflow с draft-релизом, `.sig` и четырьмя платформами, опциональные macOS/Windows signing-хуки, `docs/releasing.md`; приватный ключ только в GitHub secrets, бандлинг/arm64/winget/brew — TASK-022 |

@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.locale.1.10.0.schema.json
+
+PackageIdentifier: Spock5618.MeetingMemory
+PackageVersion: {{VERSION}}
+PackageLocale: ru-RU
+Publisher: Spock5618
+PublisherUrl: https://github.com/Spock5618
+PublisherSupportUrl: https://github.com/Spock5618/meetingmemory/issues
+Author: MeetingMemory contributors
+PackageName: MeetingMemory
+PackageUrl: https://github.com/Spock5618/meetingmemory
+License: AGPL-3.0-only
+LicenseUrl: https://github.com/Spock5618/meetingmemory/blob/main/LICENSE
+Copyright: Copyright (C) 2026 MeetingMemory contributors
+ShortDescription: Локальные транскрипты встреч с устойчивыми личностями спикеров.
+Description: MeetingMemory записывает или импортирует встречу, транскрибирует её через заменяемый локальный ASR-эндпоинт, а диаризацию, эмбеддинги и сопоставление спикеров выполняет локально. Аудио, транскрипты и голосовые профили остаются на устройстве.
+Moniker: meetingmemory
+Tags:
+  - встреча
+  - транскрипция
+  - диаризация
+  - спикеры
+  - локально
+  - приватность
+ManifestType: locale
+ManifestVersion: 1.10.0

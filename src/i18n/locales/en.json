@@ -163,7 +163,7 @@
     "source_not_found": "The file was not found.",
     "source_not_file": "This is not a file.",
     "source_empty": "The file is empty.",
-    "audio_tool_missing": "ffmpeg is required: install it and add it to PATH.",
+    "audio_tool_missing": "ffmpeg is not available. Reinstall the app or add ffmpeg to PATH.",
     "invalid_audio": "The audio or video file could not be recognized.",
     "audio_import_failed": "The recording could not be imported.",
     "database_error": "The local database returned an error.",
@@ -214,7 +214,13 @@
     "update_check_failed": "Could not check for updates. Check the network connection and try again.",
     "update_download_failed": "Could not download the update. Check the connection and try again.",
     "update_install_failed": "Could not install the update. Try again or check write permissions.",
-    "update_restart_failed": "Could not restart the app. Close and open it manually."
+    "update_restart_failed": "Could not restart the app. Close and open it manually.",
+    "model_already_installed": "The model is already installed.",
+    "model_not_downloadable": "This model cannot be downloaded.",
+    "model_download_in_progress": "This model is already being downloaded.",
+    "model_download_cancelled": "The download was cancelled.",
+    "model_download_failed": "Could not download the model. Check the network connection and try again.",
+    "model_checksum_mismatch": "The downloaded file failed the SHA-256 check and was discarded."
   },
   "format": {
     "untitled": "Untitled",
@@ -368,7 +374,7 @@
     },
     "models": {
       "title": "Local models",
-      "hint": "The app does not download models. ONNX files are installed manually; the active model changes only through an explicit migration.",
+      "hint": "Base models ship with the app. Optional models are downloaded only when you ask; the active model changes only through an explicit migration.",
       "segmentation": "Segmentation",
       "embedding": "Embeddings",
       "optionDetails": "Version {{version}} · {{license}} · {{size}} bytes",
@@ -386,7 +392,23 @@
       "archiveMissingAudio": "Archive profiles whose audio is confirmed deleted.",
       "confirm": "Run migration",
       "migrating": "Migrating…",
-      "report": "Migration finished. Profiles recomputed: {{reembedded}}, archived: {{archived}}, skipped: {{skipped}}, failed: {{failed}}."
+      "report": "Migration finished. Profiles recomputed: {{reembedded}}, archived: {{archived}}, skipped: {{skipped}}, failed: {{failed}}.",
+      "bundled": "included",
+      "download": "Download",
+      "downloadTitle": "Download {{model}}?",
+      "downloadLicense": "License: {{license}}.",
+      "licenseLink": "License",
+      "downloadBody": "Only the model file is fetched from the pinned upstream URL. No audio, transcripts, meeting identifiers or telemetry are sent.",
+      "confirmDownload": "Download model",
+      "downloading": "Downloading {{model}}…",
+      "downloadProgress": "Download progress for {{model}}",
+      "downloadUnknown": "Starting download…",
+      "downloadPercent": "{{percent}}%",
+      "cancelDownload": "Cancel download",
+      "cancelling": "Cancelling…",
+      "downloadDone": "{{model}} is installed.",
+      "downloadCancelled": "Download cancelled. The partial file was removed.",
+      "retry": "Retry"
     },
     "identity": {
       "title": "Identity thresholds",

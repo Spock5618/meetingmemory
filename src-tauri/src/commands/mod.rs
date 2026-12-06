@@ -20,6 +20,7 @@ use crate::audio::AudioImporter;
 use crate::db::Database;
 use crate::queue;
 use crate::runtime::Runtime;
+use crate::settings::models_download::{self, DownloadEvent, DownloadRegistry};
 use crate::settings::{AsrSettingsInput, EnvSettings, IdentitySettingsInput, SecretStore};
 use crate::worker::Worker;
 
@@ -459,4 +460,33 @@ pub fn export_meeting(
         &locale,
         &queue::now_rfc3339(),
     )
+}
+
+/// Download one optional model after an explicit user action.
+///
+/// The frontend sends only the catalog id. Progress is delivered over a Tauri
+/// channel; the URL, size and checksum stay in Rust.
+#[tauri::command]
+pub async fn download_model(
+    app: tauri::AppHandle,
+    id: String,
+    on_event: tauri::ipc::Channel<DownloadEvent>,
+) -> Result<(), UiError> {
+    let app_data = app.state::<AppPaths>().app_data.clone();
+    let registry = app.state::<Arc<DownloadRegistry>>().inner().clone();
+    models_download::download(registry, &app_data, &id, move |event| {
+        let _ = on_event.send(event);
+    })
+    .await
+    .map(|_| ())
+    .map_err(UiError::from_model_download)
+}
+
+/// Ask an active download to stop. Returns `false` when nothing is running.
+#[tauri::command]
+pub fn cancel_model_download(
+    id: String,
+    registry: tauri::State<'_, Arc<DownloadRegistry>>,
+) -> bool {
+    registry.cancel(&id)
 }

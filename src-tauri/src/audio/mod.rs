@@ -6,6 +6,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::db::codec::validate_meeting_id;
+use crate::settings::EnvSettings;
+
+/// Explicit ffmpeg/ffprobe overrides for development and advanced setups.
+pub const ENV_FFMPEG: &str = "MEETINGMEMORY_FFMPEG";
+pub const ENV_FFPROBE: &str = "MEETINGMEMORY_FFPROBE";
 
 pub use error::{AudioError, AudioResult};
 
@@ -41,6 +46,61 @@ impl AudioTools {
             ffprobe: ffprobe.into(),
         }
     }
+
+    /// Resolve tools in this order: explicit environment override, a binary
+    /// next to the running executable (bundled by Tauri as `externalBin`), then
+    /// the bare name so the operating system searches `PATH`.
+    pub fn discover(env: &EnvSettings) -> Self {
+        let exe_dir = std::env::current_exe()
+            .ok()
+            .and_then(|path| path.parent().map(Path::to_path_buf));
+        Self::discover_with(env, exe_dir.as_deref())
+    }
+
+    fn discover_with(env: &EnvSettings, exe_dir: Option<&Path>) -> Self {
+        Self {
+            ffmpeg: discover_tool(env.get(ENV_FFMPEG).as_deref(), "ffmpeg", exe_dir),
+            ffprobe: discover_tool(env.get(ENV_FFPROBE).as_deref(), "ffprobe", exe_dir),
+        }
+    }
+}
+
+fn discover_tool(override_path: Option<&str>, name: &str, exe_dir: Option<&Path>) -> PathBuf {
+    if let Some(value) = override_path
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        return PathBuf::from(value);
+    }
+    if let Some(directory) = exe_dir {
+        let file_name = if cfg!(windows) {
+            format!("{name}.exe")
+        } else {
+            name.to_string()
+        };
+        let candidate = directory.join(file_name);
+        if is_executable_file(&candidate) {
+            return candidate;
+        }
+    }
+    PathBuf::from(name)
+}
+
+fn is_executable_file(path: &Path) -> bool {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if metadata.file_type().is_symlink() || !metadata.file_type().is_file() || metadata.len() == 0 {
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o111 == 0 {
+            return false;
+        }
+    }
+    true
 }
 
 /// Imports local media into `<base_dir>/audio/<meeting_id>.wav`.
@@ -54,7 +114,7 @@ pub struct AudioImporter {
 
 impl AudioImporter {
     pub fn new(base_dir: impl Into<PathBuf>) -> Self {
-        Self::with_tools(base_dir, AudioTools::default())
+        Self::with_tools(base_dir, AudioTools::discover(&EnvSettings::from_process()))
     }
 
     pub fn with_tools(base_dir: impl Into<PathBuf>, tools: AudioTools) -> Self {
@@ -272,6 +332,56 @@ mod tests {
             file.write_all(&bytes).expect("left");
             file.write_all(&bytes).expect("right");
         }
+    }
+
+    #[test]
+    fn env_override_wins_over_sibling_and_path() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let override_tool = directory.path().join("custom-ffmpeg");
+        fs::write(&override_tool, b"tool").expect("write");
+        let env = EnvSettings::from_pairs([
+            (ENV_FFMPEG, override_tool.to_str().unwrap()),
+            (ENV_FFPROBE, "/custom/ffprobe"),
+        ]);
+        let tools = AudioTools::discover_with(&env, Some(directory.path()));
+        assert_eq!(tools.ffmpeg, override_tool);
+        assert_eq!(tools.ffprobe, PathBuf::from("/custom/ffprobe"));
+    }
+
+    #[test]
+    fn sibling_binary_wins_over_path_and_symlinks_are_ignored() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let sibling = directory.path().join(if cfg!(windows) {
+            "ffmpeg.exe"
+        } else {
+            "ffmpeg"
+        });
+        fs::write(&sibling, b"tool").expect("write");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&sibling, fs::Permissions::from_mode(0o755)).expect("mode");
+        }
+        let tools = AudioTools::discover_with(&EnvSettings::default(), Some(directory.path()));
+        assert_eq!(tools.ffmpeg, sibling);
+        assert_eq!(tools.ffprobe, PathBuf::from("ffprobe"));
+
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let link = directory.path().join("ffprobe");
+            symlink(&sibling, &link).expect("symlink");
+            let tools = AudioTools::discover_with(&EnvSettings::default(), Some(directory.path()));
+            assert_eq!(tools.ffprobe, PathBuf::from("ffprobe"));
+        }
+    }
+
+    #[test]
+    fn missing_tool_error_has_no_absolute_path() {
+        let error = AudioError::ToolMissing { tool: "ffmpeg" };
+        let message = error.to_string();
+        assert!(message.contains("MEETINGMEMORY_FFMPEG"));
+        assert!(!message.contains("/home"));
     }
 
     #[test]

@@ -1,0 +1,11 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "resources/models/*": "models/",
+      "resources/ort/*": "ort/",
+      "resources/ffmpeg-build-info.json": "ffmpeg-build-info.json"
+    },
+    "targets": ["appimage", "deb", "rpm"]
+  }
+}

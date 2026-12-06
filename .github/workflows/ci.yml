@@ -43,6 +43,9 @@ jobs:
       - name: Check i18n keys
         run: npm run i18n:check
 
+      - name: Verify runtime asset manifest
+        run: npm run assets:verify
+
       - name: Build frontend
         run: npm run build
 
@@ -125,13 +128,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # GitHub-hosted macOS arm64 runners were unavailable due to capacity
-        # constraints. Keep a real macOS check on the Intel runner; arm64
-        # packaging and checks belong to TASK-022.
-        os: [windows-latest, macos-15-intel]
+        os: [windows-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel]
     steps:
       - name: Checkout
         uses: actions/checkout@v5
+
+      - name: Install Tauri system dependencies (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget \
+            file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev
 
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable

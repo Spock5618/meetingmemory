@@ -1,0 +1,26 @@
+cask "meetingmemory" do
+  version "{{VERSION}}"
+
+  on_arm do
+    sha256 "{{ARM_SHA256}}"
+    url "{{ARM_URL}}"
+  end
+
+  on_intel do
+    sha256 "{{INTEL_SHA256}}"
+    url "{{INTEL_URL}}"
+  end
+
+  name "MeetingMemory"
+  desc "Local-first meeting transcripts with persistent speaker identities"
+  homepage "https://github.com/Spock5618/meetingmemory"
+
+  app "MeetingMemory.app"
+
+  zap trash: [
+    "~/Library/Application Support/io.github.spock5618.meetingmemory",
+    "~/Library/Caches/io.github.spock5618.meetingmemory",
+    "~/Library/Preferences/io.github.spock5618.meetingmemory.plist",
+    "~/Library/Saved Application State/io.github.spock5618.meetingmemory.savedState",
+  ]
+end

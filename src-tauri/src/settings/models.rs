@@ -1,8 +1,9 @@
 //! Fixed catalog of supported local ONNX models.
 //!
-//! Models are never downloaded or bundled here. Resolution checks an explicit
-//! environment variable first, then the app-data `models/` directory, then the
-//! application resources. Absolute paths stay in Rust.
+//! The catalog records which models ship with the application and which may
+//! be downloaded explicitly. Resolution checks an explicit environment
+//! variable first, then the app-data `models/` directory, then application
+//! resources. Absolute paths stay in Rust.
 
 use std::path::{Path, PathBuf};
 
@@ -22,7 +23,12 @@ pub struct ModelDefinition {
     pub version: &'static str,
     pub dim: i64,
     pub license: &'static str,
+    pub license_url: &'static str,
     pub file_name: &'static str,
+    /// The model is part of the installer and is found in app resources.
+    pub bundled: bool,
+    /// The user may download this model explicitly from the pinned URL.
+    pub downloadable: bool,
 }
 
 pub static SEGMENTATION: ModelDefinition = ModelDefinition {
@@ -31,7 +37,10 @@ pub static SEGMENTATION: ModelDefinition = ModelDefinition {
     version: MODEL_VERSION,
     dim: 0,
     license: "MIT",
+    license_url: "https://huggingface.co/pyannote/segmentation-3.0",
     file_name: "pyannote-segmentation-3.0.onnx",
+    bundled: true,
+    downloadable: false,
 };
 
 pub static EMBEDDINGS: [ModelDefinition; 3] = [
@@ -41,7 +50,10 @@ pub static EMBEDDINGS: [ModelDefinition; 3] = [
         version: MODEL_VERSION,
         dim: 256,
         license: "CC-BY-4.0",
+        license_url: "https://creativecommons.org/licenses/by/4.0/",
         file_name: "wespeaker-resnet34-lm.onnx",
+        bundled: true,
+        downloadable: false,
     },
     ModelDefinition {
         id: "campplus-en-voxceleb",
@@ -49,7 +61,10 @@ pub static EMBEDDINGS: [ModelDefinition; 3] = [
         version: MODEL_VERSION,
         dim: 512,
         license: "Apache-2.0",
+        license_url: "https://www.apache.org/licenses/LICENSE-2.0",
         file_name: "campplus-en-voxceleb.onnx",
+        bundled: false,
+        downloadable: true,
     },
     ModelDefinition {
         id: "eres2netv2-zh-cn",
@@ -57,7 +72,10 @@ pub static EMBEDDINGS: [ModelDefinition; 3] = [
         version: MODEL_VERSION,
         dim: 192,
         license: "Apache-2.0",
+        license_url: "https://www.apache.org/licenses/LICENSE-2.0",
         file_name: "eres2netv2-zh-cn.onnx",
+        bundled: false,
+        downloadable: true,
     },
 ];
 

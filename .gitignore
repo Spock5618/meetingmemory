@@ -13,6 +13,26 @@ data/
 __pycache__/
 .idea/
 
+# runtime resources are downloaded from pinned URLs, never committed
+.cache/
+src-tauri/resources/models/
+src-tauri/resources/ort/
+src-tauri/resources/ffmpeg-build-info.json
+src-tauri/binaries/
+*.whl
+*.zip
+*.tar
+*.tar.*
+*.tgz
+*.dll
+*.dylib
+*.so
+*.exe
+*.AppImage
+*.dmg
+*.deb
+*.rpm
+
 # secrets and machine-specific signing configuration
 .tauri/
 src-tauri/tauri.windows.conf.json

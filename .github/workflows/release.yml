@@ -66,7 +66,7 @@ jobs:
     name: Build and publish draft (${{ matrix.platform }})
     runs-on: ${{ matrix.platform }}
     needs: verify
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       contents: write
     strategy:
@@ -75,27 +75,52 @@ jobs:
         include:
           - platform: windows-latest
             target: x86_64-pc-windows-msvc
-            args: ""
+            config: >-
+              --config src-tauri/tauri.release.conf.json
+              --config src-tauri/tauri.release.windows.conf.json
           - platform: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
-            args: ""
+            config: >-
+              --config src-tauri/tauri.release.conf.json
+              --config src-tauri/tauri.release.linux.conf.json
+          - platform: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-gnu
+            config: >-
+              --config src-tauri/tauri.release.conf.json
+              --config src-tauri/tauri.release.linux.conf.json
           - platform: macos-latest
             target: aarch64-apple-darwin
-            args: --target aarch64-apple-darwin
+            config: >-
+              --config src-tauri/tauri.release.conf.json
+              --config src-tauri/tauri.release.macos.conf.json
           - platform: macos-15-intel
             target: x86_64-apple-darwin
-            args: --target x86_64-apple-darwin
+            config: >-
+              --config src-tauri/tauri.release.conf.json
+              --config src-tauri/tauri.release.macos.conf.json
     steps:
       - name: Checkout
         uses: actions/checkout@v5
 
       - name: Install Linux system dependencies
-        if: matrix.platform == 'ubuntu-22.04'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev build-essential curl wget \
             file libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
-            patchelf
+            patchelf nasm yasm pkg-config
+
+      - name: Install macOS ffmpeg toolchain
+        if: runner.os == 'macOS'
+        run: brew install nasm yasm
+
+      - name: Set up MSYS2 ffmpeg toolchain
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: mingw-w64-x86_64-toolchain make tar xz
 
       - name: Set up Node.js
         uses: actions/setup-node@v5
@@ -116,6 +141,32 @@ jobs:
         with:
           key: release-${{ matrix.target }}
           workspaces: src-tauri -> target
+
+      - name: Cache runtime assets and ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: |
+            .cache/runtime-assets
+            .cache/ffmpeg-build
+            src-tauri/resources/models
+            src-tauri/resources/ort
+            src-tauri/binaries
+          key: runtime-assets-${{ matrix.target }}-${{ hashFiles('packaging/runtime-assets.json', 'scripts/lib/ffmpeg.mjs', 'scripts/lib/runtime-assets.mjs') }}
+
+      - name: Fetch runtime assets and build ffmpeg (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        env:
+          LDFLAGS: -static
+          MSYS2_PATH_TYPE: inherit
+        run: npm run assets:fetch -- --target ${{ matrix.target }} --only models,ort,ffmpeg
+
+      - name: Fetch runtime assets and build ffmpeg
+        if: runner.os != 'Windows'
+        run: npm run assets:fetch -- --target ${{ matrix.target }} --only models,ort,ffmpeg
+
+      - name: Verify staged runtime assets
+        run: npm run assets:fetch -- --check --target ${{ matrix.target }} --only models,ort,ffmpeg
 
       - name: Configure optional macOS signing
         if: startsWith(matrix.platform, 'macos')
@@ -154,7 +205,7 @@ jobs:
           fi
 
       - name: Import optional Windows certificate
-        if: matrix.platform == 'windows-latest'
+        if: runner.os == 'Windows'
         shell: pwsh
         env:
           WINDOWS_CERTIFICATE_SECRET: ${{ secrets.WINDOWS_CERTIFICATE }}
@@ -198,4 +249,146 @@ jobs:
           generateReleaseNotes: true
           uploadUpdaterJson: true
           updaterJsonPreferNsis: true
-          args: ${{ matrix.args }}
+          args: --target ${{ matrix.target }} ${{ matrix.config }}
+
+  verify-release:
+    name: Verify draft release assets
+    runs-on: ubuntu-22.04
+    needs: publish
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Download draft assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          tag="v$version"
+          mkdir -p draft-assets
+          gh release download "$tag" --dir draft-assets --clobber
+
+      - name: Verify latest.json and platform assets
+        run: node scripts/check-release.mjs --release-dir draft-assets
+
+  packaging:
+    name: Render winget and Homebrew packaging
+    runs-on: ubuntu-22.04
+    needs: verify-release
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Download draft assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          mkdir -p draft-assets
+          gh release download "v$version" --dir draft-assets --clobber
+
+      - name: Build release report and render manifests
+        run: |
+          version=$(node -p "require('./package.json').version")
+          mkdir -p dist/packaging
+          node scripts/build-release-report.mjs \
+            --release-dir draft-assets \
+            --version "$version" \
+            --date "$(date -u +%F)" \
+            --out dist/packaging/release-report.json
+          node scripts/render-packaging.mjs \
+            --report dist/packaging/release-report.json \
+            --out dist/packaging
+
+      - name: Attach ffmpeg source offer to the draft
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          url=$(node -p "require('./packaging/runtime-assets.json').ffmpeg.sourceUrl")
+          sha256=$(node -p "require('./packaging/runtime-assets.json').ffmpeg.sourceSha256")
+          archive=$(basename "$url")
+          curl -fsSL "$url" -o "$archive"
+          echo "$sha256  $archive" | sha256sum -c -
+          gh release upload "v$version" "$archive" --clobber
+
+      - name: Upload packaging manifests
+        uses: actions/upload-artifact@v4
+        with:
+          name: packaging-manifests
+          path: dist/packaging
+
+  publish-winget:
+    name: Optional winget submission
+    runs-on: windows-latest
+    needs: packaging
+    if: ${{ needs.packaging.result == 'success' }}
+    env:
+      WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+    steps:
+      - name: Download rendered manifests
+        uses: actions/download-artifact@v4
+        with:
+          name: packaging-manifests
+          path: packaging-manifests
+
+      - name: Submit winget update
+        if: ${{ env.WINGET_TOKEN != '' }}
+        shell: pwsh
+        run: |
+          $report = Get-Content packaging-manifests/release-report.json | ConvertFrom-Json
+          $installer = $report.artifacts.'windows-x86_64'
+          Invoke-WebRequest https://aka.ms/wingetcreate/latest -OutFile wingetcreate.exe
+          ./wingetcreate.exe update Spock5618.MeetingMemory `
+            --version $report.version `
+            --urls $installer.url `
+            --submit `
+            --token $env:WINGET_TOKEN
+
+  publish-homebrew:
+    name: Optional Homebrew tap update
+    runs-on: macos-latest
+    needs: packaging
+    if: ${{ needs.packaging.result == 'success' }}
+    env:
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    steps:
+      - name: Set up Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+
+      - name: Download rendered manifests
+        uses: actions/download-artifact@v4
+        with:
+          name: packaging-manifests
+          path: packaging-manifests
+
+      - name: Update tap
+        if: ${{ env.HOMEBREW_TAP_TOKEN != '' }}
+        run: |
+          set -euo pipefail
+          report_version=$(node -p "require('./packaging-manifests/release-report.json').version")
+          rm -rf tap
+          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/Spock5618/homebrew-tap.git" tap
+          mkdir -p tap/Casks
+          cp packaging-manifests/homebrew/Casks/meetingmemory.rb tap/Casks/meetingmemory.rb
+          git -C tap config user.name "MeetingMemory release bot"
+          git -C tap config user.email "noreply@github.com"
+          git -C tap add Casks/meetingmemory.rb
+          git -C tap commit -m "meetingmemory ${report_version}"
+          git -C tap push

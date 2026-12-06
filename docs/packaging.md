@@ -1,0 +1,180 @@
+# Packaging runtime assets
+
+This document explains how MeetingMemory bundles ONNX Runtime, the base
+diarization models and ffmpeg without committing binaries to git. The design
+decisions are recorded in
+[ADR 0012](adr/0012-packaging-runtime-assets.md).
+
+## Files in git and files on disk
+
+Committed:
+
+- `packaging/runtime-assets.json` — versions, HTTPS URLs, sizes, SHA-256,
+  archive members, licenses and target destinations;
+- `packaging/winget/` — winget templates;
+- `packaging/homebrew/Casks/meetingmemory.rb.template` — cask template;
+- `scripts/fetch-runtime-assets.mjs`, `scripts/verify-runtime-assets.mjs`,
+  `scripts/build-ffmpeg.mjs`, `scripts/lib/*`;
+- `src-tauri/tauri.release*.conf.json` — release-only bundle configuration.
+
+Never committed (ignored by git):
+
+- `.cache/runtime-assets/` — downloaded archives;
+- `.cache/ffmpeg-build/` — ffmpeg source tree and build output;
+- `src-tauri/resources/models/` — base ONNX models;
+- `src-tauri/resources/ort/` — ONNX Runtime shared library;
+- `src-tauri/resources/ffmpeg-build-info.json`;
+- `src-tauri/binaries/ffmpeg-*`, `ffprobe-*`.
+
+`npm run assets:verify` also fails if git tracks a file with an installer,
+library or model extension.
+
+## Commands
+
+```bash
+npm run assets:verify
+npm run assets:fetch -- --target x86_64-unknown-linux-gnu
+npm run assets:fetch -- --target x86_64-unknown-linux-gnu --only models,ort
+npm run assets:fetch -- --target x86_64-unknown-linux-gnu --only ffmpeg
+npm run assets:fetch -- --all-models --only models
+npm run assets:fetch -- --check --target x86_64-unknown-linux-gnu
+npm run assets:clean
+```
+
+`--only` accepts `models`, `ort`, `ffmpeg` (comma separated). Without
+`--target` the host triple is used. Without `--all-models`, only models with
+`"bundled": true` are fetched. `--check` verifies staged files and never
+downloads; `--clean` removes caches and staged outputs.
+
+## Integrity rules
+
+`scripts/lib/runtime-assets.mjs` validates:
+
+- `schema: 1`;
+- plain HTTPS URLs without credentials, query strings or fragments;
+- SHA-256 exactly 64 lowercase hex characters;
+- positive integer sizes;
+- supported target triples;
+- safe relative destinations under `ort/` or `models/`;
+- unique model ids and file names;
+- a license and license URL for every component;
+- ffmpeg configure flags that disable GPL and nonfree components.
+
+Downloads are retried, redirects are limited, and only HTTPS is accepted. A
+mismatched archive is deleted, not used. Archive extraction:
+
+- zip: parsed in-process, only the requested member is inflated;
+- tar.gz/tar.xz/tar.bz2: listed first, unsafe paths and links are rejected,
+  only the requested member is streamed out;
+- the extracted file must match `fileSha256` and `fileSize`;
+- the final file is written through a `.part` file and renamed atomically.
+
+If anything fails, no partially extracted set is left behind.
+
+## ONNX Runtime
+
+`onnxruntime.version` is `1.22.0`, matching `ort = 2.0.0-rc.15` with
+`api-22`. Shared libraries are extracted from Microsoft's official PyPI
+wheel distribution, pinned by URL and SHA-256:
+
+| Target | Destination |
+|---|---|
+| `x86_64-pc-windows-msvc` | `resources/ort/onnxruntime.dll` |
+| `x86_64-unknown-linux-gnu` | `resources/ort/libonnxruntime.so` |
+| `aarch64-unknown-linux-gnu` | `resources/ort/libonnxruntime.so` |
+| macOS arm64/x64 | `resources/ort/libonnxruntime.dylib` |
+
+On macOS the dylib is listed in `bundle.macOS.frameworks`, so Tauri places it
+in `Contents/Frameworks` and signs it with the application. On Windows and
+Linux the `ort/` directory is copied into application resources.
+
+At startup `runtime::configure_ort_dylib` finds the library and sets
+`ORT_DYLIB_PATH` before any ONNX session is created. An explicit
+`ORT_DYLIB_PATH` is never overridden. A missing library is not fatal: the app
+opens, the model status explains the problem, and no absolute path appears in
+the UI or logs.
+
+## ffmpeg and ffprobe (LGPL)
+
+`npm run assets:fetch -- --only ffmpeg` downloads
+`ffmpeg-7.1.1.tar.xz`, verifies its SHA-256 and builds a static LGPL pair.
+The configure line is stored in the manifest and disables GPL, nonfree,
+network, documentation, debug and autodetection. Encoders and muxers are
+limited to `pcm_s16le` and `wav`; decoders and demuxers for the supported
+formats remain enabled.
+
+Outputs are named `binaries/ffmpeg-<target>` and
+`binaries/ffprobe-<target>` (`.exe` on Windows). The release config lists them
+as `externalBin`, so Tauri copies them next to the application executable and
+includes them in macOS signing. `resources/ffmpeg-build-info.json` records the
+version, target, source URL/hash and configure line; it contains no local
+paths.
+
+On Windows the build runs in an MSYS2 MINGW64 shell with `LDFLAGS=-static`.
+On Linux and macOS it uses the native compiler, `make`, `nasm` and `yasm`.
+
+Development keeps working without bundled tools:
+
+1. `MEETINGMEMORY_FFMPEG` / `MEETINGMEMORY_FFPROBE`;
+2. `ffmpeg` / `ffprobe` next to the current executable;
+3. `ffmpeg` / `ffprobe` from `PATH`.
+
+## Release configuration
+
+`src-tauri/tauri.conf.json` remains resource-free. The release workflow adds:
+
+- `src-tauri/tauri.release.conf.json` — base models and `externalBin`;
+- `src-tauri/tauri.release.linux.conf.json` — ORT in resources;
+- `src-tauri/tauri.release.windows.conf.json` — ORT in resources;
+- `src-tauri/tauri.release.macos.conf.json` — ORT as a framework.
+
+`tauri dev`, `npm run ci`, `cargo test` and `tauri build --no-bundle` do not
+read the release configs and do not need downloaded assets.
+
+## winget
+
+`scripts/build-release-report.mjs` scans the downloaded draft assets and
+computes SHA-256 for the Windows NSIS installer and both macOS dmgs.
+`scripts/render-packaging.mjs` fills the templates in `packaging/winget/` and
+writes the result to `dist/packaging/winget/`.
+
+The first submission is a manual pull request to `microsoft/winget-pkgs`:
+
+1. download the draft release assets;
+2. run the two scripts above;
+3. validate the three YAML files with `winget validate`;
+4. copy them to `manifests/s/Spock5618/MeetingMemory/<version>/` in a fork;
+5. open a PR.
+
+Later updates can use `wingetcreate update --submit` with a `WINGET_TOKEN`
+repository secret. Without the token the workflow uploads the manifests as an
+artifact and the maintainer repeats the manual step. Tokens are never logged
+or committed.
+
+## Homebrew
+
+`render-packaging.mjs` also fills
+`packaging/homebrew/Casks/meetingmemory.rb.template`. The cask has separate
+`on_arm` and `on_intel` URL/SHA-256 pairs, `app "MeetingMemory.app"` and
+`zap trash:` entries for the application data directory.
+
+Publish to the project tap `Spock5618/homebrew-tap`, cask `meetingmemory`:
+
+```bash
+brew audit --cask --strict ./meetingmemory.rb
+brew install --cask spock5618/tap/meetingmemory
+```
+
+With `HOMEBREW_TAP_TOKEN` the release workflow commits the generated cask to
+the tap. Without it the cask is an artifact and is copied manually. Do not
+submit to `homebrew/cask` in v0.1.
+
+## What not to commit
+
+- models, dylib/dll/so, ffmpeg, installers, archives;
+- audio, video, transcripts, embeddings or voice profiles;
+- `.env`, keychain dumps, certificates, private keys, PFX files;
+- absolute user paths and machine-specific signing configuration.
+
+Before publishing run the checks from `AGENTS.md`, `docs/releasing.md` and
+`SECURITY.md`.

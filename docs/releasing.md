@@ -23,7 +23,9 @@ public key embedded in the application.
   automatic downgrade are not part of v0.1.
 - On Linux only the AppImage updates itself. `.deb` and `.rpm` packages are
   installed and upgraded by the package manager; they are not used by the
-  updater.
+  updater. This applies to both x64 and arm64.
+- `latest.json` must contain five platforms: `windows-x86_64`,
+  `linux-x86_64`, `linux-aarch64`, `darwin-aarch64`, `darwin-x86_64`.
 
 ## Signing key
 
@@ -88,48 +90,70 @@ To prepare a release:
 ## Release workflow
 
 `.github/workflows/release.yml` runs on `push` of a `v*` tag and on manual
-`workflow_dispatch`. It has two jobs:
+`workflow_dispatch`. It has these jobs:
 
 1. `verify` — installs dependencies, runs `npm run ci` (including
-   `version:check`), then `cargo fmt --check`, `clippy -D warnings`,
-   `cargo check` and `cargo test` on Ubuntu.
-2. `publish` — builds a matrix with:
-   - Windows x64 (NSIS);
-   - Linux x64 (AppImage and the other configured bundles);
-   - macOS arm64 (`aarch64-apple-darwin`);
-   - macOS x64 (`x86_64-apple-darwin`).
+   `version:check` and `assets:verify`), then `cargo fmt --check`,
+   `clippy -D warnings`, `cargo check` and `cargo test` on Ubuntu.
+2. `publish` — builds a five-entry matrix:
+   - Windows x64 (NSIS, MSI) on `windows-latest`;
+   - Linux x64 (`AppImage`, `.deb`, `.rpm`) on `ubuntu-22.04`;
+   - Linux arm64 (`AppImage`, `.deb`, `.rpm`) on `ubuntu-24.04-arm`;
+   - macOS arm64 (`aarch64-apple-darwin`) on `macos-latest`;
+   - macOS x64 (`x86_64-apple-darwin`) on `macos-15-intel`.
+
+   Before `tauri-action`, each job runs
+   `npm run assets:fetch -- --target <triple> --only models,ort,ffmpeg` and
+   caches `.cache/`, `src-tauri/resources/` and `src-tauri/binaries/` by the
+   manifest hash. The build uses
+   `--config src-tauri/tauri.release.conf.json` plus the platform release
+   config. The job timeout is 90 minutes because ffmpeg may need to be
+   compiled.
 
    It calls `tauri-apps/tauri-action@v1` with `releaseDraft: true`,
    `uploadUpdaterJson: true`, `updaterJsonPreferNsis: true` and the signing
-   secrets. Only this job has `contents: write`. The workflow never runs on
-   `pull_request` or `pull_request_target`, so secrets are not exposed to fork
-   pull requests.
+   secrets. The workflow never runs on `pull_request` or
+   `pull_request_target`, so secrets are not exposed to fork pull requests.
+3. `verify-release` — downloads every draft asset with `gh release download`
+   and checks `latest.json` and the local files.
+4. `packaging` — builds `dist/packaging/release-report.json` from the real
+   installers, renders winget manifests and the Homebrew cask, and attaches
+   the pinned ffmpeg source tarball to the draft as the LGPL source offer.
+5. `publish-winget` / `publish-homebrew` — optional jobs. They run only when
+   `WINGET_TOKEN` / `HOMEBREW_TAP_TOKEN` is present. Without the token the
+   rendered files stay as the `packaging-manifests` artifact.
+
+Only `publish` and `packaging` have `contents: write`.
 
 `bundle.createUpdaterArtifacts: true` makes the build produce a `.sig` next to
 each updater bundle. The draft release must contain `.sig` files and a
-`latest.json` with non-empty `signature` and `url` for:
+`latest.json` with non-empty `signature` and `url` for all five platforms. The
+`verify-release` job runs:
 
-- `linux-x86_64`;
-- `windows-x86_64`;
-- `darwin-x86_64`;
-- `darwin-aarch64`.
+```bash
+node scripts/check-release.mjs --release-dir draft-assets
+```
 
-If a platform is missing from `latest.json`, do not publish the release.
+If a platform, URL, signature or local asset is missing, the job fails and the
+release must not be published.
 
 ## Publishing checklist
 
 1. Wait for the `verify` and all `publish` jobs to succeed.
 2. Open the draft release and check that every platform artifact and its
    `.sig` are present.
-3. Download `latest.json` from the draft assets (or inspect the workflow
-   artifact) and verify the four platform keys and their signatures/URLs.
+3. Confirm that `verify-release` passed and that `latest.json` has all five
+   platform keys with non-empty signatures/URLs.
 4. Install the draft artifact on a clean machine or VM, confirm the app starts
    and the version is correct.
 5. Only then publish the draft release. Verify that
    `https://github.com/Spock5618/meetingmemory/releases/latest/download/latest.json`
    becomes reachable and points to the same version.
-6. Test the in-app update from the previous version: check, read the release
-   notes, download, install and restart.
+6. Download `packaging-manifests`, check the winget YAML with
+   `winget validate`, and publish the cask to `Spock5618/homebrew-tap`.
+7. Test the in-app update from the previous version on Windows x64, macOS
+   arm64/x64 and Linux x64/arm64 AppImage: check, read the release notes,
+   download, install and restart.
 
 A draft release is invisible to `/releases/latest`; checking the draft through
 the tag-specific URL or workflow artifacts is expected.
@@ -159,6 +183,12 @@ optional and do not replace the minisign check.
   workflow skips the certificate and notarization steps and still builds.
 - Apple Developer Program membership is optional for TASK-021 and required
   only for notarized public macOS builds.
+- ONNX Runtime is bundled as `Contents/Frameworks/libonnxruntime.dylib` and
+  ffmpeg/ffprobe as `externalBin`. Tauri signs these nested files with the
+  same identity. After a local build verify with
+  `codesign --verify --deep --strict MeetingMemory.app`; a warning about a
+  modified or unsigned dylib means the framework list or signing step is
+  wrong. Ad-hoc signing (`-`) does not remove Gatekeeper warnings.
 
 ### Windows
 
@@ -174,21 +204,28 @@ optional and do not replace the minisign check.
 
 ### Linux
 
-The updater updates AppImage only. Document that `.deb`/`.rpm` users upgrade
-through their package manager; Flatpak, AUR and Linux arm64 are out of scope
-for TASK-021.
+The updater updates AppImage only on both x64 and arm64. `.deb`/`.rpm` users
+upgrade through their package manager. Flatpak, Snap and AUR remain out of
+scope. On a clean machine verify that base models, ONNX Runtime and ffmpeg are
+found without environment variables or system packages.
 
 ## Local checks
 
 ```bash
 npm ci
 npm run ci
+npm run assets:verify
 npm run version:check
 cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
 cargo check --manifest-path src-tauri/Cargo.toml --all-targets
 cargo test --manifest-path src-tauri/Cargo.toml --all-targets
 npm run tauri build -- --no-bundle
+
+# release smoke on the host platform
+npm run assets:fetch -- --target x86_64-unknown-linux-gnu
+npm run tauri build -- --config src-tauri/tauri.release.conf.json \
+  --config src-tauri/tauri.release.linux.conf.json
 ```
 
 Before committing or pushing:
@@ -208,6 +245,8 @@ configuration for this test.
 
 ## Related documents
 
+- [docs/packaging.md](packaging.md) — runtime assets, ffmpeg, winget and
+  Homebrew.
 - [SECURITY.md](../SECURITY.md) — vulnerability reporting and release
   integrity.
 - [CHANGELOG.md](../CHANGELOG.md) — user-facing changes.

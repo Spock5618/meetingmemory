@@ -107,12 +107,15 @@ real meeting data, names, or audio are shown in the repository.*
 - **zustand** for client state and **react-i18next** for Russian/English UI.
 - **Rust** for heavy local work. The local **SQLite v1** layer is implemented
   with `rusqlite` (bundled) and `rusqlite_migration`. Audio/video import uses
-  the system **`ffmpeg`/`ffprobe`** to normalize recordings to mono/16 kHz
-  PCM WAV. The **ASR adapter** talks to an OpenAI-compatible endpoint with
-  `reqwest` and `rustls`/ring and is disabled unless explicitly configured.
-  **ONNX Runtime** (`ort`, loaded dynamically) runs pyannote segmentation and
-  WeSpeaker embeddings for diarization; models and the runtime library are
-  supplied locally for now and are not bundled yet. The **Rust identity
+  **`ffmpeg`/`ffprobe`** to normalize recordings to mono/16 kHz PCM WAV; release
+  builds bundle a static LGPL pair and development falls back to `PATH`. The
+  **ASR adapter** talks to an OpenAI-compatible endpoint with `reqwest` and
+  `rustls`/ring and is disabled unless explicitly configured. **ONNX Runtime**
+  (`ort`, loaded dynamically) runs pyannote segmentation and WeSpeaker
+  embeddings for diarization. Release builds bundle ONNX Runtime 1.22 and the
+  two base models; CAM++ and ERes2NetV2 are downloaded only when the user asks
+  in Settings, with a license confirmation and SHA-256 verification. The
+  **Rust identity
   module** computes cosine matches against SQLite voice profiles and writes
   clusters, people, profiles, and history in one transaction. The **Rust
   alignment module** assigns words or fallback provider segments to speaker
@@ -139,17 +142,40 @@ More detail: [PROJECT.md](PROJECT.md),
 [docs/adr/0005-audio-retention-in-rust.md](docs/adr/0005-audio-retention-in-rust.md), and
 [docs/adr/0006-ui-commands-and-worker.md](docs/adr/0006-ui-commands-and-worker.md).
 
+## Installation
+
+Published builds are distributed through GitHub Releases and GitHub-hosted
+package managers. No account is required and nothing is uploaded.
+
+- **Windows x64:** `winget install Spock5618.MeetingMemory` or run the NSIS
+  installer from Releases. Per-user install by default; no administrator
+  rights needed.
+- **macOS arm64/x64:** `brew install --cask spock5618/tap/meetingmemory` or
+  open the `.dmg` from Releases. Without a Developer ID certificate the build
+  is ad-hoc signed and Gatekeeper may warn.
+- **Linux x64/arm64:** use the AppImage from Releases for in-app updates.
+  `.deb` and `.rpm` are installed and upgraded by the package manager and do
+  not use the updater.
+
+The installer includes ONNX Runtime, pyannote segmentation-3.0 and WeSpeaker
+ResNet34-LM, plus an LGPL ffmpeg/ffprobe pair. The first launch works offline.
+CAM++ and ERes2NetV2 are optional and downloaded only after an explicit
+confirmation in **Settings → Local models**.
+
 ## Getting started
 
 ### Prerequisites
 
+These are needed only to build from source. Installed releases already include
+the runtime assets.
+
 - **Node.js 24** (see `.nvmrc`; `engines.node` requires `>=24`).
 - **Rust stable** with `rustfmt` and `clippy` (see `rust-toolchain.toml`).
-- **`ffmpeg` and `ffprobe`** on `PATH` for audio/video import. Use an LGPL
-  build when redistributing; the app does not bundle ffmpeg yet.
-- **Optional for local diarization:** ONNX Runtime shared library and the two
-  ONNX model files (pyannote segmentation-3.0 and WeSpeaker ResNet34-LM).
-  They are not bundled yet; see the section below.
+- **`ffmpeg` and `ffprobe`** on `PATH` for development. Release builds use the
+  bundled LGPL pair; `MEETINGMEMORY_FFMPEG`/`MEETINGMEMORY_FFPROBE` override it.
+- **Optional for local diarization in development:** ONNX Runtime and the two
+  ONNX models. `npm run assets:fetch` downloads them into ignored staging
+  directories; release builds fetch them automatically.
 - **Tauri 2 system dependencies** for your platform:
   <https://v2.tauri.app/start/prerequisites/>.
 
@@ -161,12 +187,12 @@ sudo apt install libwebkit2gtk-4.1-dev build-essential curl wget file \
   libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev ffmpeg
 ```
 
-On Fedora or Arch, install the equivalent WebKitGTK 4.1, GTK, OpenSSL,
-AppIndicator development packages, and ffmpeg for your release. Linux desktop
-packages vary by distribution; the Tauri prerequisites page is the source of
-truth. On Windows and macOS, install ffmpeg with your package manager (for
-example `winget`, `brew`, or a release build) and make sure both `ffmpeg` and
-`ffprobe` are on `PATH`.
+On Fedora or Arch, install the equivalent WebKitGTK 4.1, GTK, OpenSSL and
+AppIndicator development packages, plus ffmpeg and `nasm`/`yasm` if you build
+the bundled pair. Linux desktop packages vary by distribution; the Tauri
+prerequisites page is the source of truth. On Windows and macOS, install
+ffmpeg with your package manager (for example `winget`, `brew`) and make sure
+both `ffmpeg` and `ffprobe` are on `PATH`.
 
 ### Run the application
 
@@ -242,8 +268,15 @@ development fallback.
 The Rust diarization module is implemented. Models are discovered from the
 environment, the app-data `models/` directory, or application resources, and
 the Settings screen lists which catalog models are installed and compatible.
-The app stays usable without models. ONNX Runtime is loaded dynamically from
-`ORT_DYLIB_PATH`, so the build itself never downloads it.
+Release builds include ONNX Runtime and the two base models, so no environment
+variables are needed. In a source checkout, run
+`npm run assets:fetch` (and optionally `--only ffmpeg`) to stage the same
+files; `ORT_DYLIB_PATH` still overrides the bundled library.
+
+Optional CAM++ and ERes2NetV2 models appear in Settings with a **Download**
+button. The app shows the license and asks for confirmation, reports progress,
+supports cancellation and verifies SHA-256 before installing. Nothing is
+downloaded automatically.
 
 ```bash
 export ORT_DYLIB_PATH=/path/to/libonnxruntime.so        # .dylib on macOS, .dll on Windows
@@ -253,12 +286,11 @@ export MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL=/path/to/wespeaker-resnet34-lm.
 npm run tauri dev
 ```
 
-All model paths are local; nothing is downloaded. The catalog includes three
-compatible embedding models, and changing the active model is an explicit
-migration with a preview, stale profiles, recomputation from retained audio and
-an optional archive of profiles whose audio was deleted. Models and ONNX
-Runtime are not bundled yet, and audio is never sent anywhere by this module. The output is
-a typed `Diarization` (turns plus cluster centroids and quality). The Rust
+All model files are local. The catalog includes three compatible embedding
+models; changing the active model is an explicit migration with a preview,
+stale profiles, recomputation from retained audio and an optional archive of
+profiles whose audio was deleted. Audio is never sent anywhere by this module.
+The output is a typed `Diarization` (turns plus cluster centroids and quality). The Rust
 identity module can register that result in SQLite and match it against the
 voice registry, and the Rust alignment module can turn a `Transcription` plus
 those turns into persisted `segments`. The Rust `queue` module persists

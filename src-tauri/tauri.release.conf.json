@@ -1,0 +1,10 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "resources": {
+      "resources/models/*": "models/",
+      "resources/ffmpeg-build-info.json": "ffmpeg-build-info.json"
+    },
+    "externalBin": ["binaries/ffmpeg", "binaries/ffprobe"]
+  }
+}

@@ -1142,10 +1142,14 @@ fn model_option_view(option: &settings::ModelOption) -> ModelOptionView {
         version: option.definition.version.to_string(),
         dim: option.definition.dim,
         license: option.definition.license.to_string(),
+        license_url: option.definition.license_url.to_string(),
         installed: option.installed,
         compatible: option.compatible,
         active: option.active,
         size_bytes: option.size_bytes,
+        bundled: option.definition.bundled,
+        downloadable: option.definition.downloadable,
+        download_size_bytes: settings::models_download::expected_size(option.definition.id),
     }
 }
 

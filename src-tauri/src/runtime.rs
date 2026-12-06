@@ -5,13 +5,113 @@
 //! takes the current `Arc` for every job. A model migration takes the pipeline
 //! write lock, so it never overlaps a running pipeline.
 
-use std::path::Path;
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
 use crate::asr::{AsrClient, ENV_API_KEY};
 use crate::diarize::{DiarizeConfig, Diarizer, ENV_THREADS};
 use crate::settings::{AppSettings, EnvSettings, ModelResolution, SecretStore, secret};
+
+/// Environment variable read by `ort` when it loads ONNX Runtime dynamically.
+pub const ORT_DYLIB_ENV: &str = "ORT_DYLIB_PATH";
+
+/// Outcome of configuring the ONNX Runtime shared library before ORT starts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OrtSetup {
+    /// The user or a developer already supplied `ORT_DYLIB_PATH`.
+    AlreadyConfigured,
+    /// A bundled library was found and the variable was set.
+    Bundled,
+    /// No bundled library exists; startup continues without a diarizer.
+    Missing,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OrtPlatform {
+    Windows,
+    Linux,
+    MacOs,
+}
+
+impl OrtPlatform {
+    const fn current() -> Self {
+        if cfg!(target_os = "windows") {
+            Self::Windows
+        } else if cfg!(target_os = "macos") {
+            Self::MacOs
+        } else {
+            Self::Linux
+        }
+    }
+}
+
+fn valid_dylib(path: &Path) -> Option<PathBuf> {
+    let metadata = std::fs::symlink_metadata(path).ok()?;
+    if metadata.file_type().is_symlink() || !metadata.file_type().is_file() || metadata.len() == 0 {
+        return None;
+    }
+    Some(path.to_path_buf())
+}
+
+/// Find the bundled ONNX Runtime library. The resolver is pure so tests never
+/// have to mutate process-global environment variables.
+fn resolve_ort_dylib(resource_dir: Option<&Path>, platform: OrtPlatform) -> Option<PathBuf> {
+    let resources = resource_dir?;
+    let candidates = match platform {
+        OrtPlatform::Windows => vec![resources.join("ort").join("onnxruntime.dll")],
+        OrtPlatform::Linux => vec![resources.join("ort").join("libonnxruntime.so")],
+        OrtPlatform::MacOs => {
+            let frameworks = resources
+                .parent()
+                .map(|contents| contents.join("Frameworks").join("libonnxruntime.dylib"));
+            let mut candidates = Vec::new();
+            if let Some(frameworks) = frameworks {
+                candidates.push(frameworks);
+            }
+            candidates.push(resources.join("ort").join("libonnxruntime.dylib"));
+            candidates
+        }
+    };
+    candidates
+        .into_iter()
+        .find_map(|candidate| valid_dylib(&candidate))
+}
+
+fn configure_ort_dylib_with(
+    resource_dir: Option<&Path>,
+    platform: OrtPlatform,
+    env_override: Option<&OsStr>,
+) -> (OrtSetup, Option<PathBuf>) {
+    if env_override.is_some_and(|value| !value.is_empty()) {
+        return (OrtSetup::AlreadyConfigured, None);
+    }
+    match resolve_ort_dylib(resource_dir, platform) {
+        Some(path) => (OrtSetup::Bundled, Some(path)),
+        None => (OrtSetup::Missing, None),
+    }
+}
+
+/// Set `ORT_DYLIB_PATH` to the bundled library before any ONNX session is
+/// created. Called once from the Tauri setup hook, before the worker starts.
+///
+/// The path is never logged or sent to the frontend. `set_var` is unsafe in
+/// Rust 2024 because concurrent environment access is undefined; this call
+/// happens on the main thread before any other thread reads the variable.
+pub fn configure_ort_dylib(resource_dir: Option<&Path>) -> OrtSetup {
+    let override_value = std::env::var_os(ORT_DYLIB_ENV);
+    let (outcome, path) = configure_ort_dylib_with(
+        resource_dir,
+        OrtPlatform::current(),
+        override_value.as_deref(),
+    );
+    if let Some(path) = path {
+        // Safety: see the function documentation.
+        unsafe { std::env::set_var(ORT_DYLIB_ENV, path) };
+    }
+    outcome
+}
 
 /// A safe reason why a runtime component is unavailable. It carries no URL,
 /// path or provider detail.
@@ -342,6 +442,89 @@ mod tests {
         let debug = format!("{runtime:?}");
         assert!(!debug.contains("127.0.0.1"));
         assert!(!debug.contains("asr_api_key"));
+    }
+
+    #[test]
+    fn ort_env_override_has_priority() {
+        let temp = tempfile::tempdir().expect("temp");
+        let resources = temp.path().join("resources");
+        std::fs::create_dir_all(resources.join("ort")).expect("dir");
+        std::fs::write(resources.join("ort").join("libonnxruntime.so"), b"dylib").expect("write");
+        let (outcome, path) = configure_ort_dylib_with(
+            Some(&resources),
+            OrtPlatform::Linux,
+            Some(std::ffi::OsStr::new("/custom/libonnxruntime.so")),
+        );
+        assert_eq!(outcome, OrtSetup::AlreadyConfigured);
+        assert!(path.is_none());
+    }
+
+    #[test]
+    fn ort_bundled_path_is_found_from_resources() {
+        let temp = tempfile::tempdir().expect("temp");
+        let resources = temp.path().join("resources");
+        std::fs::create_dir_all(resources.join("ort")).expect("dir");
+        let library = resources.join("ort").join("libonnxruntime.so");
+        std::fs::write(&library, b"dylib").expect("write");
+        let (outcome, path) = configure_ort_dylib_with(Some(&resources), OrtPlatform::Linux, None);
+        assert_eq!(outcome, OrtSetup::Bundled);
+        assert_eq!(path.as_deref(), Some(library.as_path()));
+    }
+
+    #[test]
+    fn ort_macos_frameworks_are_preferred() {
+        let temp = tempfile::tempdir().expect("temp");
+        let resources = temp.path().join("Contents").join("Resources");
+        let frameworks = temp.path().join("Contents").join("Frameworks");
+        std::fs::create_dir_all(&resources).expect("resources");
+        std::fs::create_dir_all(&frameworks).expect("frameworks");
+        std::fs::write(frameworks.join("libonnxruntime.dylib"), b"dylib").expect("write");
+        let (outcome, path) = configure_ort_dylib_with(Some(&resources), OrtPlatform::MacOs, None);
+        assert_eq!(outcome, OrtSetup::Bundled);
+        assert_eq!(
+            path.as_deref(),
+            Some(frameworks.join("libonnxruntime.dylib").as_path())
+        );
+    }
+
+    #[test]
+    fn ort_rejects_symlinks_directories_and_empty_files() {
+        let temp = tempfile::tempdir().expect("temp");
+        let resources = temp.path().join("resources");
+        let ort = resources.join("ort");
+        std::fs::create_dir_all(&ort).expect("dir");
+        std::fs::write(ort.join("libonnxruntime.so"), b"").expect("empty");
+        assert_eq!(
+            configure_ort_dylib_with(Some(&resources), OrtPlatform::Linux, None).0,
+            OrtSetup::Missing
+        );
+
+        std::fs::remove_file(ort.join("libonnxruntime.so")).expect("remove");
+        std::fs::create_dir(ort.join("libonnxruntime.so")).expect("dir");
+        assert_eq!(
+            configure_ort_dylib_with(Some(&resources), OrtPlatform::Linux, None).0,
+            OrtSetup::Missing
+        );
+
+        std::fs::remove_dir(ort.join("libonnxruntime.so")).expect("remove dir");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            let target = temp.path().join("target.so");
+            std::fs::write(&target, b"dylib").expect("target");
+            symlink(&target, ort.join("libonnxruntime.so")).expect("symlink");
+            assert_eq!(
+                configure_ort_dylib_with(Some(&resources), OrtPlatform::Linux, None).0,
+                OrtSetup::Missing
+            );
+        }
+    }
+
+    #[test]
+    fn missing_ort_does_not_abort_startup() {
+        let (outcome, path) = configure_ort_dylib_with(None, OrtPlatform::Linux, None);
+        assert_eq!(outcome, OrtSetup::Missing);
+        assert!(path.is_none());
     }
 
     #[test]

@@ -222,10 +222,18 @@ pub struct ModelOptionView {
     pub version: String,
     pub dim: i64,
     pub license: String,
+    /// Public license link; never a download URL.
+    pub license_url: String,
     pub installed: bool,
     pub compatible: bool,
     pub active: bool,
     pub size_bytes: u64,
+    /// The model ships with the installer.
+    pub bundled: bool,
+    /// The user may download this model explicitly.
+    pub downloadable: bool,
+    /// Expected size from the runtime manifest; safe to show before download.
+    pub download_size_bytes: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

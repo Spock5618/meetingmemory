@@ -26,7 +26,12 @@
     "test": "vitest run",
     "i18n:check": "node scripts/check-i18n.mjs",
     "version:check": "node scripts/check-version.mjs",
-    "ci": "npm run lint && npm run typecheck && npm run test && npm run i18n:check && npm run version:check && npm run build",
+    "assets:fetch": "node scripts/fetch-runtime-assets.mjs",
+    "assets:verify": "node scripts/verify-runtime-assets.mjs",
+    "assets:clean": "node scripts/fetch-runtime-assets.mjs --clean",
+    "packaging:render": "node scripts/render-packaging.mjs",
+    "release:check": "node scripts/check-release.mjs",
+    "ci": "npm run lint && npm run typecheck && npm run test && npm run i18n:check && npm run version:check && npm run assets:verify && npm run build",
     "tauri": "tauri"
   },
   "dependencies": {

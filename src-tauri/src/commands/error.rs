@@ -15,6 +15,7 @@ use crate::identity::migration::MigrationError;
 use crate::queue::QueueError;
 use crate::retention::RetentionError;
 use crate::settings::SettingsError;
+use crate::settings::models_download::ModelDownloadError;
 
 /// Stable `snake_case` code returned by every command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -73,6 +74,12 @@ pub enum UiErrorCode {
     InvalidRetentionDays,
     InvalidIdentitySettings,
     ModelAlreadyActive,
+    ModelAlreadyInstalled,
+    ModelNotDownloadable,
+    ModelDownloadInProgress,
+    ModelDownloadCancelled,
+    ModelDownloadFailed,
+    ModelChecksumMismatch,
     DatabaseError,
     InternalError,
 }
@@ -210,6 +217,20 @@ impl UiError {
             SettingsError::MigrationBusy => UiErrorCode::ModelMigrationBusy,
             SettingsError::MigrationFailed => UiErrorCode::ModelMigrationFailed,
             SettingsError::Db(_) => UiErrorCode::DatabaseError,
+        };
+        Self::new(code)
+    }
+
+    /// Optional model downloads expose only stable codes; URLs and paths stay
+    /// inside Rust.
+    pub fn from_model_download(error: ModelDownloadError) -> Self {
+        let code = match error {
+            ModelDownloadError::AlreadyInstalled => UiErrorCode::ModelAlreadyInstalled,
+            ModelDownloadError::NotDownloadable => UiErrorCode::ModelNotDownloadable,
+            ModelDownloadError::InProgress => UiErrorCode::ModelDownloadInProgress,
+            ModelDownloadError::Cancelled => UiErrorCode::ModelDownloadCancelled,
+            ModelDownloadError::ChecksumMismatch => UiErrorCode::ModelChecksumMismatch,
+            ModelDownloadError::Failed => UiErrorCode::ModelDownloadFailed,
         };
         Self::new(code)
     }

@@ -1,0 +1,26 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+
+PackageIdentifier: Spock5618.MeetingMemory
+PackageVersion: {{VERSION}}
+PackageLocale: en-US
+Publisher: Spock5618
+PublisherUrl: https://github.com/Spock5618
+PublisherSupportUrl: https://github.com/Spock5618/meetingmemory/issues
+Author: MeetingMemory contributors
+PackageName: MeetingMemory
+PackageUrl: https://github.com/Spock5618/meetingmemory
+License: AGPL-3.0-only
+LicenseUrl: https://github.com/Spock5618/meetingmemory/blob/main/LICENSE
+Copyright: Copyright (C) 2026 MeetingMemory contributors
+ShortDescription: Local-first meeting transcripts with persistent speaker identities.
+Description: MeetingMemory records or imports a meeting, transcribes it through a replaceable local ASR endpoint and performs diarization, embeddings and speaker matching locally. Audio, transcripts and voice profiles stay on the device.
+Moniker: meetingmemory
+Tags:
+  - meeting
+  - transcription
+  - diarization
+  - speakers
+  - local-first
+  - privacy
+ManifestType: defaultLocale
+ManifestVersion: 1.10.0

@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 
 import type {
   AsrProbeInput,
@@ -56,6 +56,25 @@ export function setOnboardingCompleted(
   completed: boolean,
 ): Promise<SettingsView> {
   return invoke<SettingsView>("set_onboarding_completed", { completed });
+}
+
+export type ModelDownloadEvent =
+  | { event: "started"; total: number }
+  | { event: "progress"; downloaded: number; total: number }
+  | { event: "finished"; size: number };
+
+/** Explicit download of an optional model; only the catalog id is sent. */
+export function downloadModel(
+  id: string,
+  onEvent: (event: ModelDownloadEvent) => void,
+): Promise<void> {
+  const channel = new Channel<ModelDownloadEvent>();
+  channel.onmessage = onEvent;
+  return invoke<void>("download_model", { id, onEvent: channel });
+}
+
+export function cancelModelDownload(id: string): Promise<boolean> {
+  return invoke<boolean>("cancel_model_download", { id });
 }
 
 export function getModelMigrationPreview(

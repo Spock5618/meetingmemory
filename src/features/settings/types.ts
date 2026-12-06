@@ -21,10 +21,14 @@ export interface ModelOptionView {
   version: string;
   dim: number;
   license: string;
+  licenseUrl: string;
   installed: boolean;
   compatible: boolean;
   active: boolean;
   sizeBytes: number;
+  bundled: boolean;
+  downloadable: boolean;
+  downloadSizeBytes: number | null;
 }
 
 export interface ModelsView {

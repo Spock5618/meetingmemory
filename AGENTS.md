@@ -73,6 +73,9 @@ npm run lint:fix        # ESLint с автоисправлением
 npm run typecheck       # tsc --noEmit
 npm run test            # Vitest
 npm run i18n:check      # сверка ключей RU/EN
+npm run assets:verify   # манифест runtime-ресурсов, staged-файлы, git ls-files
+npm run assets:fetch -- --target <triple>  # скачать/собрать runtime-ресурсы
+npm run assets:clean    # удалить staging-ресурсы и кэши
 npm run version:check   # SemVer в package.json/Cargo.toml/tauri.conf.json и тег
 npm run ci              # lint + typecheck + test + i18n + version + build
 npm run tauri dev       # запуск окна MeetingMemory
@@ -134,8 +137,12 @@ TASK-020b — IMPL: подключение ASR и выбор модели из �
 Задание — `tasks/TASK-020b-asr-model-discovery.md`.
 
 TASK-021 — IMPL: автообновление и подпись — DONE. Задание —
-`tasks/TASK-021-auto-update-signing.md`. Следующая — TASK-022 (сборки трёх
-платформ, arm64 Linux, бандлинг ONNX Runtime/моделей/ffmpeg и winget/brew).
+`tasks/TASK-021-auto-update-signing.md`.
+
+TASK-022 — IMPL: сборки трёх платформ, arm64 Linux, бандлинг ONNX
+Runtime/моделей/ffmpeg и winget/brew — DONE. Задание —
+`tasks/TASK-022-platform-builds-bundling.md`. Следующая — TASK-023 (smoke
+на Win/macOS/Linux).
 
 TASK-011 — IMPL: эмбеддинги + реестр + матчинг — DONE. Задание —
 `tasks/TASK-011-embeddings-registry-matching.md`.

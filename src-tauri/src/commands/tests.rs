@@ -687,6 +687,41 @@ fn settings_view_exposes_the_url_but_never_the_key_or_paths() {
     assert!(!text.contains("super-secret-key"));
     assert!(!text.contains("unused-test-dir"));
     assert!(!text.contains("api_key"));
+    assert!(!text.contains(".onnx"));
+    assert!(!text.contains("sha256"));
+    assert!(view.models.segmentation.bundled);
+    assert!(view.models.embedding.iter().any(|model| model.downloadable));
+}
+
+#[test]
+fn model_download_errors_map_to_stable_codes() {
+    use crate::settings::models_download::ModelDownloadError;
+
+    for (error, code) in [
+        (
+            ModelDownloadError::AlreadyInstalled,
+            UiErrorCode::ModelAlreadyInstalled,
+        ),
+        (
+            ModelDownloadError::NotDownloadable,
+            UiErrorCode::ModelNotDownloadable,
+        ),
+        (
+            ModelDownloadError::InProgress,
+            UiErrorCode::ModelDownloadInProgress,
+        ),
+        (
+            ModelDownloadError::Cancelled,
+            UiErrorCode::ModelDownloadCancelled,
+        ),
+        (
+            ModelDownloadError::ChecksumMismatch,
+            UiErrorCode::ModelChecksumMismatch,
+        ),
+        (ModelDownloadError::Failed, UiErrorCode::ModelDownloadFailed),
+    ] {
+        assert_eq!(UiError::from_model_download(error).code, code);
+    }
 }
 
 #[test]

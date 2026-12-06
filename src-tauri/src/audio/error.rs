@@ -20,7 +20,9 @@ pub enum AudioError {
     SourceNotFile,
     #[error("source file is empty")]
     SourceEmpty,
-    #[error("{tool} is not available; install it or add it to PATH")]
+    #[error(
+        "{tool} is not available; install ffmpeg, add it to PATH, or set MEETINGMEMORY_FFMPEG/MEETINGMEMORY_FFPROBE"
+    )]
     ToolMissing { tool: &'static str },
     #[error("ffprobe could not read the media: {details}")]
     ProbeFailed { details: String },

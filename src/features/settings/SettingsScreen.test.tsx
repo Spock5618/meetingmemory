@@ -22,6 +22,8 @@ vi.mock("./api", () => ({
   setOnboardingCompleted: vi.fn(),
   getModelMigrationPreview: vi.fn(),
   migrateEmbeddingModel: vi.fn(),
+  downloadModel: vi.fn(),
+  cancelModelDownload: vi.fn(),
 }));
 
 const getSettingsMock = api.getSettings as unknown as ReturnType<typeof vi.fn>;
@@ -37,6 +39,10 @@ const previewRetentionMock = api.previewRetentionChange as unknown as ReturnType
   typeof vi.fn
 >;
 const applyRetentionMock = api.applyRetentionToExisting as unknown as ReturnType<
+  typeof vi.fn
+>;
+const downloadModelMock = api.downloadModel as unknown as ReturnType<typeof vi.fn>;
+const cancelDownloadMock = api.cancelModelDownload as unknown as ReturnType<
   typeof vi.fn
 >;
 
@@ -76,10 +82,14 @@ function fixture(overrides: Partial<SettingsView> = {}): SettingsView {
         version: "1",
         dim: 0,
         license: "MIT",
+        licenseUrl: "https://example.test/mit",
         installed: true,
         compatible: true,
         active: true,
         sizeBytes: 100,
+        bundled: true,
+        downloadable: false,
+        downloadSizeBytes: null,
       },
       embedding: [
         {
@@ -88,10 +98,14 @@ function fixture(overrides: Partial<SettingsView> = {}): SettingsView {
           version: "1",
           dim: 256,
           license: "CC-BY-4.0",
+          licenseUrl: "https://example.test/cc-by",
           installed: true,
           compatible: true,
           active: true,
           sizeBytes: 1000,
+          bundled: true,
+          downloadable: false,
+          downloadSizeBytes: null,
         },
       ],
       diarizerError: null,
@@ -280,6 +294,118 @@ describe("settings", () => {
     ).toBeDisabled();
     expect(
       screen.getByText("Смена модели недоступна, пока идёт обработка."),
+    ).toBeInTheDocument();
+  });
+
+  it("confirms the license and shows download progress", async () => {
+    const user = userEvent.setup();
+    const initial = fixture();
+    initial.models.embedding = [
+      ...initial.models.embedding,
+      {
+        id: "campplus-en-voxceleb",
+        label: "CAM++ English",
+        version: "1",
+        dim: 512,
+        license: "Apache-2.0",
+        licenseUrl: "https://www.apache.org/licenses/LICENSE-2.0",
+        installed: false,
+        compatible: false,
+        active: false,
+        sizeBytes: 0,
+        bundled: false,
+        downloadable: true,
+        downloadSizeBytes: 2_000_000,
+      },
+    ];
+    resetStore(initial);
+    const installed = fixture();
+    installed.models.embedding = [
+      ...installed.models.embedding,
+      {
+        ...initial.models.embedding[1]!,
+        installed: true,
+        compatible: true,
+        sizeBytes: 2_000_000,
+      },
+    ];
+    getSettingsMock.mockResolvedValue(installed);
+    downloadModelMock.mockImplementation(async (_id, onEvent) => {
+      onEvent({ event: "started", total: 2_000_000 });
+      onEvent({ event: "progress", downloaded: 1_000_000, total: 2_000_000 });
+      onEvent({ event: "finished", size: 2_000_000 });
+    });
+
+    render(<SettingsScreen />);
+    await user.click(screen.getByRole("button", { name: "Скачать" }));
+
+    expect(
+      screen.getByText(/Скачать CAM\+\+ English\?/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Лицензия: Apache-2.0/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Аудио, транскрипты, идентификаторы встреч и телеметрия/),
+    ).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Скачать модель" }));
+
+    expect(downloadModelMock).toHaveBeenCalledWith(
+      "campplus-en-voxceleb",
+      expect.any(Function),
+    );
+    expect(
+      await screen.findByText("CAM++ English установлена."),
+    ).toBeInTheDocument();
+  });
+
+  it("cancels an active model download", async () => {
+    const user = userEvent.setup();
+    const initial = fixture();
+    initial.models.embedding = [
+      ...initial.models.embedding,
+      {
+        id: "campplus-en-voxceleb",
+        label: "CAM++ English",
+        version: "1",
+        dim: 512,
+        license: "Apache-2.0",
+        licenseUrl: "https://www.apache.org/licenses/LICENSE-2.0",
+        installed: false,
+        compatible: false,
+        active: false,
+        sizeBytes: 0,
+        bundled: false,
+        downloadable: true,
+        downloadSizeBytes: 2_000_000,
+      },
+    ];
+    resetStore(initial);
+    let rejectDownload: (reason: unknown) => void = () => {};
+    downloadModelMock.mockImplementation(
+      (_id, onEvent) =>
+        new Promise((_resolve, reject) => {
+          onEvent({ event: "started", total: 2_000_000 });
+          rejectDownload = reject;
+        }),
+    );
+    cancelDownloadMock.mockResolvedValue(true);
+
+    render(<SettingsScreen />);
+    await user.click(screen.getByRole("button", { name: "Скачать" }));
+    await user.click(screen.getByRole("button", { name: "Скачать модель" }));
+
+    const progress = await screen.findByRole("progressbar");
+    expect(progress).toHaveAttribute("aria-valuenow", "0");
+    await user.click(
+      await screen.findByRole("button", { name: "Отменить скачивание" }),
+    );
+    await waitFor(() =>
+      expect(cancelDownloadMock).toHaveBeenCalledWith("campplus-en-voxceleb"),
+    );
+    rejectDownload({ code: "model_download_cancelled" });
+
+    expect(
+      await screen.findByText(/Скачивание отменено/),
     ).toBeInTheDocument();
   });
 

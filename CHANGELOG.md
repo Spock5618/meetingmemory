@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Platform packaging (TASK-022): a pinned `packaging/runtime-assets.json`
+  with HTTPS URLs, sizes, SHA-256 and licenses; `assets:fetch`,
+  `assets:verify` and `assets:clean`; safe zip/tar extraction; bundled ONNX
+  Runtime 1.22 (dynamic, foundations on macOS), pyannote segmentation-3.0 and
+  WeSpeaker ResNet34-LM (~32.5 MB); a static LGPL ffmpeg/ffprobe build without
+  GPL/nonfree; five release targets (Windows x64, Linux x64/arm64, macOS
+  arm64/x64) and `linux-aarch64` in `latest.json`; `check-release`,
+  generated winget manifests and a Homebrew cask. The release workflow caches
+  runtime assets and verifies draft assets before publication.
+- Optional model downloads in Settings: CAM++ and ERes2NetV2 are fetched only
+  after an explicit license confirmation, through a Rust command with
+  channel progress, cancellation, bounded redirects/time/size, incremental
+  SHA-256, `.part` + atomic rename and stable error codes. URLs, paths and
+  checksums never reach the WebView and nothing is downloaded automatically.
+- Bundled tools and environment overrides: `MEETINGMEMORY_FFMPEG` and
+  `MEETINGMEMORY_FFPROBE` take priority, then a binary next to the executable,
+  then `PATH`. `ORT_DYLIB_PATH` is set before ONNX initialization only when
+  the user has not already set it; a missing library leaves the app usable.
 - Signed auto-updates (TASK-021): official `tauri-plugin-updater` and
   `tauri-plugin-process`, `createUpdaterArtifacts`, a minisign public key and
   the GitHub Releases `latest.json` endpoint. Production builds check once per
