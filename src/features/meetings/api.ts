@@ -5,6 +5,7 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type {
   AddSpeakerProfileResult,
   ClusterEditResult,
+  ExportResult,
   MeetingDetail,
   MeetingListItem,
   PersonMatchView,
@@ -149,6 +150,27 @@ export function addSpeakerProfile(
     meetingId,
     localLabel,
   });
+}
+
+export function exportMeeting(
+  meetingId: string,
+  directory: string,
+  locale: "ru" | "en",
+): Promise<ExportResult> {
+  return invoke<ExportResult>("export_meeting", {
+    meetingId,
+    directory,
+    locale,
+  });
+}
+
+/** Choose an existing directory for the export files. */
+export async function chooseExportDirectory(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    directory: true,
+  });
+  return typeof selected === "string" ? selected : null;
 }
 
 export async function chooseAudioFile(): Promise<string | null> {

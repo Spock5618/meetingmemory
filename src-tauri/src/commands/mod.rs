@@ -22,11 +22,11 @@ use crate::queue;
 use crate::worker::Worker;
 
 pub use dto::{
-    AddSpeakerProfileResult, CandidateView, ClusterEditResult, ExcerptView, JobView, MeetingDetail,
-    MeetingListItem, MeetingView, MergePeopleResult, PersonClusterView, PersonDetail,
-    PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput, PersonView,
-    ProfileAddStatus, ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView, TimeRangeInput,
-    TurnView, VoiceProfileView,
+    AddSpeakerProfileResult, CandidateView, ClusterEditResult, ExcerptView, ExportResult, JobView,
+    MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult, PersonClusterView,
+    PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
+    PersonView, ProfileAddStatus, ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView,
+    TimeRangeInput, TurnView, VoiceProfileView,
 };
 pub use error::{UiError, UiErrorCode};
 
@@ -260,4 +260,20 @@ pub fn add_speaker_profile(
     db: tauri::State<'_, Database>,
 ) -> Result<AddSpeakerProfileResult, UiError> {
     service::add_speaker_profile(&db, &meeting_id, &local_label, &queue::now_rfc3339())
+}
+
+#[tauri::command]
+pub fn export_meeting(
+    meeting_id: String,
+    directory: String,
+    locale: String,
+    db: tauri::State<'_, Database>,
+) -> Result<ExportResult, UiError> {
+    service::export_meeting(
+        &db,
+        &meeting_id,
+        Path::new(&directory),
+        &locale,
+        &queue::now_rfc3339(),
+    )
 }

@@ -116,8 +116,10 @@ TASK-017 — IMPL: раздел «Люди», алиасы, объединени
 TASK-018 — IMPL: слияние/разделение кластеров и отмена матча — DONE. Задание —
 `tasks/TASK-018-merge-split-unmatch.md`.
 
-Открытые задачи: TASK-019 (экспорт JSON + Markdown), TASK-020 (настройки и
-модели). Следующая — TASK-019.
+TASK-019 — IMPL: экспорт JSON + Markdown — DONE. Задание —
+`tasks/TASK-019-export-json-markdown.md`.
+
+Открытые задачи: TASK-020 (настройки и модели). Следующая — TASK-020.
 
 TASK-011 — IMPL: эмбеддинги + реестр + матчинг — DONE. Задание —
 `tasks/TASK-011-embeddings-registry-matching.md`.

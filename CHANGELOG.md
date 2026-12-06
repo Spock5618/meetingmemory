@@ -201,6 +201,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   back to retired clusters.
 - ADR 0009, README EN/RU, project plan, identity docs, and tests for merge,
   split, unmatch, labels/IDs, transcript reassignment, DTOs, and UI.
+- Transcript export: Rust module `export` builds the `transcript.json` v1
+  contract and renders deterministic `transcript.md` from one database
+  snapshot, in Russian or English.
+- Schema v3 migration `0003_meeting_provenance.sql` adds nullable
+  `meetings.diarization_model` and `meetings.diarization_version`; the
+  pipeline records them after diarization, including retries that reuse
+  already registered clusters.
+- Export gates on `ready` status and no active job, excludes `superseded`
+  clusters, keeps full word timestamps, rejects dangling labels and words
+  outside the segment, and requires one consistent embedding model.
+- Both files are written as `<meeting_id>.transcript.json` and
+  `<meeting_id>.transcript.md` through temporary `.part` siblings; symlinks,
+  directories, and non-regular targets are rejected, and only file names are
+  returned to the UI.
+- Tauri command `export_meeting`, safe `ExportResult` DTO, folder selection
+  through the existing `dialog:allow-open` permission, the Export button with
+  localized success and error messages, and new stable error codes.
+- ADR 0010, README EN/RU, project plan, identity docs, schema notes, and tests
+  for the JSON shape, Markdown escaping and determinism, file writing, status
+  gates, migration, provenance, DTOs, and UI.
 
 ### Changed
 

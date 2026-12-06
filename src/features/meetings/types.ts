@@ -136,6 +136,11 @@ export interface ClusterEditResult {
   localLabels: string[];
 }
 
+export interface ExportResult {
+  jsonFile: string;
+  markdownFile: string;
+}
+
 export interface RuntimeStatus {
   asrConfigured: boolean;
   diarizerConfigured: boolean;
@@ -160,6 +165,10 @@ export const uiErrorCodes = [
   "speaker_not_found",
   "speaker_not_assignable",
   "meeting_busy",
+  "meeting_not_ready",
+  "export_directory_invalid",
+  "export_write_failed",
+  "export_inconsistent",
   "speaker_not_mergeable",
   "speaker_turns_overlap",
   "invalid_split_ranges",

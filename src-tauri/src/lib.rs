@@ -4,6 +4,7 @@ pub mod audio;
 pub mod commands;
 pub mod db;
 pub mod diarize;
+pub mod export;
 pub mod identity;
 pub mod queue;
 pub mod retention;
@@ -61,6 +62,7 @@ pub fn run() {
             commands::merge_people,
             commands::delete_person,
             commands::add_speaker_profile,
+            commands::export_meeting,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MeetingMemory");

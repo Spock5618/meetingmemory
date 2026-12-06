@@ -24,6 +24,7 @@ use crate::db::people::PeopleRepo;
 use crate::db::segments::SegmentsRepo;
 use crate::db::settings::SettingsRepo;
 use crate::diarize::{DiarizeError, Diarizer};
+use crate::export::{self, ExportLocale};
 use crate::identity::clusters;
 use crate::identity::manual;
 use crate::identity::math::cosine;
@@ -32,11 +33,11 @@ use crate::queue;
 use crate::retention::{self, RetentionSettings};
 
 use super::dto::{
-    AddSpeakerProfileResult, CandidateView, ClusterEditResult, ExcerptView, JobView, MeetingDetail,
-    MeetingListItem, MeetingView, MergePeopleResult, PersonClusterView, PersonDetail,
-    PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput, PersonView,
-    ProfileAddStatus, ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView, TimeRangeInput,
-    TurnView, VoiceProfileView,
+    AddSpeakerProfileResult, CandidateView, ClusterEditResult, ExcerptView, ExportResult, JobView,
+    MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult, PersonClusterView,
+    PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
+    PersonView, ProfileAddStatus, ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView,
+    TimeRangeInput, TurnView, VoiceProfileView,
 };
 use super::error::{UiError, UiErrorCode};
 
@@ -701,6 +702,31 @@ pub fn cancel_meeting(
     };
     queue::cancel(db, job.id, now)?;
     meeting_detail(db, meeting_id)
+}
+
+/// Export one ready meeting as `transcript.json` and `transcript.md`.
+///
+/// The directory comes from the dialog plugin. The export is read-only and
+/// returns only file names, never absolute paths.
+pub fn export_meeting(
+    db: &Database,
+    meeting_id: &str,
+    directory: &Path,
+    locale: &str,
+    now: &str,
+) -> Result<ExportResult, UiError> {
+    ensure_valid_id(meeting_id)?;
+    let transcript = export::build_export(db, meeting_id, now)?;
+    let files = export::write_export(
+        directory,
+        meeting_id,
+        &transcript,
+        ExportLocale::parse(locale),
+    )?;
+    Ok(ExportResult {
+        json_file: files.json_file,
+        markdown_file: files.markdown_file,
+    })
 }
 
 /// Absolute path of the normalized WAV, or `None` when it is unavailable.

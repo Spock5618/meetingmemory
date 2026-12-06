@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/button";
 import { AudioPlayer } from "./AudioPlayer";
 import { SpeakerReview } from "./SpeakerReview";
 import { TranscriptList } from "./TranscriptList";
+import { chooseExportDirectory } from "./api";
 import { formatDate, formatDuration } from "./format";
 import { meetingStatusKey, progressPercent, progressStageKey } from "./status";
+import { errorCodeFrom } from "./types";
 import { useMeetingsStore } from "./useMeetingsStore";
 
 export function MeetingDetail() {
@@ -18,6 +20,10 @@ export function MeetingDetail() {
   const audioUrl = useMeetingsStore((state) => state.audioUrl);
   const startSelected = useMeetingsStore((state) => state.startSelected);
   const cancelSelected = useMeetingsStore((state) => state.cancelSelected);
+  const exporting = useMeetingsStore((state) => state.exporting);
+  const exportResult = useMeetingsStore((state) => state.exportResult);
+  const exportSelected = useMeetingsStore((state) => state.exportSelected);
+  const setError = useMeetingsStore((state) => state.setError);
   const speakerBusy = useMeetingsStore((state) => state.speakerBusy);
   const assignSpeaker = useMeetingsStore((state) => state.assignSpeaker);
   const createSpeakerPerson = useMeetingsStore(
@@ -79,6 +85,9 @@ export function MeetingDetail() {
     (meeting.status === "imported" || meeting.status === "failed") &&
     !job?.active;
   const canCancel = Boolean(job?.active);
+  const exportReady = meeting.status === "ready" && !job?.active;
+  const canExport = exportReady && !exporting;
+  const exportHintId = "meeting-export-hint";
   const percent = job ? progressPercent(job.progress) : 0;
   const activeIndex = segments.findIndex(
     (segment) => currentMs >= segment.startMs && currentMs < segment.endMs,
@@ -130,6 +139,17 @@ export function MeetingDetail() {
     }
   };
 
+  const handleExport = async () => {
+    try {
+      const directory = await chooseExportDirectory();
+      if (directory) {
+        await exportSelected(directory, language);
+      }
+    } catch (error) {
+      setError(errorCodeFrom(error));
+    }
+  };
+
   return (
     <article className="flex flex-col gap-6">
       <header className="flex flex-col gap-3">
@@ -160,8 +180,36 @@ export function MeetingDetail() {
                 {t("actions.cancel")}
               </Button>
             ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => void handleExport()}
+              disabled={!canExport}
+              title={
+                exportReady
+                  ? t("meetings.exportHint")
+                  : t("meetings.exportNotReady")
+              }
+              aria-describedby={!exportReady ? exportHintId : undefined}
+            >
+              {exporting ? t("actions.exporting") : t("actions.export")}
+            </Button>
+            {!exportReady ? (
+              <span id={exportHintId} className="sr-only">
+                {t("meetings.exportNotReady")}
+              </span>
+            ) : null}
           </div>
         </div>
+
+        {exportResult && exportResult.meetingId === meeting.id ? (
+          <p className="text-sm" role="status">
+            {t("meetings.exportSuccess", {
+              jsonFile: exportResult.jsonFile,
+              markdownFile: exportResult.markdownFile,
+            })}
+          </p>
+        ) : null}
 
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
           <MetadataRow

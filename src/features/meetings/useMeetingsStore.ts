@@ -7,6 +7,7 @@ import {
   assignSpeaker as assignSpeakerApi,
   cancelMeeting,
   createSpeakerPerson as createSpeakerPersonApi,
+  exportMeeting as exportMeetingApi,
   getMeeting,
   importMeeting,
   listMeetings,
@@ -40,6 +41,12 @@ interface MeetingsState {
   detailLoading: boolean;
   importing: boolean;
   speakerBusy: string | null;
+  exporting: boolean;
+  exportResult: {
+    meetingId: string;
+    jsonFile: string;
+    markdownFile: string;
+  } | null;
   error: ErrorCode | null;
   loadRuntime: () => Promise<void>;
   loadMeetings: () => Promise<void>;
@@ -65,6 +72,10 @@ interface MeetingsState {
     ranges: TimeRangeInput[],
   ) => Promise<boolean>;
   unmatchSpeaker: (localLabel: string) => Promise<boolean>;
+  exportSelected: (
+    directory: string,
+    locale: "ru" | "en",
+  ) => Promise<boolean>;
   setError: (code: ErrorCode) => void;
   clearError: () => void;
 }
@@ -131,6 +142,8 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
     detailLoading: false,
     importing: false,
     speakerBusy: null,
+    exporting: false,
+    exportResult: null,
     error: null,
 
   loadRuntime: async () => {
@@ -160,6 +173,7 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
       audioUrl: null,
       detailLoading: true,
       error: null,
+      exportResult: null,
     });
     try {
       const [detail, source] = await Promise.all([
@@ -327,6 +341,34 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
     return mutateCluster(localLabel, (meetingId) =>
       unmatchSpeakerApi(meetingId, localLabel),
     );
+  },
+
+  exportSelected: async (directory, locale) => {
+    const meetingId = get().selectedId;
+    if (!meetingId) {
+      return false;
+    }
+    set({ exporting: true, error: null, exportResult: null });
+    try {
+      const result = await exportMeetingApi(meetingId, directory, locale);
+      if (get().selectedId === meetingId) {
+        set({
+          exportResult: {
+            meetingId,
+            jsonFile: result.jsonFile,
+            markdownFile: result.markdownFile,
+          },
+        });
+      }
+      return true;
+    } catch (error) {
+      if (get().selectedId === meetingId) {
+        set({ error: errorCodeFrom(error) });
+      }
+      return false;
+    } finally {
+      set({ exporting: false });
+    }
   },
 
   setError: (code) => set({ error: code }),

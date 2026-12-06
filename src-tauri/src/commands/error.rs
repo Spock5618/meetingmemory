@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::audio::AudioError;
 use crate::db::DbError;
+use crate::export::ExportError;
 use crate::identity::IdentityError;
 use crate::queue::QueueError;
 use crate::retention::RetentionError;
@@ -32,6 +33,10 @@ pub enum UiErrorCode {
     SpeakerNotFound,
     SpeakerNotAssignable,
     MeetingBusy,
+    MeetingNotReady,
+    ExportDirectoryInvalid,
+    ExportWriteFailed,
+    ExportInconsistent,
     SpeakerNotMergeable,
     SpeakerTurnsOverlap,
     InvalidSplitRanges,
@@ -148,6 +153,19 @@ impl UiError {
         };
         Self::new(code)
     }
+
+    pub fn from_export(error: ExportError) -> Self {
+        let code = match error {
+            ExportError::MeetingNotFound => UiErrorCode::MeetingNotFound,
+            ExportError::MeetingBusy => UiErrorCode::MeetingBusy,
+            ExportError::MeetingNotReady => UiErrorCode::MeetingNotReady,
+            ExportError::Inconsistent(_) => UiErrorCode::ExportInconsistent,
+            ExportError::InvalidDirectory => UiErrorCode::ExportDirectoryInvalid,
+            ExportError::WriteFailed => UiErrorCode::ExportWriteFailed,
+            ExportError::Db(_) => UiErrorCode::DatabaseError,
+        };
+        Self::new(code)
+    }
 }
 
 impl From<DbError> for UiError {
@@ -171,5 +189,11 @@ impl From<QueueError> for UiError {
 impl From<RetentionError> for UiError {
     fn from(error: RetentionError) -> Self {
         Self::from_retention(error)
+    }
+}
+
+impl From<ExportError> for UiError {
+    fn from(error: ExportError) -> Self {
+        Self::from_export(error)
     }
 }

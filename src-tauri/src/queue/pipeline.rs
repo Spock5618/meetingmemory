@@ -108,6 +108,14 @@ pub(crate) fn execute(
 
     stage(db, job.id, PipelineStage::Diarizing, now)?;
     let diarization = executor.diarize(&meeting, audio)?;
+    db.with_conn(|conn| {
+        MeetingsRepo::update_diarization_metadata(
+            conn,
+            meeting_id,
+            &diarization.model.segmentation_model,
+            &diarization.model.model_version,
+        )
+    })?;
 
     stage(db, job.id, PipelineStage::Matching, now)?;
     let already_registered =

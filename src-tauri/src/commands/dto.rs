@@ -280,3 +280,11 @@ pub struct AddSpeakerProfileResult {
     pub active: bool,
     pub archived_profile_id: Option<String>,
 }
+
+/// Result of exporting one meeting. Only file names, never absolute paths.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportResult {
+    pub json_file: String,
+    pub markdown_file: String,
+}

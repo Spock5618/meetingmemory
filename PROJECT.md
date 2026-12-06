@@ -120,14 +120,14 @@ audio
 UI (React)
   └─ stores / hooks
        └─ core (TypeScript, чистые функции)
-            ├─ schemas/     zod-схемы артефактов
-            └─ render/      transcript.json → transcript.md
+            └─ schemas/     zod-схемы артефактов
        └─ platform (Tauri commands)
             ├─ asr/         HTTP к OpenAI-совместимому endpoint
             ├─ diarize/     ONNX: сегментация + эмбеддинги + кластеризация
             ├─ ffmpeg/      нормализация аудио
             ├─ align/       слова ↔ turn'ы (Rust, ADR 0003)
             ├─ identity/    реестр, матчинг и ручные решения (Rust, ADR 0002, 0007)
+            ├─ export/      transcript.json v1 → transcript.md (Rust, ADR 0010)
             ├─ queue/       jobs, прогресс, ретраи (Rust, ADR 0004)
             ├─ retention/   дедлайны аудио и cleanup (Rust, ADR 0005)
             ├─ commands/    безопасные DTO и Tauri-команды (ADR 0006)
@@ -136,9 +136,11 @@ UI (React)
 ```
 
 Правило: бизнес-логика — в `core`, без импортов Tauri. Тяжёлое — в Rust.
-`identity`, `align` и `queue` в v1 — исключения, зафиксированные ADR 0002,
-0003 и 0004: они пишут в SQLite и нужны фоновому пайплайну, поэтому живут в
-Rust. `src/core/align` не создаётся.
+`identity`, `align`, `queue` и `export` в v1 — исключения, зафиксированные ADR
+0002, 0003, 0004 и 0010: они пишут в SQLite, читают `words_json` или строят
+внешний контракт и нужны фоновому пайплайну, поэтому живут в Rust.
+`src/core/align` и `src/core/render` не создаются: Markdown для экспорта
+рендерится из того же Rust-снимка, что и JSON.
 
 Локальная БД открывается в Tauri `setup` в `app_data_dir`/`meetingmemory.sqlite3`.
 Одно соединение `rusqlite::Connection` живёт в `std::sync::Mutex`; миграции
@@ -314,7 +316,8 @@ ADR 0004):
 
 ```
 meetings(id, title, started_at, duration_ms, status, language,
-         asr_provider, asr_model, audio_path, audio_delete_after)
+         asr_provider, asr_model, audio_path, audio_delete_after,
+         diarization_model, diarization_version)
 people(id, display_name, aliases_json, notes, color, created_at,
        merged_into, deleted_at)
 voice_profiles(id, person_id, embedding, dim, model, model_version,
@@ -336,7 +339,9 @@ id_sequences(entity, next_value)
 ```
 
 Схема создаётся миграцией `src-tauri/migrations/0001_init.sql`; TASK-016
-добавил миграцию `0002_speaker_samples.sql` (`meeting_speakers.samples`).
+добавил миграцию `0002_speaker_samples.sql` (`meeting_speakers.samples`), а
+TASK-019 — `0003_meeting_provenance.sql` (`meetings.diarization_model` и
+`meetings.diarization_version`, nullable; старые встречи остаются с `NULL`).
 `settings`
 хранит каждое значение как JSON-текст, `id_sequences` — монотонные счётчики
 `person`/`voice_profile`/`meeting_speaker` (`spk_`, `vp_`, `ms_`). Время в
@@ -407,6 +412,14 @@ frontend не попадают. Спикеры сортируются по пе�
 `speaker_not_linked`, `speaker_changed`, `model_mismatch`,
 `split_audio_unavailable`, `split_failed`.
 
+С TASK-019 пайплайн после успешной диаризации пишет
+`meetings.diarization_model` и `meetings.diarization_version`; повторный прогон
+заполняет провенанс старой встречи, если кластеры уже зарегистрированы.
+Экспорт возвращает DTO `ExportResult { jsonFile, markdownFile }` — только
+имена файлов, без абсолютных путей. Новые коды ошибок — `meeting_not_ready`,
+`export_directory_invalid`, `export_write_failed`, `export_inconsistent`;
+`UiError` остаётся `{ code }`.
+
 ### `transcript.json` (v1)
 
 Схема: `docs/schemas/transcript.schema.json`, пример:
@@ -453,10 +466,15 @@ frontend не попадают. Спикеры сортируются по пе�
   `meeting-worker`; обязан совпадать с `id`, удаляется в v2.
 - `status` — `auto` / `confirmed` / `new` / `needs_review` / `unknown` /
   `rejected`; у последних трёх `id = null`, а `speaker_local_label` всё равно
-  заполнен.
+  заполнен. `superseded` в экспорт не попадает.
+- `segments[]` отсортированы по `start_ms`/`end_ms`/`local_label`; `words`
+  сохраняются с `text`/`start_ms`/`end_ms`/`confidence`, без слов — `[]`;
+  слово не выходит за границы реплики.
 - В JSON есть `generator` (версия приложения, модель ASR, модель и версия
-  эмбеддингов) — чтобы агент понимал происхождение данных.
-- Markdown — детерминированный рендер из JSON, не отдельная генерация.
+  диаризации, модель/версия/размерность эмбеддингов) и канонический UTC
+  `exported_at` — чтобы агент понимал происхождение данных.
+- Markdown — детерминированный рендер из JSON на RU/EN, не отдельная
+  генерация; `exported_at` и `generator` в него не попадают.
 - В файле нет путей, аудио, эмбеддингов и ASR-меток провайдера.
 
 ### Совместимость с агентами
@@ -777,6 +795,37 @@ Tauri-команд, UI и постоянного фонового цикла н�
   `SPK_{n:02}` выделяются по максимальному суффиксу, `superseded` не
   переиспользуются.
 
+### Экспорт `transcript.json` + `transcript.md` (TASK-019)
+
+Реализовано в `src-tauri/src/export/` (ADR 0010):
+
+- `build_export` читает встречу, последний job, активные кластеры, людей,
+  реплики и `active_model` одним `db.with_conn`-снимком. Экспорт разрешён
+  только при `meetings.status = ready` и отсутствии активного job:
+  иначе `meeting_not_ready` или `meeting_busy`. Экспорт ничего не пишет в БД.
+- JSON — ровно схема v1: `version`, `exported_at`, `generator`, `meeting`,
+  `speakers`, `segments`. `generator.asr` берётся из `meetings`, диаризация —
+  из нового провенанса (`diarization = null` для старых встреч), эмбеддинги —
+  из активных кластеров или `settings.active_model`. Все кластеры обязаны
+  иметь одинаковую тройку `model`/`model_version`/`dim`.
+- `superseded`-кластеры исключаются. `auto`/`confirmed`/`new` получают
+  `id = person_id`, `needs_review` — `suggested_id`, `unknown`/`rejected` —
+  `null`-ссылки. Висячая метка реплики, слово вне границ реплики, удалённый
+  человек и прочие нарушения дают `export_inconsistent`, а не повреждённый
+  файл.
+- Markdown — чистая детерминированная функция от JSON и локали (`ru`/`en`):
+  заголовок, метаданные, легенда спикеров, реплики
+  `[ЧЧ:ММ:СС] Имя: текст`. Переводы строк и Markdown-спецсимволы
+  схлопываются/экранируются; `exported_at` и `generator` в Markdown не
+  попадают.
+- `write_export` пишет `<meeting_id>.transcript.json` и
+  `<meeting_id>.transcript.md` в выбранный каталог: сначала оба `.part`, затем
+  переименование; symlink, каталог или нерегулярный файл на месте цели
+  отклоняются (`export_directory_invalid`). Абсолютные пути не покидают Rust.
+- UI: кнопка «Экспорт» у готовой встречи, выбор каталога через уже
+  разрешённый `dialog:allow-open`, локализованные успех и ошибки, сброс
+  сообщения при смене встречи. Новых зависимостей и прав нет.
+
 ### Подсказка имени по обращениям (v0.2)
 
 - Детерминированный поиск обращений в репликах: «Person A, …», «спасибо,
@@ -821,6 +870,13 @@ Tauri-команд, UI и постоянного фонового цикла н�
   `SpeakerView.turns` содержит только миллисекунды, а история хранит ID, числа
   и диапазоны. После merge/split люди и профили не создаются автоматически
   (ADR 0009).
+- Экспорт отдаёт только `transcript.json` v1 и `transcript.md` в выбранный
+  пользователем каталог. В файлах нет `audio_path`, эмбеддингов, `turns`,
+  SQL, URL ASR, ключей и абсолютных путей; `Debug` агрегатов не печатает
+  текст транскрипта и имена, ошибки — только `{ code }`, а `ExportResult`
+  содержит имена файлов. Висячие ссылки и удалённый человек останавливают
+  экспорт (`export_inconsistent`) вместо утечки или повреждения контракта
+  (ADR 0010).
 
 ---
 
@@ -981,15 +1037,16 @@ UI, команды и очередь не входили.
 | TASK-013 | IMPL: очередь задач, прогресс, ретраи | устойчивость |
 | TASK-014 | IMPL: retention аудио + cleanup | настройка |
 
-TASK-007–TASK-018 выполнены: SQLite-слой, Rust-импорт с нормализацией,
+TASK-007–TASK-019 выполнены: SQLite-слой, Rust-импорт с нормализацией,
 ASR-адаптер, локальная диаризация, Rust-матчинг с регистрацией `spk_XXXX`,
 выравнивание слов по turn'ам, очередь с прогрессом/ретраями, retention аудио
 с cleanup, первый UI и Tauri-мост с фоновым воркером, проверка спикеров с
 вырезкой, подтверждением, созданием человека и переименованием, справочник
-людей с алиасами, merge, удалением и дополнительным голосовым профилем, а
-также ручное управление кластерами: merge, split с пересчётом эмбеддингов из
-аудио и отмена матча. Следующий шаг — TASK-019 (экспорт JSON + Markdown); отдельное
-задание будет создано.
+людей с алиасами, merge, удалением и дополнительным голосовым профилем,
+ручное управление кластерами (merge, split с пересчётом эмбеддингов из аудио
+и отмена матча), а также экспорт `transcript.json` v1 и детерминированного
+`transcript.md` на RU/EN. Следующий шаг — TASK-020 (настройки и модели);
+задание будет создано отдельно.
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
@@ -999,7 +1056,7 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 | TASK-016 | IMPL: экран проверки спикеров (вырезка + имя) — DONE | `tasks/TASK-016-speaker-review.md`, подпись голосов |
 | TASK-017 | IMPL: раздел «Люди», алиасы, объединение — DONE | `tasks/TASK-017-people.md`, справочник |
 | TASK-018 | IMPL: слияние/разделение кластеров, отмена матча — DONE | `tasks/TASK-018-merge-split-unmatch.md`, управление |
-| TASK-019 | IMPL: экспорт JSON + Markdown | контракт для агентов |
+| TASK-019 | IMPL: экспорт JSON + Markdown — DONE | `tasks/TASK-019-export-json-markdown.md`, контракт для агентов |
 
 ### Фаза 3 — Релиз (2 недели)
 
@@ -1145,3 +1202,4 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 | 2026-12-05 | TASK-016: проверка спикеров (ADR 0007) — миграция v2 `meeting_speakers.samples`, Rust-модуль `identity/manual` (поиск, подтверждение существующего, создание нового человека с профилем по гейтам, переименование, `unknown`), команды `assign_speaker`/`create_speaker_person`/`rename_speaker_person`/`mark_speaker_unknown`/`search_people`, DTO с кандидатами и вырезкой ≤ 8 с через существующий плеер, RU/EN и тесты; unmatch/merge/split, люди/алиасы и экспорт не входили |
 | 2026-12-05 | TASK-017: справочник людей (ADR 0008) — Rust `identity/people` (поиск по имени/алиасам без SQL `LIKE`, редактирование, merge по §7.4 с переносом алиасов, удаление по §7.5, `add_profile_for_cluster` с идемпотентностью по истории), репозиторные методы профилей/кластеров/истории, команды `list_people`/`get_person`/`update_person`/`merge_people`/`delete_person`/`add_speaker_profile`, вкладка «Люди» без роутера, `SpeakerView.profile_add`, RU/EN, тесты; merge/split кластеров, unmatch, экспорт и настройки не входили |
 | 2026-12-05 | TASK-018: управление кластерами (ADR 0009) — Rust `identity/clusters` (merge 2–16 кластеров, `prepare_split`/`apply_split`, unmatch по §7.3), `Diarizer::embed_ranges` с окнами и честным quality, `align::reassign_segments`, репозиторные методы supersede/relabel/insert/delete, команды `merge_speakers`/`split_speaker`/`unmatch_speaker`, `SpeakerView.turns` и `ClusterEditResult`, UI выбора/диалогов merge/split/unmatch, `refreshIfLoaded`, фильтрация `superseded` в повторе очереди, RU/EN и тесты; экспорт, настройки, undo и хранение сегментных эмбеддингов не входили |
+| 2026-12-06 | TASK-019: экспорт (ADR 0010) — Rust-модуль `export` собирает `transcript.json` v1 и детерминированный `transcript.md` из одного снимка БД, миграция v3 с `meetings.diarization_model`/`diarization_version` и запись провенанса в пайплайне, гейты `ready`/`meeting_busy`, исключение `superseded`, проверки ссылок/слов/моделей, атомарная запись пары файлов только под фиксированными именами, команда `export_meeting` с выбором каталога через `dialog:allow-open`, DTO `ExportResult`, кнопка «Экспорт» и RU/EN; импорт старых транскриптов, настройки, `tauri-plugin-fs`, `dialog:allow-save`, LLM и облако не входили |

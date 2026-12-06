@@ -1582,3 +1582,111 @@ fn identity_errors_map_to_stable_ui_codes() {
         assert_eq!(UiError::from_identity(error).code, expected);
     }
 }
+
+// ---------------------------------------------------------------------------
+// Export (TASK-019)
+// ---------------------------------------------------------------------------
+
+fn export_db(status: MeetingStatus) -> Database {
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(&db, new_meeting(MEETING, AT, status, None));
+    db.with_conn(|conn| {
+        MeetingSpeakersRepo::create_in(conn, &cluster("SPK_00", vec![1.0, 0.0]))?;
+        SegmentsRepo::replace_for_meeting(conn, MEETING, &[segment("SPK_00", "Synthetic line.")])
+    })
+    .expect("export fixture");
+    db
+}
+
+#[test]
+fn export_meeting_writes_both_files_for_a_ready_meeting() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let db = export_db(MeetingStatus::Ready);
+
+    let result = service::export_meeting(&db, MEETING, directory.path(), "en", AT).expect("export");
+    assert_eq!(result.json_file, "meeting_01.transcript.json");
+    assert_eq!(result.markdown_file, "meeting_01.transcript.md");
+
+    let json_text =
+        std::fs::read_to_string(directory.path().join(&result.json_file)).expect("json");
+    let parsed: serde_json::Value = serde_json::from_str(&json_text).expect("parse");
+    assert_eq!(parsed["version"], 1);
+    assert_eq!(parsed["meeting"]["id"], MEETING);
+    assert!(parsed.get("audio_path").is_none());
+    assert!(parsed.get("embedding").is_none());
+
+    let markdown =
+        std::fs::read_to_string(directory.path().join(&result.markdown_file)).expect("markdown");
+    assert!(markdown.starts_with("# Synthetic meeting\\_01"));
+    assert!(markdown.contains("[00:00:00] Unknown speaker (SPK_00): Synthetic line."));
+
+    let dto = serde_json::to_value(&result).expect("dto");
+    assert_eq!(
+        dto,
+        json!({
+            "jsonFile": "meeting_01.transcript.json",
+            "markdownFile": "meeting_01.transcript.md",
+        })
+    );
+}
+
+#[test]
+fn export_meeting_gates_on_status_and_active_jobs() {
+    let directory = tempfile::tempdir().expect("tempdir");
+
+    let imported = export_db(MeetingStatus::Imported);
+    let error = service::export_meeting(&imported, MEETING, directory.path(), "en", AT)
+        .expect_err("not ready");
+    assert_eq!(error.code, UiErrorCode::MeetingNotReady);
+
+    let ready = export_db(MeetingStatus::Ready);
+    create_job(&ready, MEETING, JobStatus::Pending, 0, None);
+    let error =
+        service::export_meeting(&ready, MEETING, directory.path(), "en", AT).expect_err("busy");
+    assert_eq!(error.code, UiErrorCode::MeetingBusy);
+
+    let error = service::export_meeting(&ready, "bad id", directory.path(), "en", AT)
+        .expect_err("invalid id");
+    assert_eq!(error.code, UiErrorCode::InvalidMeetingId);
+
+    let error = service::export_meeting(&ready, "meeting_99", directory.path(), "en", AT)
+        .expect_err("missing");
+    assert_eq!(error.code, UiErrorCode::MeetingNotFound);
+}
+
+#[test]
+fn export_meeting_maps_directory_and_timestamp_errors() {
+    let db = export_db(MeetingStatus::Ready);
+    let directory = tempfile::tempdir().expect("tempdir");
+    let file = directory.path().join("plain.txt");
+    std::fs::write(&file, b"synthetic").expect("file");
+
+    let error = service::export_meeting(&db, MEETING, &file, "en", AT).expect_err("directory");
+    assert_eq!(error.code, UiErrorCode::ExportDirectoryInvalid);
+
+    let error = service::export_meeting(&db, MEETING, directory.path(), "en", "not-a-time")
+        .expect_err("timestamp");
+    assert_eq!(error.code, UiErrorCode::ExportInconsistent);
+}
+
+#[test]
+fn export_error_codes_are_stable() {
+    use crate::export::ExportError;
+
+    for (error, code) in [
+        (ExportError::MeetingNotReady, UiErrorCode::MeetingNotReady),
+        (
+            ExportError::InvalidDirectory,
+            UiErrorCode::ExportDirectoryInvalid,
+        ),
+        (ExportError::WriteFailed, UiErrorCode::ExportWriteFailed),
+        (
+            ExportError::Inconsistent("synthetic"),
+            UiErrorCode::ExportInconsistent,
+        ),
+        (ExportError::MeetingBusy, UiErrorCode::MeetingBusy),
+        (ExportError::MeetingNotFound, UiErrorCode::MeetingNotFound),
+    ] {
+        assert_eq!(UiError::from(error).code, code);
+    }
+}

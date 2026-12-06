@@ -20,7 +20,9 @@
     "retry": "Retry",
     "cancel": "Cancel processing",
     "refresh": "Refresh",
-    "dismiss": "Dismiss"
+    "dismiss": "Dismiss",
+    "export": "Export",
+    "exporting": "Exporting…"
   },
   "meetings": {
     "listTitle": "Meetings",
@@ -43,7 +45,10 @@
     "speakers": "Speakers",
     "noSpeakers": "Speakers appear after processing.",
     "transcript": "Transcript",
-    "noTranscript": "The transcript appears after processing completes."
+    "noTranscript": "The transcript appears after processing completes.",
+    "exportSuccess": "Exported: {{jsonFile}} and {{markdownFile}}",
+    "exportNotReady": "Export is available only for a ready meeting without active processing.",
+    "exportHint": "Exports transcript.json and transcript.md."
   },
   "people": {
     "listTitle": "People",
@@ -167,6 +172,10 @@
     "profile_already_recorded": "This speaker's voice is already stored as a profile.",
     "profile_not_eligible": "An additional profile cannot be created for this speaker.",
     "meeting_busy": "The meeting is being processed. Wait for it to finish.",
+    "meeting_not_ready": "Only a ready meeting can be exported.",
+    "export_directory_invalid": "Choose a valid existing folder.",
+    "export_write_failed": "Could not write the export files.",
+    "export_inconsistent": "The transcript data is inconsistent; the export was stopped.",
     "speaker_not_mergeable": "These clusters cannot be merged.",
     "speaker_turns_overlap": "The cluster turns overlap. Split the cluster first.",
     "invalid_split_ranges": "The split ranges are invalid.",

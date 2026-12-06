@@ -66,7 +66,8 @@ impl MeetingsRepo {
     pub fn list(conn: &Connection) -> DbResult<Vec<Meeting>> {
         let mut statement = conn.prepare(
             "SELECT id, title, started_at, duration_ms, status, language, asr_provider,
-                    asr_model, audio_path, audio_delete_after
+                    asr_model, audio_path, audio_delete_after, diarization_model,
+                    diarization_version
              FROM meetings ORDER BY started_at DESC, id ASC",
         )?;
         let rows = statement.query_map([], meeting_from_row)?;
@@ -81,6 +82,30 @@ impl MeetingsRepo {
         let changed = conn.execute(
             "UPDATE meetings SET status = ?1 WHERE id = ?2",
             rusqlite::params![status.as_str(), id],
+        )?;
+        if changed == 0 {
+            return Err(DbError::not_found("meeting", id));
+        }
+        Ok(())
+    }
+
+    /// Persist which diarization model produced the meeting transcript.
+    pub fn update_diarization_metadata(
+        conn: &Connection,
+        id: &str,
+        model: &str,
+        version: &str,
+    ) -> DbResult<()> {
+        if model.trim().is_empty() || version.trim().is_empty() {
+            return Err(DbError::invalid(
+                "diarization model and version must not be empty",
+            ));
+        }
+        let changed = conn.execute(
+            "UPDATE meetings
+             SET diarization_model = ?1, diarization_version = ?2
+             WHERE id = ?3",
+            rusqlite::params![model, version, id],
         )?;
         if changed == 0 {
             return Err(DbError::not_found("meeting", id));
@@ -190,7 +215,8 @@ fn get(conn: &Connection, id: &str) -> DbResult<Option<Meeting>> {
     Ok(conn
         .query_row(
             "SELECT id, title, started_at, duration_ms, status, language, asr_provider,
-                    asr_model, audio_path, audio_delete_after
+                    asr_model, audio_path, audio_delete_after, diarization_model,
+                    diarization_version
              FROM meetings WHERE id = ?1",
             [id],
             meeting_from_row,
@@ -210,5 +236,7 @@ fn meeting_from_row(row: &Row<'_>) -> rusqlite::Result<Meeting> {
         asr_model: row.get(7)?,
         audio_path: row.get(8)?,
         audio_delete_after: row.get(9)?,
+        diarization_model: row.get(10)?,
+        diarization_version: row.get(11)?,
     })
 }

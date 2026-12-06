@@ -5,11 +5,16 @@ use super::error::DbResult;
 
 const INIT_SQL: &str = include_str!("../../migrations/0001_init.sql");
 const SAMPLES_SQL: &str = include_str!("../../migrations/0002_speaker_samples.sql");
+const PROVENANCE_SQL: &str = include_str!("../../migrations/0003_meeting_provenance.sql");
 
 /// All schema migrations, embedded in the binary. Never edit an applied
 /// migration; append a new one instead.
 fn migrations() -> Migrations<'static> {
-    Migrations::new(vec![M::up(INIT_SQL), M::up(SAMPLES_SQL)])
+    Migrations::new(vec![
+        M::up(INIT_SQL),
+        M::up(SAMPLES_SQL),
+        M::up(PROVENANCE_SQL),
+    ])
 }
 
 /// Apply pending migrations. Running this repeatedly is a no-op.
@@ -31,9 +36,9 @@ mod tests {
     fn migration_is_idempotent() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply(&mut conn).expect("first apply");
-        assert_eq!(schema_version(&conn).expect("version"), 2);
+        assert_eq!(schema_version(&conn).expect("version"), 3);
         apply(&mut conn).expect("second apply");
-        assert_eq!(schema_version(&conn).expect("version"), 2);
+        assert_eq!(schema_version(&conn).expect("version"), 3);
     }
 
     #[test]
@@ -62,7 +67,7 @@ mod tests {
         .expect("v1 cluster");
 
         apply(&mut conn).expect("upgrade");
-        assert_eq!(schema_version(&conn).expect("version"), 2);
+        assert_eq!(schema_version(&conn).expect("version"), 3);
         let samples: i64 = conn
             .query_row(
                 "SELECT samples FROM meeting_speakers WHERE id = 'ms_0001'",
@@ -71,5 +76,34 @@ mod tests {
             )
             .expect("samples");
         assert_eq!(samples, 0);
+    }
+
+    #[test]
+    fn upgrade_from_v2_adds_null_diarization_provenance() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        Migrations::new(vec![M::up(INIT_SQL), M::up(SAMPLES_SQL)])
+            .to_latest(&mut conn)
+            .expect("v2");
+        assert_eq!(schema_version(&conn).expect("version"), 2);
+
+        conn.execute(
+            "INSERT INTO meetings (id, started_at, duration_ms, status)
+             VALUES ('meeting_01', '2026-12-04T00:00:00Z', 1000, 'ready')",
+            [],
+        )
+        .expect("meeting");
+
+        apply(&mut conn).expect("upgrade");
+        assert_eq!(schema_version(&conn).expect("version"), 3);
+        let (model, version): (Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT diarization_model, diarization_version
+                 FROM meetings WHERE id = 'meeting_01'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("provenance");
+        assert!(model.is_none());
+        assert!(version.is_none());
     }
 }

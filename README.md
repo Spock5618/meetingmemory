@@ -19,8 +19,9 @@ product value is the local speaker registry and matching layer behind it.
 > Rust word-alignment and segment-persistence layer, the persistent job queue,
 > the Rust audio-retention cleanup, the first meeting UI (import, meeting list,
 > detail card, transcript, audio playback), the background worker, the
-> speaker-identity design, and the CI/documentation foundation are in place.
-> The roadmap is in [PROJECT.md](PROJECT.md); work items are tracked in
+> speaker-identity design, JSON/Markdown export with stable speaker IDs, and
+> the CI/documentation foundation are in place. The roadmap is in
+> [PROJECT.md](PROJECT.md); work items are tracked in
 > [`tasks/`](tasks/).
 
 ## The idea: stable speaker identities
@@ -117,11 +118,13 @@ real meeting data, names, or audio are shown in the repository.*
   **Rust queue** persists pipeline jobs with progress, retries, and restart
   recovery. The **Rust retention module** deletes expired normalized WAVs
   from the app-data `audio/` directory (7-day default, `0` disables) and
-  clears `audio_path` without touching transcripts or embeddings. TASK-015
-  added a **Tauri command layer** with safe camelCase DTOs and stable error
-  codes, a single **background worker thread** that drains the queue, the
-  `tauri-plugin-dialog` file picker, `uuid`-based meeting IDs, and the
-  Tauri **asset protocol** scoped to `$APPDATA/audio/**` for playback.
+  clears `audio_path` without touching transcripts or embeddings. The **Rust
+  export module** builds `transcript.json` v1 and renders deterministic
+  Markdown from the same snapshot, writing both files only to a user-selected
+  folder. TASK-015 added a **Tauri command layer** with safe camelCase DTOs and
+  stable error codes, a single **background worker thread** that drains the
+  queue, the `tauri-plugin-dialog` file picker, `uuid`-based meeting IDs, and
+  the Tauri **asset protocol** scoped to `$APPDATA/audio/**` for playback.
 - Everything is designed to run locally; there are no cloud dependencies in
   the core. The database and normalized audio are created in the platform
   app-data directory and are never committed or exported.
@@ -318,6 +321,22 @@ diarizations; real runs need a configured ASR endpoint and ONNX models.
 - All edits are disabled while a processing job is active. `SpeakerView.turns`
   and `ClusterEditResult` expose only millisecond ranges and labels; no
   embeddings, audio paths, SQL, or keys reach the WebView.
+
+### Export
+
+- A ready meeting can be exported from its card: choose a folder and get
+  `<meeting_id>.transcript.json` plus a deterministic
+  `<meeting_id>.transcript.md` in Russian or English.
+- JSON follows the v1 contract exactly and includes stable `spk_XXXX` IDs,
+  full word timestamps, and provenance (`generator`: app version, ASR,
+  diarization, embedding model). It contains no audio paths, embeddings, SQL,
+  ASR URLs, or keys.
+- `superseded` clusters are omitted. `needs_review`/`unknown`/`rejected`
+  speakers keep their local label with `id = null`; dangling labels stop the
+  export with `export_inconsistent` instead of producing a corrupt file.
+- Export is available only for a `ready` meeting without an active job; the
+  files are written through temporary `.part` siblings and only file names are
+  returned to the UI.
 
 ### Checks
 

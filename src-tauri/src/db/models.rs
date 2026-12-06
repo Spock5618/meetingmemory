@@ -245,6 +245,8 @@ pub struct Meeting {
     pub asr_model: Option<String>,
     pub audio_path: Option<String>,
     pub audio_delete_after: Option<String>,
+    pub diarization_model: Option<String>,
+    pub diarization_version: Option<String>,
 }
 
 /// A timed transcript segment.

@@ -91,6 +91,12 @@ JSON Schema не умеет сравнивать поля между собой 
     `needs_review`/`unknown`/`rejected` — `id = null`; `superseded` не
     попадает в экспорт.
 
+Пункты 1–4 и 15 для `transcript.json` проверяются Rust-тестами модуля
+`src-tauri/src/export/` (`cargo test`): `id = person_id`, уникальность и
+формат `local_label`, существование метки реплики в `speakers[]`, границы
+слов и отсутствие `superseded`. Схема проверяет форму; ссылочная целостность —
+эти тесты.
+
 ## Генерация zod-схем
 
 В TASK-004 схемы переносятся в `src/core/schemas/` через

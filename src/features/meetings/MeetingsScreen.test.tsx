@@ -1439,4 +1439,191 @@ describe("cluster edits", () => {
       ),
     ).toBeInTheDocument();
   });
+
+  it("exports a ready meeting into the chosen directory", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item),
+      meeting_audio_source: () => null,
+      export_meeting: (args?: Record<string, unknown>) => {
+        expect(args).toEqual({
+          meetingId: "mtg_1",
+          directory: "/tmp/synthetic-export",
+          locale: "ru",
+        });
+        return {
+          jsonFile: "mtg_1.transcript.json",
+          markdownFile: "mtg_1.transcript.md",
+        };
+      },
+    });
+    openMock.mockResolvedValue("/tmp/synthetic-export");
+
+    render(<MeetingsScreen />);
+    const button = await screen.findByRole("button", { name: "Экспорт" });
+    expect(button).toBeEnabled();
+    await user.click(button);
+
+    expect(openMock).toHaveBeenCalledWith({
+      multiple: false,
+      directory: true,
+    });
+    expect(
+      await screen.findByText(
+        "Экспортировано: mtg_1.transcript.json и mtg_1.transcript.md",
+      ),
+    ).toBeInTheDocument();
+    expect(invokeMock).toHaveBeenCalledWith("export_meeting", {
+      meetingId: "mtg_1",
+      directory: "/tmp/synthetic-export",
+      locale: "ru",
+    });
+  });
+
+  it("does not export when the directory dialog is cancelled", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item),
+      meeting_audio_source: () => null,
+    });
+    openMock.mockResolvedValue(null);
+
+    render(<MeetingsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Экспорт" }));
+
+    expect(openMock).toHaveBeenCalled();
+    expect(invokeMock).not.toHaveBeenCalledWith(
+      "export_meeting",
+      expect.anything(),
+    );
+  });
+
+  it.each(["imported", "processing", "failed"] as const)(
+    "disables export for a %s meeting",
+    async (status) => {
+      const item = meetingItem({ status });
+      mockInvoke({
+        runtime_status: () => runtime,
+        list_meetings: () => [item],
+        get_meeting: () => detailFor(item),
+        meeting_audio_source: () => null,
+      });
+
+      render(<MeetingsScreen />);
+      const button = await screen.findByRole("button", { name: "Экспорт" });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute(
+        "title",
+        "Экспорт доступен только для готовой встречи без активной обработки.",
+      );
+    },
+  );
+
+  it("shows a localized export error", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item),
+      meeting_audio_source: () => null,
+      export_meeting: () => {
+        throw { code: "export_directory_invalid" };
+      },
+    });
+    openMock.mockResolvedValue("/tmp/synthetic-export");
+
+    render(<MeetingsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Экспорт" }));
+
+    expect(
+      await screen.findByText("Выберите существующую корректную папку."),
+    ).toBeInTheDocument();
+  });
+
+  it("disables export while a request is in flight and ignores a second click", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+    let resolveExport: ((value: unknown) => void) | null = null;
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item),
+      meeting_audio_source: () => null,
+      export_meeting: () =>
+        new Promise((resolve) => {
+          resolveExport = resolve;
+        }),
+    });
+    openMock.mockResolvedValue("/tmp/synthetic-export");
+
+    render(<MeetingsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Экспорт" }));
+
+    const busy = await screen.findByRole("button", { name: "Экспорт…" });
+    expect(busy).toBeDisabled();
+    await user.click(busy);
+    expect(openMock).toHaveBeenCalledTimes(1);
+    expect(
+      invokeMock.mock.calls.filter(([command]) => command === "export_meeting"),
+    ).toHaveLength(1);
+
+    await act(async () => {
+      resolveExport?.({
+        jsonFile: "mtg_1.transcript.json",
+        markdownFile: "mtg_1.transcript.md",
+      });
+    });
+    expect(
+      await screen.findByText(
+        "Экспортировано: mtg_1.transcript.json и mtg_1.transcript.md",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("clears the export message when another meeting is selected", async () => {
+    const user = userEvent.setup();
+    const first = meetingItem();
+    const second = meetingItem({
+      id: "mtg_2",
+      title: "Synthetic second",
+    });
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [first, second],
+      get_meeting: (args?: Record<string, unknown>) =>
+        detailFor(args?.meetingId === "mtg_2" ? second : first),
+      meeting_audio_source: () => null,
+      export_meeting: () => ({
+        jsonFile: "mtg_1.transcript.json",
+        markdownFile: "mtg_1.transcript.md",
+      }),
+    });
+    openMock.mockResolvedValue("/tmp/synthetic-export");
+
+    render(<MeetingsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Экспорт" }));
+    expect(
+      await screen.findByText(
+        "Экспортировано: mtg_1.transcript.json и mtg_1.transcript.md",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: /Synthetic second/ }),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByText(
+          "Экспортировано: mtg_1.transcript.json и mtg_1.transcript.md",
+        ),
+      ).not.toBeInTheDocument(),
+    );
+  });
 });

@@ -554,6 +554,11 @@ fn run_next_completes_the_pipeline_and_persists_segments() {
     assert_eq!(meeting.status, MeetingStatus::Ready);
     assert_eq!(meeting.asr_provider.as_deref(), Some("synthetic-asr"));
     assert_eq!(meeting.asr_model.as_deref(), Some("synthetic-asr-model"));
+    assert_eq!(
+        meeting.diarization_model.as_deref(),
+        Some("synthetic-segmentation")
+    );
+    assert_eq!(meeting.diarization_version.as_deref(), Some("1"));
 
     let segments = db
         .with_conn(|conn| SegmentsRepo::list_by_meeting(conn, MEETING))
@@ -585,6 +590,13 @@ fn run_next_skips_registration_when_clusters_exist() {
     };
     assert_eq!(output.segments, 2);
     assert!(output.registration.is_none());
+
+    let stored = meeting(&db);
+    assert_eq!(
+        stored.diarization_model.as_deref(),
+        Some("synthetic-segmentation")
+    );
+    assert_eq!(stored.diarization_version.as_deref(), Some("1"));
 
     let clusters = db
         .with_conn(|conn| MeetingSpeakersRepo::list_by_meeting(conn, MEETING))
