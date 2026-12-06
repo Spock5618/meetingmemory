@@ -162,7 +162,7 @@ explicit user action, with license confirmation and SHA-256 verification.
 
 | Component | Version / source | License | How it is used | Upstream / license link |
 |---|---|---|---|---|
-| ONNX Runtime | 1.22.0 shared library (official Microsoft PyPI wheel, pinned in `packaging/runtime-assets.json`) | MIT | Local inference for segmentation and embeddings; loaded dynamically with `ORT_DYLIB_PATH` | <https://github.com/microsoft/onnxruntime/blob/main/LICENSE> |
+| ONNX Runtime | 1.23.2 shared library (official Microsoft PyPI wheel, pinned in `packaging/runtime-assets.json`) | MIT | Local inference for segmentation and embeddings; loaded dynamically with `ORT_DYLIB_PATH` | <https://github.com/microsoft/onnxruntime/blob/main/LICENSE> |
 | pyannote/segmentation-3.0 | ONNX weights from `sherpa-onnx` release `speaker-segmentation-models` | MIT | Voice-activity / speaker segmentation | <https://huggingface.co/pyannote/segmentation-3.0> |
 | WeSpeaker ResNet34-LM (VoxCeleb) | ONNX weights from `sherpa-onnx` release `speaker-recongition-models` | CC-BY-4.0 | Default 256-dimensional speaker embeddings | <https://huggingface.co/pyannote/wespeaker-voxceleb-resnet34-LM> |
 | WeSpeaker code | upstream project | Apache-2.0 | Training/export tooling for the embedding model | <https://github.com/wenet-e2e/wespeaker> |

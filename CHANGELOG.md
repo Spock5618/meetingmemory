@@ -12,7 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Platform packaging (TASK-022): a pinned `packaging/runtime-assets.json`
   with HTTPS URLs, sizes, SHA-256 and licenses; `assets:fetch`,
   `assets:verify` and `assets:clean`; safe zip/tar extraction; bundled ONNX
-  Runtime 1.22 (dynamic, foundations on macOS), pyannote segmentation-3.0 and
+  Runtime 1.23.2 (dynamic, foundations on macOS), pyannote segmentation-3.0 and
   WeSpeaker ResNet34-LM (~32.5 MB); a static LGPL ffmpeg/ffprobe build without
   GPL/nonfree; five release targets (Windows x64, Linux x64/arm64, macOS
   arm64/x64) and `linux-aarch64` in `latest.json`; `check-release`,
@@ -280,6 +280,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Diarization with the bundled runtime (TASK-022g): ONNX Runtime was updated
+  from 1.22.0 to 1.23.2 and the `ort` feature from `api-22` to `api-23`.
+  `GraphOptimizationLevel::Level3` maps to `ORT_ENABLE_LAYOUT = 3`, which only
+  ONNX Runtime 1.23 accepts; 1.22 failed with
+  `graph_optimization_level is not valid` and the UI reported an unavailable
+  model. macOS now pins separate arm64 and x86_64 wheels because 1.23 has no
+  `universal2` build. `assets:verify` rejects a runtime whose `apiVersion` or
+  `major.minor` version does not match the `api-NN` feature of the `ort` crate.
 - Release smoke (TASK-022b): the bundled LGPL ffmpeg no longer embeds the
   maintainer's build path in its `configuration`/datadir strings and
   `ffbuild/config.mak`. The build installs with `--prefix=/usr` through

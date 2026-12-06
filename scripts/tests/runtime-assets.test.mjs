@@ -12,9 +12,14 @@ import {
   isSafeRelativePath,
   loadManifest,
   readArchiveMember,
+  REPO_ROOT,
   sha256Buffer,
   validateManifest,
 } from "../lib/runtime-assets.mjs";
+import {
+  parseCrateApiFeature,
+  validateOrtCompatibility,
+} from "../verify-runtime-assets.mjs";
 
 const manifest = loadManifest();
 
@@ -72,6 +77,45 @@ describe("runtime asset manifest", () => {
   it("does not let staging escape src-tauri", () => {
     expect(() => assetPath("/tmp/repo", "../escape", "ort/")).toThrow();
     expect(() => assetPath("/tmp/repo", "ort/libonnxruntime.so", "ort/")).not.toThrow();
+  });
+});
+
+describe("ONNX Runtime and ort crate compatibility", () => {
+  const cargoToml = readFileSync(
+    path.join(REPO_ROOT, "src-tauri", "Cargo.toml"),
+    "utf8",
+  );
+
+  it("parses the api feature of the ort dependency", () => {
+    expect(parseCrateApiFeature(cargoToml)).toBe(manifest.onnxruntime.apiVersion);
+  });
+
+  it("accepts the pinned manifest with the current Cargo.toml", () => {
+    expect(validateOrtCompatibility(manifest, cargoToml)).toEqual([]);
+  });
+
+  it("rejects a runtime api that does not match the crate feature", () => {
+    const value = clone();
+    value.onnxruntime.apiVersion = 24;
+    value.onnxruntime.version = "1.24.0";
+    const errors = validateOrtCompatibility(value, cargoToml).join("\n");
+    expect(errors).toMatch(/api-23/);
+    expect(errors).toMatch(/same API version/);
+  });
+
+  it("rejects a runtime version that does not map to its apiVersion", () => {
+    const value = clone();
+    value.onnxruntime.version = "1.22.0";
+    const errors = validateOrtCompatibility(value, cargoToml).join("\n");
+    expect(errors).toMatch(/maps to API 22/);
+  });
+
+  it("rejects a Cargo.toml without an api feature", () => {
+    const errors = validateOrtCompatibility(
+      manifest,
+      'ort = { version = "=2.0.0-rc.15", features = ["std"] }\n',
+    ).join("\n");
+    expect(errors).toMatch(/api-NN/);
   });
 });
 

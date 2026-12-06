@@ -75,8 +75,8 @@ If anything fails, no partially extracted set is left behind.
 
 ## ONNX Runtime
 
-`onnxruntime.version` is `1.22.0`, matching `ort = 2.0.0-rc.15` with
-`api-22`. Shared libraries are extracted from Microsoft's official PyPI
+`onnxruntime.version` is `1.23.2`, matching `ort = 2.0.0-rc.15` with
+`api-23`. Shared libraries are extracted from Microsoft's official PyPI
 wheel distribution, pinned by URL and SHA-256:
 
 | Target | Destination |
@@ -85,6 +85,20 @@ wheel distribution, pinned by URL and SHA-256:
 | `x86_64-unknown-linux-gnu` | `resources/ort/libonnxruntime.so` |
 | `aarch64-unknown-linux-gnu` | `resources/ort/libonnxruntime.so` |
 | macOS arm64/x64 | `resources/ort/libonnxruntime.dylib` |
+
+The runtime and the crate feature must expose the same API version: the
+diarizer requests `GraphOptimizationLevel::Level3`, which `ort` rc.15 maps to
+`ORT_ENABLE_LAYOUT = 3`, and that level exists only in ONNX Runtime 1.23.
+A 1.22 runtime rejects the session with
+`ModelLoad("graph_optimization_level is not valid")`. `npm run assets:verify`
+therefore fails when `onnxruntime.apiVersion` differs from the `api-NN`
+feature in `src-tauri/Cargo.toml`, or when the pinned `major.minor` version
+does not map to `apiVersion` (API 23 ↔ 1.23).
+
+ONNX Runtime 1.23 no longer ships a macOS `universal2` wheel. Apple Silicon
+and Intel builds are pinned separately (`macosx_13_0_arm64` and
+`macosx_13_0_x86_64`); both extract `libonnxruntime.1.23.2.dylib` to
+`resources/ort/libonnxruntime.dylib`.
 
 On macOS the dylib is listed in `bundle.macOS.frameworks`, so Tauri places it
 in `Contents/Frameworks` and signs it with the application. On Windows and

@@ -48,7 +48,7 @@ The default speaker-embedding model, when local diarization is configured, is
 
 ### ONNX Runtime — MIT
 
-Release builds include ONNX Runtime 1.22.0 as a dynamically loaded shared
+Release builds include ONNX Runtime 1.23.2 as a dynamically loaded shared
 library. It performs local inference for segmentation and embeddings. License:
 MIT, <https://github.com/microsoft/onnxruntime/blob/main/LICENSE>. The
 application uses no telemetry from ONNX Runtime.
