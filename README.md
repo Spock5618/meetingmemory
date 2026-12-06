@@ -259,6 +259,10 @@ recommended). Models are stored under app-data `models/asr/<id>.bin`; URLs,
 paths and hashes stay in Rust. Leading silence is compensated before word
 alignment. **OpenAI-compatible API** remains available; it stays disabled until
 an endpoint and model are configured in Settings or through the environment.
+For `npm run dev:local`, stage the bundled engine once with
+`npm run assets:fetch -- --only whisper`; otherwise local ASR reports
+`asr_engine_missing`.
+
 Example for a local OpenAI-compatible server:
 
 ```bash

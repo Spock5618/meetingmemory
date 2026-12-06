@@ -139,9 +139,24 @@ export function LocalWhisperSection({
             settings.asrModels.active === model.id)) ||
         (activateLocal && !apiConfigured);
       if (shouldActivate) {
-        await saveAsr(localInput(settings, model.id));
+        const saved = await saveAsr(localInput(settings, model.id));
+        if (!saved) {
+          const code =
+            useSettingsStore.getState().error ?? "asr_model_download_failed";
+          setDownload({
+            id: model.id,
+            phase: "error",
+            downloaded: 0,
+            total: null,
+            error: code,
+          });
+          await loadSettings();
+          await useMeetingsStore.getState().loadRuntime();
+          return;
+        }
       }
       await loadSettings();
+      await useMeetingsStore.getState().loadRuntime();
     } catch (error) {
       setDownload({
         id: model.id,

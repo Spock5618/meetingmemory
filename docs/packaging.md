@@ -179,7 +179,9 @@ Development resolves the engine in this order:
 3. `meetingmemory-whisper` (or `whisper-cli`) in `PATH`.
 
 A missing engine is not fatal: the app opens and local transcription reports
-`asr_engine_missing`.
+`asr_engine_missing`. For `npm run dev:local`, stage the engine once with
+`npm run assets:fetch -- --only whisper`; the script sets
+`MEETINGMEMORY_WHISPER` to the staged target binary.
 
 ## Whisper models
 

@@ -154,7 +154,7 @@ fn clearing_the_key_keeps_the_endpoint() {
     let db = Database::open_in_memory().expect("open");
     let secrets = MemorySecretStore::new();
     let env = EnvSettings::default();
-    save_asr(
+    let _ = save_asr(
         &db,
         &secrets,
         &env,
@@ -299,7 +299,7 @@ fn local_whisper_settings_require_an_installed_model_and_engine() {
     };
     let (saved, remote, local) = save_asr(&db, &secrets, &env, input, temp.path()).expect("save");
     assert!(remote.is_none());
-    assert!(local.is_some());
+    assert!(local.expect("local client").is_some());
     assert!(saved.is_local_whisper());
     assert_eq!(saved.mode(), AsrMode::Local);
     assert_eq!(saved.local_model_id(), Some("whisper-tiny"));
@@ -324,5 +324,5 @@ fn asr_input_default_provider_follows_the_presence_of_a_base_url() {
         Some("https://asr.example.test/v1")
     );
     assert!(client.is_some());
-    assert!(local.is_none());
+    assert!(local.expect("local result").is_none());
 }

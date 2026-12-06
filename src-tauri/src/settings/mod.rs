@@ -27,6 +27,14 @@ pub use error::{SettingsError, SettingsResult};
 pub use input::{AsrSettingsInput, IdentitySettingsInput};
 pub use models::{ModelDefinition, ModelOption, ModelResolution};
 pub use models_download::{DownloadEvent, DownloadRegistry, ModelDownloadError};
+/// Persisted settings plus the built remote/local clients. A local build
+/// error is returned instead of failing the save.
+pub type SavedAsrSettings = (
+    AsrSettings,
+    Option<AsrClient>,
+    Result<Option<LocalAsrClient>, LocalAsrError>,
+);
+
 pub use secret::{
     ASR_API_KEY_ACCOUNT, KeyringSecretStore, MemorySecretStore, SECRET_SERVICE, SecretStore,
     SecretStoreError,
@@ -159,7 +167,7 @@ pub fn save_asr(
     env: &EnvSettings,
     input: AsrSettingsInput,
     app_data: &std::path::Path,
-) -> SettingsResult<(AsrSettings, Option<AsrClient>, Option<LocalAsrClient>)> {
+) -> SettingsResult<SavedAsrSettings> {
     let provider = {
         let provider = input.provider.trim();
         if provider.is_empty() {
@@ -224,15 +232,6 @@ pub fn save_asr(
     let key = effective_key(secrets, env);
     candidate.api_key_set = key.is_some();
 
-    let local_client =
-        candidate
-            .build_local_client(env, app_data)
-            .map_err(|error| match error {
-                LocalAsrError::EngineMissing => SettingsError::AsrEngineMissing,
-                LocalAsrError::ModelMissing => SettingsError::AsrModelMissing,
-                LocalAsrError::ModelCorrupt => SettingsError::AsrModelCorrupt,
-                _ => SettingsError::AsrBuildFailed,
-            })?;
     let client = if candidate.is_local_whisper() {
         None
     } else {
@@ -256,6 +255,15 @@ pub fn save_asr(
         tx.commit()?;
         Ok(())
     })?;
+
+    let local_client = if candidate.is_local_whisper() {
+        // Persisting provider/model must not fail just because the engine or
+        // model file is missing. The typed local error is returned for the
+        // runtime status instead.
+        candidate.build_local_client(env, app_data)
+    } else {
+        Ok(None)
+    };
 
     Ok((candidate, client, local_client))
 }

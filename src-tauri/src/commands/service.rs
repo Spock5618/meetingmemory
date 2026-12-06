@@ -891,15 +891,34 @@ pub fn save_asr_settings(
     now: &str,
 ) -> Result<(), UiError> {
     let previous = settings::load_asr(db, secrets, env).map_err(UiError::from_settings)?;
-    let (updated, client, local_client) =
+    let (updated, client, local_result) =
         settings::save_asr(db, secrets, env, input, &paths.app_data)
             .map_err(UiError::from_settings)?;
-    let local_missing = updated.is_local_whisper() && local_client.is_none();
-    runtime.replace_asr_state(
-        client,
-        local_client,
-        local_missing.then_some(crate::runtime::RuntimeIssue::AsrModelMissing),
-    );
+    let (local_client, local_error) = match local_result {
+        Ok(local) => {
+            let missing = updated.is_local_whisper() && local.is_none();
+            (
+                local,
+                missing.then_some(crate::runtime::RuntimeIssue::AsrModelMissing),
+            )
+        }
+        Err(error) => (
+            None,
+            Some(match error {
+                local_asr::LocalAsrError::EngineMissing => {
+                    crate::runtime::RuntimeIssue::AsrEngineMissing
+                }
+                local_asr::LocalAsrError::ModelMissing => {
+                    crate::runtime::RuntimeIssue::AsrModelMissing
+                }
+                local_asr::LocalAsrError::ModelCorrupt => {
+                    crate::runtime::RuntimeIssue::AsrModelCorrupt
+                }
+                _ => crate::runtime::RuntimeIssue::AsrBuildFailed,
+            }),
+        ),
+    };
+    runtime.replace_asr_state(client, local_client, local_error);
     if updated.mode() == AsrMode::Remote && !updated.consent && previous.consent {
         cancel_active_jobs(db, now)?;
     }

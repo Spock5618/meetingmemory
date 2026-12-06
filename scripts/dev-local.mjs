@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
-import { REPO_ROOT } from "./lib/runtime-assets.mjs";
+import { REPO_ROOT, hostTarget } from "./lib/runtime-assets.mjs";
 
 const resources = path.join(REPO_ROOT, "src-tauri", "resources");
 const ortFile =
@@ -18,6 +18,9 @@ const ortFile =
     win32: "ort/onnxruntime.dll",
     darwin: "ort/libonnxruntime.dylib",
   }[process.platform] ?? "ort/libonnxruntime.so";
+
+const binaries = path.join(REPO_ROOT, "src-tauri", "binaries");
+const whisperSuffix = process.platform === "win32" ? ".exe" : "";
 
 const candidates = [
   ["ORT_DYLIB_PATH", path.join(resources, ortFile)],
@@ -49,6 +52,21 @@ if (missing.length > 0) {
     `dev:local: ${missing.join(", ")} not staged; the app opens, ` +
       "but diarization will be unavailable. Run `npm run assets:fetch` first.",
   );
+}
+
+if (!env.MEETINGMEMORY_WHISPER) {
+  const whisper = path.join(
+    binaries,
+    `meetingmemory-whisper-${hostTarget()}${whisperSuffix}`,
+  );
+  if (existsSync(whisper)) {
+    env.MEETINGMEMORY_WHISPER = whisper;
+  } else {
+    console.log(
+      "dev:local: whisper engine not staged; run " +
+        "`npm run assets:fetch -- --only whisper`; local ASR will be unavailable.",
+    );
+  }
 }
 
 const npm = process.platform === "win32" ? "npm.cmd" : "npm";
