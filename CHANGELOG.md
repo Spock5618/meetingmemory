@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Metadata-only ASR model discovery (TASK-020b): a **Check connection** button
+  calls `GET {base}/models` without uploading audio, creating a job or writing
+  to SQLite/keychain. A successful probe fills a model select, a saved model
+  missing from the server list stays selected with a warning, and an
+  unsupported/empty list falls back to manual input. Stable probe error codes,
+  localized instructions, a language select with an “Other…” option and a
+  remote-endpoint notice are included; the model list is not persisted and the
+  audio consent gate in `start_meeting` is unchanged.
 - First-run onboarding and a third **Settings** tab: privacy, ASR endpoint,
   local model catalog, audio retention and identity thresholds, with RU/EN
   strings and a skip path that never blocks importing a recording.

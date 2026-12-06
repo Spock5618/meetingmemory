@@ -198,6 +198,9 @@
     "split_failed": "Could not split the cluster.",
     "invalid_asr_config": "The ASR configuration is invalid.",
     "asr_consent_required": "Remote ASR requires consent.",
+    "asr_probe_failed": "Could not check the endpoint. Verify the address, whether the server is running and that the network is reachable.",
+    "asr_probe_unauthorized": "The server rejected the API key. Check the key and try again.",
+    "asr_probe_unsupported": "The server does not support the model list or returned an unexpected response. Enter the model manually.",
     "secret_store_unavailable": "The OS secret store is unavailable.",
     "model_unavailable": "The model is unavailable.",
     "model_not_installed": "The model is not installed.",
@@ -301,10 +304,35 @@
       "title": "ASR",
       "hint": "OpenAI-compatible endpoint. The key is stored only in the OS secret store.",
       "provider": "Provider",
+      "providerFixed": "OpenAI-compatible",
       "model": "Model",
+      "modelListHint": "Choose a model returned by the server.",
       "baseUrl": "Endpoint",
       "baseUrlHint": "https for a remote endpoint; http is allowed only for localhost.",
+      "checkConnection": "Check connection",
+      "checking": "Checking the connection…",
+      "connected": "The connection works. Models: {{count}}.",
+      "probeFailed": "Could not fetch the model list.",
+      "probeUnsupported": "The server does not support /models or returned an empty list. Enter the model name manually.",
+      "probeUnauthorized": "The server rejected the API key.",
+      "retry": "Check again",
+      "manualModel": "Model name",
+      "manualModelHint": "You can enter it manually when the server does not expose a model list.",
+      "savedModelMissing": "not in the server list",
+      "savedModelMissingHint": "The saved model “{{model}}” is missing from the list but stays selected.",
+      "manualModelMissingHint": "The model “{{model}}” is missing from the list but stays selected.",
+      "remoteProbeNotice": "Checking the model list does not send audio. Audio consent is only required when processing starts.",
+      "instructions": {
+        "title": "How to fix this",
+        "localServer": "Start a local OpenAI-compatible server that answers GET /models.",
+        "urlPath": "Use a base URL such as http://127.0.0.1:8000/v1; /models is appended automatically.",
+        "auth": "If the server requires a key, enter it in the API key field or save it first.",
+        "noModels": "If /models is not supported, enter the model name manually."
+      },
       "language": "Language",
+      "languageAuto": "Auto-detect",
+      "languageOther": "Other…",
+      "languageCustom": "Language code",
       "languagePlaceholder": "auto",
       "apiKey": "API key",
       "apiKeyPlaceholder": "Not set",
@@ -378,7 +406,8 @@
       "asrMode": "ASR mode",
       "activeModel": "Active model",
       "staleProfiles": "Stale profiles",
-      "activeJobs": "Active jobs"
+      "activeJobs": "Active jobs",
+      "modelListNotStored": "The ASR model list is not saved: request it with the “Check connection” button."
     }
   },
   "onboarding": {
@@ -392,11 +421,13 @@
     },
     "asr": {
       "title": "Speech recognition",
-      "body": "Provide an OpenAI-compatible endpoint. Use http://127.0.0.1 for a local server. You can skip this step."
+      "body": "Start a local OpenAI-compatible ASR server, enter its endpoint and press “Check connection”. The app only requests the model list and does not send audio. You can skip this step."
     },
     "models": {
       "title": "Local models",
-      "body": "Diarization runs locally. Check that the ONNX models are found; installation and downloads come later."
+      "body": "Diarization and ONNX Runtime will be included in the release build, so there is nothing to choose.",
+      "releaseNotice": "The dev build shows the current model status and a developer hint below.",
+      "devHint": "For development, set MEETINGMEMORY_DIARIZATION_SEGMENTATION_MODEL and MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL or place files in the models directory."
     },
     "retention": {
       "title": "Audio retention",

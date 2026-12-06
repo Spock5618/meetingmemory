@@ -40,6 +40,9 @@ export function DiagnosticsSection({ settings }: DiagnosticsSectionProps) {
           </div>
         ))}
       </dl>
+      <p className="text-xs text-muted-foreground">
+        {t("settings.diagnostics.modelListNotStored")}
+      </p>
     </section>
   );
 }

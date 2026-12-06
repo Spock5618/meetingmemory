@@ -24,13 +24,13 @@ use crate::settings::{AsrSettingsInput, EnvSettings, IdentitySettingsInput, Secr
 use crate::worker::Worker;
 
 pub use dto::{
-    AddSpeakerProfileResult, CandidateView, CleanupView, ClusterEditResult, ExcerptView,
-    ExportResult, JobView, MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult,
-    ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView,
-    PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
-    PersonView, ProfileAddStatus, ProfileEligibility, RetentionApplyReport, RetentionPreview,
-    RuntimeStatus, SegmentView, SettingsView, SpeakerView, TimeRangeInput, TurnView,
-    VoiceProfileView,
+    AddSpeakerProfileResult, AsrProbeInput, CandidateView, CleanupView, ClusterEditResult,
+    ExcerptView, ExportResult, JobView, MeetingDetail, MeetingListItem, MeetingView,
+    MergePeopleResult, ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView,
+    PersonClusterView, PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView,
+    PersonUpdateInput, PersonView, ProfileAddStatus, ProfileEligibility, RetentionApplyReport,
+    RetentionPreview, RuntimeStatus, SegmentView, SettingsView, SpeakerView, TimeRangeInput,
+    TurnView, VoiceProfileView,
 };
 pub use error::{UiError, UiErrorCode};
 
@@ -237,6 +237,23 @@ pub fn get_settings(
         &paths,
         &EnvSettings::from_process(),
     )
+}
+
+/// Metadata-only model-list probe (`GET {base}/models`).
+///
+/// The input key is write-only and never saved. This command does not create a
+/// job, write to SQLite or change the keychain.
+#[tauri::command]
+pub async fn probe_asr_models(
+    input: AsrProbeInput,
+    secrets: tauri::State<'_, Arc<dyn SecretStore>>,
+) -> Result<Vec<String>, UiError> {
+    service::probe_asr_models(
+        secrets.inner().as_ref(),
+        &EnvSettings::from_process(),
+        input,
+    )
+    .await
 }
 
 #[tauri::command]

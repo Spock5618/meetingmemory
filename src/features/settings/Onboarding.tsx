@@ -103,6 +103,9 @@ export function Onboarding() {
               <p className="text-sm text-muted-foreground">
                 {t("onboarding.models.body")}
               </p>
+              <p className="text-sm text-muted-foreground">
+                {t("onboarding.models.releaseNotice")}
+              </p>
               <ul className="flex flex-col gap-2 text-sm">
                 <li className="rounded-lg border p-3">
                   {settings.models.segmentation.label} ·{" "}
@@ -121,7 +124,7 @@ export function Onboarding() {
                 ))}
               </ul>
               <p className="text-xs text-muted-foreground">
-                {t("settings.models.developerHint")}
+                {t("onboarding.models.devHint")}
               </p>
             </>
           ) : null}

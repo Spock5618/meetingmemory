@@ -122,10 +122,11 @@ TASK-019 — IMPL: экспорт JSON + Markdown — DONE. Задание —
 TASK-020 — IMPL: онбординг, настройки и выбор моделей — DONE. Задание —
 `tasks/TASK-020-onboarding-settings-models.md`.
 
-Открытые задачи: TASK-020b (подключение ASR и выбор модели из доступных).
-Следующая — TASK-020b; задание —
-`tasks/TASK-020b-asr-model-discovery.md`. После неё — TASK-021
-(автообновление и подпись).
+TASK-020b — IMPL: подключение ASR и выбор модели из доступных — DONE.
+Задание — `tasks/TASK-020b-asr-model-discovery.md`.
+
+Открытых задач в фазе 3 нет, кроме следующих. Следующая — TASK-021
+(автообновление и подпись), затем TASK-022 (сборки и бандлинг моделей).
 
 TASK-011 — IMPL: эмбеддинги + реестр + матчинг — DONE. Задание —
 `tasks/TASK-011-embeddings-registry-matching.md`.

@@ -78,6 +78,18 @@ export interface AsrSettingsInput {
   consent: boolean;
 }
 
+export interface AsrProbeInput {
+  baseUrl: string;
+  apiKey: string | null;
+}
+
+export type AsrProbeState =
+  | "idle"
+  | "checking"
+  | "ok"
+  | "failed"
+  | "unsupported";
+
 export type IdentitySettingsInput = IdentitySettingsView;
 
 export interface ModelMigrationPreview {

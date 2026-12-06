@@ -326,7 +326,7 @@ pub fn load_retention(db: &Database) -> SettingsResult<RetentionSettings> {
     Ok(settings)
 }
 
-fn effective_key(secrets: &dyn SecretStore, env: &EnvSettings) -> Option<String> {
+pub(crate) fn effective_key(secrets: &dyn SecretStore, env: &EnvSettings) -> Option<String> {
     secrets
         .get(SECRET_SERVICE, ASR_API_KEY_ACCOUNT)
         .ok()

@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -12,6 +12,7 @@ import { useSettingsStore } from "./useSettingsStore";
 
 vi.mock("./api", () => ({
   getSettings: vi.fn(),
+  probeAsrModels: vi.fn(),
   saveAsrSettings: vi.fn(),
   clearAsrApiKey: vi.fn(),
   saveAudioRetention: vi.fn(),
@@ -27,6 +28,10 @@ const getSettingsMock = api.getSettings as unknown as ReturnType<typeof vi.fn>;
 const setOnboardingMock = api.setOnboardingCompleted as unknown as ReturnType<
   typeof vi.fn
 >;
+const probeModelsMock = api.probeAsrModels as unknown as ReturnType<
+  typeof vi.fn
+>;
+const saveAsrMock = api.saveAsrSettings as unknown as ReturnType<typeof vi.fn>;
 const clearKeyMock = api.clearAsrApiKey as unknown as ReturnType<typeof vi.fn>;
 const previewRetentionMock = api.previewRetentionChange as unknown as ReturnType<
   typeof vi.fn
@@ -99,6 +104,36 @@ function fixture(overrides: Partial<SettingsView> = {}): SettingsView {
     },
     ...overrides,
   };
+}
+
+function asrFixture(
+  overrides: Partial<SettingsView["asr"]> = {},
+): SettingsView {
+  return fixture({
+    asr: {
+      provider: "openai-compatible",
+      baseUrl: "http://127.0.0.1:8000/v1",
+      model: null,
+      language: null,
+      apiKeySet: false,
+      source: "database",
+      mode: "local",
+      consentGiven: false,
+      consentRequired: false,
+      error: null,
+      ...overrides,
+    },
+  });
+}
+
+function asrForm(): HTMLElement {
+  const heading = screen.getByRole("heading", { name: "ASR" });
+  return heading.closest("section") as HTMLElement;
+}
+
+function lastAsrInput(): Record<string, unknown> {
+  const call = saveAsrMock.mock.calls.at(-1);
+  return (call?.[0] ?? {}) as Record<string, unknown>;
 }
 
 function resetStore(settings: SettingsView | null) {
@@ -246,5 +281,242 @@ describe("settings", () => {
     expect(
       screen.getByText("Смена модели недоступна, пока идёт обработка."),
     ).toBeInTheDocument();
+  });
+
+  it("shows the server model list after a successful probe", async () => {
+    const user = userEvent.setup();
+    resetStore(asrFixture());
+    probeModelsMock.mockResolvedValue(["large-v3", "whisper-1"]);
+
+    render(<SettingsScreen />);
+
+    await user.click(
+      screen.getByRole("button", { name: "Проверить подключение" }),
+    );
+
+    expect(probeModelsMock).toHaveBeenCalledWith({
+      baseUrl: "http://127.0.0.1:8000/v1",
+      apiKey: null,
+    });
+    const select = await screen.findByLabelText("Модель");
+    expect(select).toHaveValue("large-v3");
+    expect(
+      screen.getByRole("option", { name: "whisper-1" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent(
+      "Подключение работает. Моделей: 2.",
+    );
+  });
+
+  it("keeps the saved model selected when the server lists it", async () => {
+    const user = userEvent.setup();
+    resetStore(asrFixture({ model: "whisper-1" }));
+    probeModelsMock.mockResolvedValue(["large-v3", "whisper-1"]);
+
+    render(<SettingsScreen />);
+    await user.click(
+      screen.getByRole("button", { name: "Проверить подключение" }),
+    );
+
+    expect(await screen.findByLabelText("Модель")).toHaveValue("whisper-1");
+  });
+
+  it("keeps a saved model that is missing from the server list", async () => {
+    const user = userEvent.setup();
+    resetStore(asrFixture({ model: "custom-model" }));
+    probeModelsMock.mockResolvedValue(["whisper-1"]);
+
+    render(<SettingsScreen />);
+    await user.click(
+      screen.getByRole("button", { name: "Проверить подключение" }),
+    );
+
+    expect(await screen.findByLabelText("Модель")).toHaveValue("custom-model");
+    expect(
+      screen.getByRole("option", {
+        name: "custom-model (нет в списке сервера)",
+      }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Сохранённая модель «custom-model»/),
+    ).toBeInTheDocument();
+  });
+
+  it("keeps a manually entered model that is missing from the list", async () => {
+    const user = userEvent.setup();
+    resetStore(asrFixture());
+    probeModelsMock.mockResolvedValue(["whisper-1"]);
+
+    render(<SettingsScreen />);
+    await user.type(screen.getByLabelText("Имя модели"), "custom-model");
+    await user.click(
+      screen.getByRole("button", { name: "Проверить подключение" }),
+    );
+
+    expect(await screen.findByLabelText("Модель")).toHaveValue(
+      "custom-model",
+    );
+    expect(
+      screen.getByText(/Модель «custom-model» отсутствует/),
+    ).toBeInTheDocument();
+  });
+
+  it("falls back to manual model input when the server has no list", async () => {
+    const user = userEvent.setup();
+    resetStore(asrFixture());
+    probeModelsMock.mockRejectedValue({ code: "asr_probe_unsupported" });
+
+    render(<SettingsScreen />);
+    await user.click(
+      screen.getByRole("button", { name: "Проверить подключение" }),
+    );
+
+    expect(
+      await screen.findByRole("alert"),
+    ).toHaveTextContent(/не поддерживает \/models/);
+    expect(screen.getByLabelText("Имя модели")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Модель")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Повторить проверку" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a localized error and instructions for an unauthorized probe", async () => {
+    const user = userEvent.setup();
+    resetStore(asrFixture());
+    probeModelsMock.mockRejectedValue({ code: "asr_probe_unauthorized" });
+
+    render(<SettingsScreen />);
+    await user.click(
+      screen.getByRole("button", { name: "Проверить подключение" }),
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Сервер отклонил API-ключ.");
+    expect(alert).toHaveTextContent(
+      "Сервер отклонил API-ключ. Проверьте ключ и повторите проверку.",
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Как это исправить" }),
+    );
+    expect(screen.getByText(/Запустите локальный/)).toBeInTheDocument();
+  });
+
+  it("retries the probe and recovers", async () => {
+    const user = userEvent.setup();
+    resetStore(asrFixture());
+    probeModelsMock
+      .mockRejectedValueOnce({ code: "asr_probe_failed" })
+      .mockResolvedValueOnce(["whisper-1"]);
+
+    render(<SettingsScreen />);
+    await user.click(
+      screen.getByRole("button", { name: "Проверить подключение" }),
+    );
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Повторить проверку" }),
+    );
+
+    expect(await screen.findByLabelText("Модель")).toHaveValue("whisper-1");
+    expect(probeModelsMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("saves auto detection without a language override", async () => {
+    const user = userEvent.setup();
+    resetStore(asrFixture({ model: "whisper-1" }));
+    saveAsrMock.mockResolvedValue(asrFixture({ model: "whisper-1" }));
+
+    render(<SettingsScreen />);
+    await user.click(within(asrForm()).getByRole("button", { name: "Сохранить" }));
+
+    expect(lastAsrInput().language).toBeNull();
+    expect(probeModelsMock).not.toHaveBeenCalled();
+  });
+
+  it("saves a language selected from the list", async () => {
+    const user = userEvent.setup();
+    resetStore(asrFixture({ model: "whisper-1" }));
+    saveAsrMock.mockResolvedValue(asrFixture({ model: "whisper-1" }));
+
+    render(<SettingsScreen />);
+    await user.selectOptions(screen.getByLabelText("Язык"), "ru");
+    await user.click(within(asrForm()).getByRole("button", { name: "Сохранить" }));
+
+    expect(lastAsrInput().language).toBe("ru");
+  });
+
+  it("saves a custom language from the other field", async () => {
+    const user = userEvent.setup();
+    resetStore(asrFixture({ model: "whisper-1" }));
+    saveAsrMock.mockResolvedValue(asrFixture({ model: "whisper-1" }));
+
+    render(<SettingsScreen />);
+    await user.selectOptions(screen.getByLabelText("Язык"), "__other__");
+    await user.type(screen.getByLabelText("Код языка"), "xx");
+    await user.click(within(asrForm()).getByRole("button", { name: "Сохранить" }));
+
+    expect(lastAsrInput().language).toBe("xx");
+  });
+
+  it("allows probing a remote endpoint without audio consent", async () => {
+    const user = userEvent.setup();
+    resetStore(
+      asrFixture({
+        baseUrl: "https://asr.example.test/v1",
+        mode: "remote",
+        consentGiven: false,
+        consentRequired: true,
+      }),
+    );
+    probeModelsMock.mockResolvedValue(["whisper-1"]);
+
+    render(<SettingsScreen />);
+
+    expect(
+      screen.getByText(/не отправляет аудио/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("checkbox", { name: /Разрешить отправку/ }),
+    ).not.toBeChecked();
+    await user.click(
+      screen.getByRole("button", { name: "Проверить подключение" }),
+    );
+
+    expect(await screen.findByLabelText("Модель")).toHaveValue("whisper-1");
+    expect(
+      screen.getByRole("checkbox", { name: /Разрешить отправку/ }),
+    ).not.toBeChecked();
+  });
+
+  it("saves a manually entered model without a probe", async () => {
+    const user = userEvent.setup();
+    resetStore(asrFixture());
+    saveAsrMock.mockResolvedValue(asrFixture({ model: "whisper-1" }));
+
+    render(<SettingsScreen />);
+    await user.type(screen.getByLabelText("Имя модели"), "whisper-1");
+    await user.click(within(asrForm()).getByRole("button", { name: "Сохранить" }));
+
+    expect(lastAsrInput().model).toBe("whisper-1");
+    expect(probeModelsMock).not.toHaveBeenCalled();
+  });
+
+  it("renders the new ASR strings in English", async () => {
+    const user = userEvent.setup();
+    await i18n.changeLanguage("en");
+    resetStore(asrFixture());
+
+    render(<SettingsScreen />);
+
+    expect(
+      screen.getByRole("button", { name: "Check connection" }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Model name")).toBeInTheDocument();
+    expect(
+      screen.getByText(/Checking the model list does not send audio/),
+    ).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("Language"), "en");
   });
 });

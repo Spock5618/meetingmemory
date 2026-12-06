@@ -96,6 +96,7 @@ pub fn run() {
             commands::search_people,
             commands::runtime_status,
             commands::get_settings,
+            commands::probe_asr_models,
             commands::save_asr_settings,
             commands::clear_asr_api_key,
             commands::save_audio_retention,

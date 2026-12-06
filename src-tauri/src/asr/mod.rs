@@ -1,6 +1,7 @@
 mod client;
 mod config;
 mod error;
+mod probe;
 mod wire;
 
 #[cfg(test)]
@@ -11,6 +12,7 @@ pub use config::{
     AsrConfig, ENV_API_KEY, ENV_LANGUAGE, ENV_MODEL, ENV_PROVIDER, ENV_URL, is_loopback_url,
 };
 pub use error::{AsrError, AsrResult};
+pub use probe::{AsrProbe, ProbeModels};
 
 use serde::{Deserialize, Serialize};
 

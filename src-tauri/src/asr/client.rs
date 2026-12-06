@@ -152,7 +152,7 @@ impl AsrClient {
 /// constructor is used because the aws-lc-rs alternative pulls a heavy C
 /// build into all three desktop targets.
 #[allow(deprecated)]
-fn install_crypto_provider() {
+pub(crate) fn install_crypto_provider() {
     let _ = rustls::crypto::ring::default_provider().install_default();
 }
 
@@ -178,7 +178,7 @@ async fn read_status_body(mut response: reqwest::Response) -> Vec<u8> {
     body
 }
 
-fn map_reqwest_error(error: reqwest::Error) -> AsrError {
+pub(crate) fn map_reqwest_error(error: reqwest::Error) -> AsrError {
     if error.is_timeout() {
         AsrError::Timeout
     } else if error.is_connect() {

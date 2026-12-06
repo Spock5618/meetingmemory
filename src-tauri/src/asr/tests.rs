@@ -329,6 +329,58 @@ async fn oversized_response_is_rejected() {
 }
 
 #[tokio::test]
+async fn probe_lists_models_without_audio_or_transcription() {
+    let server = spawn_mock(vec![MockResponse::json(
+        200,
+        r#"{"data":[{"id":"whisper-1"},{"id":"large-v3"}]}"#,
+    )]);
+    let probe = AsrProbe::new(&server.base_url, Some("test-key")).expect("probe");
+
+    let models = probe.list_models().await.expect("models");
+    assert_eq!(models, vec!["large-v3", "whisper-1"]);
+
+    let requests = server.requests.lock().expect("requests lock");
+    assert_eq!(requests.len(), 1);
+    let request = &requests[0];
+    assert_eq!(request.method, "GET");
+    assert_eq!(request.path, "/v1/models");
+    assert_eq!(request.header("authorization"), Some("Bearer test-key"));
+    assert!(request.body.is_empty());
+    assert!(
+        request
+            .header("content-type")
+            .is_none_or(|value| !value.starts_with("multipart/form-data"))
+    );
+}
+
+#[tokio::test]
+async fn probe_maps_unauthorized_and_unsupported_statuses() {
+    let unauthorized = spawn_mock(vec![MockResponse::json(401, r#"{"error":"invalid key"}"#)]);
+    let error = AsrProbe::new(&unauthorized.base_url, Some("test-key"))
+        .expect("probe")
+        .list_models()
+        .await
+        .expect_err("401");
+    assert!(matches!(error, AsrError::ProbeUnauthorized));
+
+    let unsupported = spawn_mock(vec![MockResponse::json(404, r#"{"error":"not found"}"#)]);
+    let error = AsrProbe::new(&unsupported.base_url, None)
+        .expect("probe")
+        .list_models()
+        .await
+        .expect_err("404");
+    assert!(matches!(error, AsrError::ProbeUnsupported));
+
+    let invalid = spawn_mock(vec![MockResponse::json(200, "not json")]);
+    let error = AsrProbe::new(&invalid.base_url, None)
+        .expect("probe")
+        .list_models()
+        .await
+        .expect_err("invalid json");
+    assert!(matches!(error, AsrError::ProbeUnsupported));
+}
+
+#[tokio::test]
 async fn local_file_errors_are_typed() {
     let directory = tempfile::tempdir().expect("tempdir");
     let server = spawn_mock(Vec::new());

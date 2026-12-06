@@ -32,6 +32,10 @@ pub enum AsrError {
     InvalidResponse(String),
     #[error("ASR response is too large (limit {max} bytes)")]
     ResponseTooLarge { max: usize },
+    #[error("the ASR endpoint rejected the model-list request")]
+    ProbeUnauthorized,
+    #[error("the ASR endpoint does not support listing models")]
+    ProbeUnsupported,
 }
 
 pub type AsrResult<T> = Result<T, AsrError>;

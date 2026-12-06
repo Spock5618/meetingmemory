@@ -6,6 +6,7 @@
 
 use serde::Serialize;
 
+use crate::asr::AsrError;
 use crate::audio::AudioError;
 use crate::db::DbError;
 use crate::export::ExportError;
@@ -60,6 +61,9 @@ pub enum UiErrorCode {
     ProfileNotEligible,
     InvalidAsrConfig,
     AsrConsentRequired,
+    AsrProbeFailed,
+    AsrProbeUnauthorized,
+    AsrProbeUnsupported,
     SecretStoreUnavailable,
     ModelUnavailable,
     ModelNotInstalled,
@@ -163,6 +167,30 @@ impl UiError {
             | RetentionError::InvalidRetentionDays(_)
             | RetentionError::InvalidMeetingId
             | RetentionError::FileIo => UiErrorCode::InternalError,
+        };
+        Self::new(code)
+    }
+
+    /// Map a metadata-only model-list probe to stable codes.
+    ///
+    /// Provider diagnostics and the endpoint URL are dropped: the UI only ever
+    /// sees the code and supplies localized instructions.
+    pub fn from_asr_probe(error: AsrError) -> Self {
+        let code = match error {
+            AsrError::InvalidConfig(_) | AsrError::InsecureScheme => UiErrorCode::InvalidAsrConfig,
+            AsrError::ProbeUnauthorized => UiErrorCode::AsrProbeUnauthorized,
+            AsrError::ProbeUnsupported => UiErrorCode::AsrProbeUnsupported,
+            AsrError::Io(_)
+            | AsrError::Json(_)
+            | AsrError::FileNotFound
+            | AsrError::FileNotFile
+            | AsrError::FileEmpty
+            | AsrError::FileTooLarge { .. }
+            | AsrError::Http(_)
+            | AsrError::Timeout
+            | AsrError::Status { .. }
+            | AsrError::InvalidResponse(_)
+            | AsrError::ResponseTooLarge { .. } => UiErrorCode::AsrProbeFailed,
         };
         Self::new(code)
     }

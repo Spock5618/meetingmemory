@@ -21,7 +21,8 @@ use crate::db::settings::SettingsRepo;
 use crate::queue;
 use crate::runtime::Runtime;
 use crate::settings::{
-    AppSettings, AsrMode, AsrSettingsInput, EnvSettings, MemorySecretStore, models as model_catalog,
+    AppSettings, AsrMode, AsrSettingsInput, EnvSettings, MemorySecretStore, SecretStore,
+    models as model_catalog,
 };
 
 use super::dto::RuntimeStatus;
@@ -686,6 +687,65 @@ fn settings_view_exposes_the_url_but_never_the_key_or_paths() {
     assert!(!text.contains("super-secret-key"));
     assert!(!text.contains("unused-test-dir"));
     assert!(!text.contains("api_key"));
+}
+
+#[test]
+fn probe_errors_map_to_stable_codes() {
+    use crate::asr::AsrError;
+
+    assert_eq!(
+        UiError::from_asr_probe(AsrError::ProbeUnauthorized).code,
+        UiErrorCode::AsrProbeUnauthorized
+    );
+    assert_eq!(
+        UiError::from_asr_probe(AsrError::ProbeUnsupported).code,
+        UiErrorCode::AsrProbeUnsupported
+    );
+    assert_eq!(
+        UiError::from_asr_probe(AsrError::Timeout).code,
+        UiErrorCode::AsrProbeFailed
+    );
+    assert_eq!(
+        UiError::from_asr_probe(AsrError::Status {
+            status: 500,
+            message: "server error".to_string(),
+        })
+        .code,
+        UiErrorCode::AsrProbeFailed
+    );
+    assert_eq!(
+        UiError::from_asr_probe(AsrError::invalid_config("bad url")).code,
+        UiErrorCode::InvalidAsrConfig
+    );
+    assert_eq!(
+        UiError::from_asr_probe(AsrError::InsecureScheme).code,
+        UiErrorCode::InvalidAsrConfig
+    );
+}
+
+#[tokio::test]
+async fn probe_rejects_invalid_urls_without_touching_state() {
+    let env = EnvSettings::default();
+    let secrets = MemorySecretStore::new();
+    let input = super::dto::AsrProbeInput {
+        base_url: "http://asr.example.test/v1".to_string(),
+        api_key: Some("super-secret-key".to_string()),
+    };
+
+    let error = service::probe_asr_models(&secrets, &env, input)
+        .await
+        .expect_err("insecure scheme");
+    assert_eq!(error.code, UiErrorCode::InvalidAsrConfig);
+    // The key was for the request only and was not persisted.
+    assert_eq!(
+        secrets
+            .get(
+                crate::settings::SECRET_SERVICE,
+                crate::settings::ASR_API_KEY_ACCOUNT
+            )
+            .expect("read"),
+        None
+    );
 }
 
 #[test]

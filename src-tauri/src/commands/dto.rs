@@ -384,6 +384,18 @@ pub struct PersonDetail {
     pub meetings: Vec<PersonMeetingView>,
 }
 
+/// Write-only input for the metadata-only model-list probe.
+///
+/// `api_key` is never persisted: it is used for this request only and falls
+/// back to the stored keychain or environment value when omitted.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AsrProbeInput {
+    pub base_url: String,
+    #[serde(default)]
+    pub api_key: Option<String>,
+}
+
 /// Editable input from the people form.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]

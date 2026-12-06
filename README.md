@@ -204,6 +204,17 @@ Environment variables remain a development/CI fallback; a value saved in the
 database wins. If a key is absent from the database, the matching environment
 variable is read.
 
+Enter the endpoint and press **Check connection**: the app requests
+`GET {base}/models` and offers the models the server actually reports in a
+select. This check is metadata-only — no audio is uploaded, no job is created
+and nothing is written to SQLite or the keychain. The model list is not saved;
+request it again after restarting. If `/models` is unsupported or returns an
+empty list, the form falls back to manual model entry with an explanation. A
+saved model that is missing from the list stays selected and is marked. Errors
+use stable codes and localized instructions instead of raw server text. A
+remote endpoint can be probed without audio consent; consent is still required
+to start processing.
+
 ### Optional ASR endpoint
 
 The Rust ASR adapter is implemented. It stays disabled until an endpoint and

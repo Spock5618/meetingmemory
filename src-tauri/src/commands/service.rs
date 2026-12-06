@@ -11,6 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::AppPaths;
+use crate::asr::AsrProbe;
 use crate::audio::AudioImporter;
 use crate::db::Database;
 use crate::db::codec::validate_meeting_id;
@@ -42,13 +43,14 @@ use crate::settings::{
 };
 
 use super::dto::{
-    AddSpeakerProfileResult, AsrSettingsView, CandidateView, CleanupView, ClusterEditResult,
-    DiagnosticsView, ExcerptView, ExportResult, IdentitySettingsView, JobView, MeetingDetail,
-    MeetingListItem, MeetingView, MergePeopleResult, ModelMigrationPreview, ModelMigrationReport,
-    ModelOptionView, ModelsView, PersonClusterView, PersonDetail, PersonListItem, PersonMatchView,
-    PersonMeetingView, PersonUpdateInput, PersonView, ProfileAddStatus, ProfileEligibility,
-    RetentionApplyReport, RetentionPreview, RetentionSettingsView, RuntimeStatus, SegmentView,
-    SettingsView, SpeakerView, TimeRangeInput, TurnView, VoiceProfileView,
+    AddSpeakerProfileResult, AsrProbeInput, AsrSettingsView, CandidateView, CleanupView,
+    ClusterEditResult, DiagnosticsView, ExcerptView, ExportResult, IdentitySettingsView, JobView,
+    MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult, ModelMigrationPreview,
+    ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView, PersonDetail,
+    PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput, PersonView,
+    ProfileAddStatus, ProfileEligibility, RetentionApplyReport, RetentionPreview,
+    RetentionSettingsView, RuntimeStatus, SegmentView, SettingsView, SpeakerView, TimeRangeInput,
+    TurnView, VoiceProfileView,
 };
 use super::error::{UiError, UiErrorCode};
 
@@ -848,6 +850,26 @@ pub fn settings_view(
             active_jobs,
         },
     })
+}
+
+/// Metadata-only model discovery. This never uploads audio, creates a job or
+/// writes to SQLite/keychain: it only calls `GET {base}/models`.
+///
+/// The request key is the write-only `input.api_key`, then the stored keychain
+/// key, then the environment fallback. A successful probe is not persisted.
+pub async fn probe_asr_models(
+    secrets: &dyn SecretStore,
+    env: &EnvSettings,
+    input: AsrProbeInput,
+) -> Result<Vec<String>, UiError> {
+    let api_key = input
+        .api_key
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .or_else(|| settings::effective_key(secrets, env));
+    let probe =
+        AsrProbe::new(&input.base_url, api_key.as_deref()).map_err(UiError::from_asr_probe)?;
+    probe.list_models().await.map_err(UiError::from_asr_probe)
 }
 
 /// Persist ASR settings and swap the client in the runtime. Revoking consent

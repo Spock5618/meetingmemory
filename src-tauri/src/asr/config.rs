@@ -144,14 +144,14 @@ impl fmt::Debug for AsrConfig {
     }
 }
 
-fn parse_base_url(raw: &str) -> AsrResult<Url> {
+pub(crate) fn parse_base_url(raw: &str) -> AsrResult<Url> {
     let url = Url::parse(raw.trim())
         .map_err(|_| AsrError::invalid_config("base URL is not a valid URL"))?;
     validate_endpoint_url(&url)?;
     Ok(url)
 }
 
-fn validate_endpoint_url(url: &Url) -> AsrResult<()> {
+pub(crate) fn validate_endpoint_url(url: &Url) -> AsrResult<()> {
     match url.scheme() {
         "https" => {}
         "http" if is_loopback(url) => {}
@@ -186,7 +186,7 @@ pub fn is_loopback_url(raw: &str) -> bool {
         .unwrap_or(false)
 }
 
-fn is_loopback(url: &Url) -> bool {
+pub(crate) fn is_loopback(url: &Url) -> bool {
     let Some(host) = url.host_str() else {
         return false;
     };

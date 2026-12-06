@@ -424,6 +424,18 @@ frontend не попадают. Спикеры сортируются по пе�
 `export_directory_invalid`, `export_write_failed`, `export_inconsistent`;
 `UiError` остаётся `{ code }`.
 
+С TASK-020b добавлена metadata-only команда `probe_asr_models`: она делает
+`GET {base}/models` и возвращает только отсортированный `Vec<String>`.
+Probe не отправляет аудио, не создаёт job, не пишет в SQLite и не меняет
+keychain; write-only ключ из `AsrProbeInput` не сохраняется. URL строится тем
+же правилом, что и transcription endpoint: хвостовой
+`/audio/transcriptions` отрезается, `/models` добавляется к базовому пути.
+Поддержаны ответы `data[].id`, `models[].id`, массив строк и `data` из строк;
+неизвестный формат — `asr_probe_unsupported`, а не пустой успех. Новые коды —
+`asr_probe_failed`, `asr_probe_unauthorized`, `asr_probe_unsupported`; `UiError`
+остаётся `{ code }`. Список моделей живёт только в состоянии формы, не
+кэшируется и не переживает перезапуск.
+
 С TASK-020 `settings` дополнительно хранит `onboarding_completed`,
 `asr_provider`, `asr_base_url`, `asr_model`, `asr_language` и
 `asr_cloud_consent`; API-ключ в SQLite не пишется и живёт только в OS keychain.
@@ -882,6 +894,40 @@ Retention: сохранение `audio_retention_days` не удаляет фа�
 apply выполняется один cleanup. Worker раз в 6 часов при простое вызывает
 cleanup; таймер монотонный, `now` — канонический RFC 3339.
 
+### Подключение ASR и выбор модели (TASK-020b)
+
+Реализовано в `src-tauri/src/asr/probe.rs` и `commands`:
+
+- `AsrProbe::new(base_url, api_key)` переиспользует правила `AsrConfig`:
+  `https` везде, `http` только для loopback, credentials/query/fragment
+  запрещены; redirects отключены, timeout 10 с, ответ ограничен 1 МиБ,
+  User-Agent `MeetingMemory/<version>`.
+- `models_endpoint` отрезает хвостовой `/audio/transcriptions` (с учётом
+  trailing slash) и добавляет `/models`; host-only URL даёт `/models`.
+- `GET /models` передаёт `Authorization: Bearer <key>` только при наличии
+  ключа; ключ берётся из write-only поля, затем из keychain, затем из env.
+  Probe не вызывает `POST /audio/transcriptions` и не пишет в БД/keychain.
+- `parse_models` принимает `{"data":[{"id":…}]}`, `{"models":[{"id":…}]}`,
+  `["…"]` и `{"data":["…"]}`. ID очищаются от control-символов, обрезаются до
+  128 символов, дедуплицируются, сортируются и ограничиваются 200 моделями;
+  неизвестный формат — `asr_probe_unsupported`.
+- Статусы маппятся в коды: 401/403 — `asr_probe_unauthorized`, 404/405 и
+  неизвестный JSON — `asr_probe_unsupported`, сеть/timeout/5xx —
+  `asr_probe_failed`; URL, ключ и тело провайдера не попадают в `Debug`,
+  логи и ошибки.
+- UI и онбординг используют один `AsrForm`: кнопка «Проверить подключение»
+  заполняет `<select>` реально доступных моделей; сохранённая модель
+  остаётся выбранной с пометкой, если её нет в списке; `/models` или пустой
+  список переключают на ручной ввод с объяснением; ошибки показывают
+  локализованный код, «Повторить» и раскрываемую инструкцию. Язык — селект
+  (`auto`, 12 кодов и «Другой…»); provider фиксирован как
+  `openai-compatible`.
+- Проверка разрешена и для удалённого endpoint: это не отправка аудио. UI
+  явно пишет об этом, а `start_meeting` по-прежнему требует
+  `asr_cloud_consent`. Сохранение настроек не требует успешного probe, а
+  список моделей не сохраняется. Модели диаризации/ONNX Runtime и их
+  бандлинг — TASK-022; выбора ONNX-файлов в UI нет.
+
 ### Подсказка имени по обращениям (v0.2)
 
 - Детерминированный поиск обращений в репликах: «Person A, …», «спасибо,
@@ -933,6 +979,14 @@ cleanup; таймер монотонный, `now` — канонический R
   содержит имена файлов. Висячие ссылки и удалённый человек останавливают
   экспорт (`export_inconsistent`) вместо утечки или повреждения контракта
   (ADR 0010).
+- TASK-020b уточняет приватность: проверка списка моделей — metadata-only.
+  Она не отправляет аудио, не создаёт job, не пишет в SQLite/keychain и не
+  требует `asr_cloud_consent`, даже для удалённого endpoint. В логах,
+  `Debug` и ошибках нет URL, ключа и тела провайдера; UI получает только
+  стабильный код и локализованную инструкцию. Список моделей не сохраняется
+  и не кэшируется; согласие на отправку аудио по-прежнему проверяется в
+  `start_meeting`.
+
 - TASK-020 уточняет приватность: URL ASR виден только на экране настроек
   (`SettingsView.asr.baseUrl`, без credentials/query/fragment), API-ключ
   никогда не сериализуется и хранится только в OS keychain. Удалённый
@@ -1112,8 +1166,11 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 `transcript.md` на RU/EN, а также онбординг, экран настроек, keychain для
 ключа ASR, consent для удалённого endpoint, каталог локальных моделей, явную
 миграцию `active_model` с пересчётом профилей, retention preview/apply и
-периодический cleanup в worker. Следующий шаг — TASK-021 (автообновление и
-подпись); задание TASK-020 — `tasks/TASK-020-onboarding-settings-models.md`.
+периодический cleanup в worker, а также metadata-only проверка ASR-endpoint,
+селект реально доступных моделей, ручной fallback и селект языка из
+TASK-020b. Следующий шаг — TASK-021 (автообновление и подпись); задания
+TASK-020 и TASK-020b — `tasks/TASK-020-onboarding-settings-models.md` и
+`tasks/TASK-020b-asr-model-discovery.md`.
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
@@ -1130,7 +1187,7 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 | ID | Задача | Выход |
 |---|---|---|
 | TASK-020 | IMPL: онбординг, настройки, выбор моделей — DONE | `tasks/TASK-020-onboarding-settings-models.md`, первый запуск |
-| TASK-020b | IMPL: подключение ASR и выбор модели из доступных | `tasks/TASK-020b-asr-model-discovery.md`, `/models` probe и селект |
+| TASK-020b | IMPL: подключение ASR и выбор модели из доступных — DONE | `tasks/TASK-020b-asr-model-discovery.md`, `/models` probe и селект |
 | TASK-021 | IMPL: автообновление + подпись | обновления |
 | TASK-022 | IMPL: сборки трёх платформ + winget/brew | установка |
 | TASK-023 | QA: smoke на Win/macOS/Linux | чеклист |
@@ -1278,3 +1335,4 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 | 2026-12-05 | TASK-017: справочник людей (ADR 0008) — Rust `identity/people` (поиск по имени/алиасам без SQL `LIKE`, редактирование, merge по §7.4 с переносом алиасов, удаление по §7.5, `add_profile_for_cluster` с идемпотентностью по истории), репозиторные методы профилей/кластеров/истории, команды `list_people`/`get_person`/`update_person`/`merge_people`/`delete_person`/`add_speaker_profile`, вкладка «Люди» без роутера, `SpeakerView.profile_add`, RU/EN, тесты; merge/split кластеров, unmatch, экспорт и настройки не входили |
 | 2026-12-05 | TASK-018: управление кластерами (ADR 0009) — Rust `identity/clusters` (merge 2–16 кластеров, `prepare_split`/`apply_split`, unmatch по §7.3), `Diarizer::embed_ranges` с окнами и честным quality, `align::reassign_segments`, репозиторные методы supersede/relabel/insert/delete, команды `merge_speakers`/`split_speaker`/`unmatch_speaker`, `SpeakerView.turns` и `ClusterEditResult`, UI выбора/диалогов merge/split/unmatch, `refreshIfLoaded`, фильтрация `superseded` в повторе очереди, RU/EN и тесты; экспорт, настройки, undo и хранение сегментных эмбеддингов не входили |
 | 2026-12-06 | TASK-019: экспорт (ADR 0010) — Rust-модуль `export` собирает `transcript.json` v1 и детерминированный `transcript.md` из одного снимка БД, миграция v3 с `meetings.diarization_model`/`diarization_version` и запись провенанса в пайплайне, гейты `ready`/`meeting_busy`, исключение `superseded`, проверки ссылок/слов/моделей, атомарная запись пары файлов только под фиксированными именами, команда `export_meeting` с выбором каталога через `dialog:allow-open`, DTO `ExportResult`, кнопка «Экспорт» и RU/EN; импорт старых транскриптов, настройки, `tauri-plugin-fs`, `dialog:allow-save`, LLM и облако не входили |
+| 2026-12-06 | TASK-020b: подключение ASR и выбор модели — metadata-only `GET {base}/models` (без аудио, job, SQLite и keychain), безопасные коды `asr_probe_failed`/`asr_probe_unauthorized`/`asr_probe_unsupported`, селект реально доступных моделей с сохранением отсутствующей модели и ручным fallback, селект языка и обновлённый онбординг; remote probe разрешён без аудио-согласия, список моделей не сохраняется, бандлинг моделей — TASK-022 |

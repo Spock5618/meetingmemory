@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 
 import type {
+  AsrProbeInput,
   AsrSettingsInput,
   IdentitySettingsInput,
   ModelMigrationPreview,
@@ -18,6 +19,11 @@ export function saveAsrSettings(
   input: AsrSettingsInput,
 ): Promise<SettingsView> {
   return invoke<SettingsView>("save_asr_settings", { input });
+}
+
+/** Metadata-only `GET {base}/models`; never sends audio or saves the result. */
+export function probeAsrModels(input: AsrProbeInput): Promise<string[]> {
+  return invoke<string[]>("probe_asr_models", { input });
 }
 
 export function clearAsrApiKey(): Promise<SettingsView> {

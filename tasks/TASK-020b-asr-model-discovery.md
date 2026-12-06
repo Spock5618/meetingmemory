@@ -1,6 +1,6 @@
 # TASK-020b — IMPL: подключение ASR и выбор модели из доступных
 
-Status: TODO (задание создано 2026-12-06)
+Status: DONE (2026-12-06)
 Type: IMPL (проверка ASR-endpoint, `GET /models`, селект реально доступных
 моделей, ручной fallback и инструкции; без отправки аудио при проверке)
 Оценка: 2–3 дня
@@ -304,28 +304,28 @@ Frontend (Vitest + Testing Library, mock `invoke`):
 
 ## Definition of Done
 
-- [ ] Пользователь вводит endpoint, нажимает «Проверить подключение» и видит
+- [x] Пользователь вводит endpoint, нажимает «Проверить подключение» и видит
       модели, которые вернул сервер.
-- [ ] Модель выбирается селектом; сохранённая модель не теряется, даже если
+- [x] Модель выбирается селектом; сохранённая модель не теряется, даже если
       её нет в списке.
-- [ ] Если `/models` не поддерживается, доступен ручной ввод с объяснением.
-- [ ] Ошибки показываются стабильными кодами и понятной инструкцией.
-- [ ] Probe не отправляет аудио, не создаёт job, не пишет в SQLite/keychain.
-- [ ] Remote probe не требует аудио-согласия, но `start_meeting` по-прежнему
+- [x] Если `/models` не поддерживается, доступен ручной ввод с объяснением.
+- [x] Ошибки показываются стабильными кодами и понятной инструкцией.
+- [x] Probe не отправляет аудио, не создаёт job, не пишет в SQLite/keychain.
+- [x] Remote probe не требует аудио-согласия, но `start_meeting` по-прежнему
       требует его для удалённого ASR.
-- [ ] Язык выбирается из списка или вводится вручную.
-- [ ] Шаг диаризации объясняет, что модели будут включены в релиз; выбора
+- [x] Язык выбирается из списка или вводится вручную.
+- [x] Шаг диаризации объясняет, что модели будут включены в релиз; выбора
       ONNX-файлов нет.
-- [ ] RU/EN покрывают все новые строки; `npm run i18n:check` проходит.
-- [ ] Rust- и frontend-тесты покрывают endpoint/парсер/коды/состояния UI.
-- [ ] `npm run ci`, `cargo fmt --check`, `cargo clippy -D warnings`,
+- [x] RU/EN покрывают все новые строки; `npm run i18n:check` проходит.
+- [x] Rust- и frontend-тесты покрывают endpoint/парсер/коды/состояния UI.
+- [x] `npm run ci`, `cargo fmt --check`, `cargo clippy -D warnings`,
       `cargo check`, `cargo test`, `npm run tauri build -- --no-bundle`
       проходят.
-- [ ] `PROJECT.md`, ADR 0011, README EN/RU, CHANGELOG, AGENTS и этот файл
+- [x] `PROJECT.md`, ADR 0011, README EN/RU, CHANGELOG, AGENTS и этот файл
       обновлены.
-- [ ] В git нет реальных endpoint'ов, ключей, аудио, моделей, PII и
+- [x] В git нет реальных endpoint'ов, ключей, аудио, моделей, PII и
       абсолютных путей.
-- [ ] Сделан осмысленный коммит.
+- [x] Сделан осмысленный коммит.
 
 ## Проверка
 
@@ -379,6 +379,60 @@ git ls-files | grep -E '\.(wav|mp3|m4a|flac|ogg|mp4|mov|webm|onnx|sqlite|sqlite3
 4. Обновление онбординга и текста про диаризацию.
 5. Тесты backend/frontend; ручные проверки.
 6. PROJECT/ADR/README/CHANGELOG/AGENTS; полный CI и коммит.
+
+## Результат
+
+Реализовано:
+
+- `src-tauri/src/asr/probe.rs` — `AsrProbe` и `ProbeModels`, безопасный
+  `GET {base}/models` (redirects off, timeout 10 с, ответ ≤ 1 МиБ,
+  User-Agent, Bearer только при ключе), построение endpoint из base/full URL,
+  чистый `parse_models` с четырьмя форматами, санитизация/дедупликация/
+  сортировка/лимиты 200×128, маппинг 401/403 и 404/405, redacted `Debug`.
+- `AsrError::ProbeUnauthorized`/`ProbeUnsupported`; `UiErrorCode`
+  `asr_probe_failed`, `asr_probe_unauthorized`, `asr_probe_unsupported` и
+  `UiError::from_asr_probe` без URL/ключа/тела провайдера.
+- DTO `AsrProbeInput { baseUrl, apiKey }` (write-only), команда
+  `probe_asr_models` и сервис: ключ из input → keychain → env, без БД,
+  job'ов и записи в keychain. Команда зарегистрирована в `lib.rs`.
+- `AsrForm` переработан: фиксированный provider, кнопка проверки, состояния
+  `idle/checking/ok/failed/unsupported`, селект моделей, сохранение
+  отсутствующей модели с предупреждением, ручной fallback, локализованные
+  ошибки, «Повторить», раскрываемая инструкция, селект языка с «Другой…»,
+  `remoteProbeNotice`. Онбординг и настройки используют один компонент;
+  шаг моделей объясняет релизную поставку диаризации/ONNX Runtime.
+- RU/EN ключи, диагностика о несохранении списка, тесты backend/frontend.
+
+## Проверки
+
+Выполнено локально:
+
+```text
+npm run ci                         ok: lint, typecheck, 66 tests, i18n 385 keys, build
+cargo fmt --check                  ok
+cargo clippy --all-targets -- -D warnings  ok
+cargo check --all-targets          ok
+cargo test --all-targets           ok: 354 passed, 1 ignored
+npm run tauri build -- --no-bundle ok: release binary built
+```
+
+`cargo test probe` дополнительно подтверждает endpoint, парсер, лимиты,
+redacted `Debug`, маппинг кодов и HTTP `GET /models` без тела/аудио. В
+окружении проверки не было системных `-dev` пакетов GTK/WebKit, поэтому
+использован локальный `PKG_CONFIG_PATH`-стаб с runtime-библиотеками; код
+проекта и CI-команды не менялись.
+
+Ручные проверки с реальным локальным ASR-сервером (успешный probe, сервер без
+`/models`, неверный порт/ключ, remote без consent) не выполнялись: в
+репозитории нет endpoint'а, ключа и аудио, а реальные данные в git запрещены.
+Поведение покрыто HTTP-моком и тестами UI.
+
+## Handoff
+
+Следующая задача — TASK-021 (автообновление и подпись), затем TASK-022
+(сборки трёх платформ, бандлинг ONNX Runtime/моделей и ffmpeg). TASK-020b
+не меняет схему БД, каталог моделей, `start_meeting`-consent и формат
+экспорта; список моделей намеренно не кэшируется.
 
 ## Prompt для нового чата
 
