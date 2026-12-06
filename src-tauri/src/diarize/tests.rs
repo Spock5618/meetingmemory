@@ -269,6 +269,378 @@ fn real_models_smoke() {
     assert!(result.model.dim > 0);
 }
 
+/// UX-001 diagnostic (ignored, no product behaviour): drives segmentation,
+/// embedding and clustering step by step and emits span/cluster/similarity
+/// metrics as JSON. Only aggregates are printed; embeddings are not.
+///
+/// Environment: `ORT_DYLIB_PATH`, the two
+/// `MEETINGMEMORY_DIARIZATION_*_MODEL` paths, `MEETINGMEMORY_DIARIZATION_WAV`;
+/// optional `MEETINGMEMORY_DIAG_MANIFEST` (synthetic truth) and
+/// `MEETINGMEMORY_DIARIZATION_OUT` (JSON destination).
+#[test]
+#[ignore = "UX-001 diagnostics: requires ORT_DYLIB_PATH, local models and MEETINGMEMORY_DIARIZATION_WAV"]
+fn ux001_diagnostics() {
+    use std::collections::{BTreeMap, HashMap};
+    use std::path::Path;
+
+    fn stats(mut values: Vec<f64>) -> serde_json::Value {
+        if values.is_empty() {
+            return serde_json::json!({"count": 0});
+        }
+        values.sort_by(f64::total_cmp);
+        let pick = |q: f64| values[((values.len() - 1) as f64 * q).round() as usize];
+        serde_json::json!({
+            "count": values.len(),
+            "min": pick(0.0),
+            "p10": pick(0.1),
+            "p50": pick(0.5),
+            "p90": pick(0.9),
+            "max": pick(1.0),
+        })
+    }
+
+    let config = DiarizeConfig::from_env()
+        .expect("configuration")
+        .expect("MEETINGMEMORY_DIARIZATION_* variables must be set");
+    let wav = std::env::var("MEETINGMEMORY_DIARIZATION_WAV")
+        .expect("MEETINGMEMORY_DIARIZATION_WAV must be set");
+    let path = Path::new(&wav);
+    let fixture = path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned())
+        .unwrap_or_default();
+
+    // The ONNX Runtime environment is process-global, so build it once and
+    // drive the same steps `Diarizer::diarize` drives, with the same config.
+    let audio = super::wav::read_wav(path).expect("wav");
+    let duration_ms = audio.duration_ms();
+    let environment = super::onnx::environment().expect("ort");
+    let window_samples = super::wav::ms_to_samples(config.window_ms).max(1);
+    let mut segmenter = super::segment::OnnxSegmenter::new(
+        &environment,
+        &config.segmentation_model,
+        config.threads,
+        window_samples,
+    )
+    .expect("segmenter");
+    let segmentation_started = std::time::Instant::now();
+    let activity = super::segment::collect_activity(
+        &mut segmenter,
+        &audio,
+        config.window_ms,
+        config.shift_ms,
+        config.frame_step_ms,
+    )
+    .expect("activity");
+    drop(segmenter);
+    let segmentation_ms = segmentation_started.elapsed().as_millis() as u64;
+    let spans = super::segment::extract_segments(
+        &activity,
+        config.frame_step_ms,
+        config.activity_threshold,
+        config.max_gap_ms,
+        config.min_turn_ms,
+        config.max_overlap_ratio,
+    );
+    drop(activity);
+
+    let mut durations: Vec<f64> = spans.iter().map(|span| span.duration_ms() as f64).collect();
+    let span_stats = stats(durations.clone());
+    durations.sort_by(f64::total_cmp);
+    let count_shorter = |limit_ms: i64| {
+        spans
+            .iter()
+            .filter(|span| span.duration_ms() < limit_ms)
+            .count()
+    };
+
+    let mut embedder =
+        super::embed::OnnxEmbedder::new(&environment, &config.embedding_model, config.threads)
+            .expect("embedder");
+    let dim = embedder.dim();
+    let mut embeddings: Vec<Vec<f32>> = Vec::new();
+    let mut embedded_spans: Vec<usize> = Vec::new();
+    let mut embedding_norms: Vec<f64> = Vec::new();
+    for (index, span) in spans.iter().enumerate() {
+        if span.mixed || span.duration_ms() < config.min_embed_ms {
+            continue;
+        }
+        let start = super::wav::ms_to_samples(span.start_ms).min(audio.samples.len());
+        let end = super::wav::ms_to_samples(span.end_ms).min(audio.samples.len());
+        if end <= start {
+            continue;
+        }
+        let crop = super::wav::center_crop(&audio.samples[start..end], config.embed_window_ms);
+        let embedding = embedder.embed(&crop).expect("embed");
+        embedding_norms.push(
+            embedding
+                .iter()
+                .map(|value| f64::from(*value) * f64::from(*value))
+                .sum::<f64>()
+                .sqrt(),
+        );
+        embeddings.push(embedding);
+        embedded_spans.push(index);
+    }
+
+    let labels = super::cluster::agglomerative(&embeddings, config.cluster_threshold);
+    let mut official_embedder =
+        super::embed::OnnxEmbedder::new(&environment, &config.embedding_model, config.threads)
+            .expect("embedder");
+    let clustering_started = std::time::Instant::now();
+    let (turns, clusters) =
+        super::cluster::cluster_spans(&spans, &audio, &mut official_embedder, &config)
+            .expect("clusters");
+    let clustering_ms = clustering_started.elapsed().as_millis() as u64;
+    let mut by_label: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (position, label) in labels.iter().enumerate() {
+        by_label.entry(*label).or_default().push(position);
+    }
+
+    // What a different AHC threshold would do on the same embeddings.
+    let mut sweep = serde_json::Map::new();
+    for threshold in [0.4_f32, 0.5, 0.6, 0.7, 0.8] {
+        let labels = super::cluster::agglomerative(&embeddings, threshold);
+        let mut speech: BTreeMap<usize, i64> = BTreeMap::new();
+        for (position, label) in labels.iter().enumerate() {
+            *speech.entry(*label).or_insert(0) += spans[embedded_spans[position]].duration_ms();
+        }
+        let at_least = |limit: i64| speech.values().filter(|value| **value >= limit).count();
+        sweep.insert(
+            format!("{threshold:.1}"),
+            serde_json::json!({
+                "clusters": speech.len(),
+                "ge_10s": at_least(10_000),
+                "ge_30s": at_least(30_000),
+            }),
+        );
+    }
+
+    let mut within: Vec<f64> = Vec::new();
+    let mut consensus_gap: Vec<f64> = Vec::new();
+    let mut centroids: Vec<Vec<f32>> = Vec::new();
+    for members in by_label.values() {
+        let member_embeddings: Vec<Vec<f32>> = members
+            .iter()
+            .map(|position| embeddings[*position].clone())
+            .collect();
+        let member_weights: Vec<f64> = members
+            .iter()
+            .map(|position| spans[embedded_spans[*position]].duration_ms() as f64)
+            .collect();
+        let centroid = super::cluster::weighted_mean(&member_embeddings, &member_weights);
+        for (offset, left) in members.iter().enumerate() {
+            for right in &members[offset + 1..] {
+                within.push(f64::from(super::cluster::cosine(
+                    &embeddings[*left],
+                    &embeddings[*right],
+                )));
+                consensus_gap.push(f64::from(super::cluster::cosine(
+                    &embeddings[*left],
+                    &centroid,
+                )));
+            }
+        }
+        centroids.push(centroid);
+    }
+    let mut between: Vec<f64> = Vec::new();
+    for left in 0..centroids.len() {
+        for right in left + 1..centroids.len() {
+            between.push(f64::from(super::cluster::cosine(
+                &centroids[left],
+                &centroids[right],
+            )));
+        }
+    }
+
+    // Ground truth from the synthetic manifest: which TTS voice each span
+    // belongs to. Used only to split the pairwise distribution into
+    // same-voice and different-voice pairs and to label cluster purity.
+    let mut truth: Vec<(i64, i64, String)> = Vec::new();
+    let mut same_voice: Vec<f64> = Vec::new();
+    let mut different_voice: Vec<f64> = Vec::new();
+    let fixture_key = fixture.strip_suffix(".wav").unwrap_or(&fixture);
+    if let Ok(manifest_path) = std::env::var("MEETINGMEMORY_DIAG_MANIFEST")
+        && let Ok(text) = std::fs::read_to_string(manifest_path)
+        && let Ok(manifest) = serde_json::from_str::<serde_json::Value>(&text)
+        && let Some(entry) = manifest
+            .get("fixtures")
+            .and_then(|fixtures| fixtures.get(fixture_key))
+        && let Some(turns) = entry.get("turns").and_then(|turns| turns.as_array())
+    {
+        truth = turns
+            .iter()
+            .filter_map(|turn| {
+                Some((
+                    turn.get("start_ms")?.as_i64()?,
+                    turn.get("end_ms")?.as_i64()?,
+                    turn.get("voice")?.as_str()?.to_string(),
+                ))
+            })
+            .collect();
+        let voice_of: Vec<Option<String>> = embedded_spans
+            .iter()
+            .map(|index| {
+                let span = &spans[*index];
+                let mut best: Option<(i64, String)> = None;
+                for (start, end, voice) in &truth {
+                    let overlap = (*end).min(span.end_ms) - (*start).max(span.start_ms);
+                    if overlap > 0 && best.as_ref().is_none_or(|(value, _)| overlap > *value) {
+                        best = Some((overlap, voice.clone()));
+                    }
+                }
+                best.map(|(_, voice)| voice)
+            })
+            .collect();
+        for left in 0..embeddings.len() {
+            for right in left + 1..embeddings.len() {
+                let Some(left_voice) = &voice_of[left] else {
+                    continue;
+                };
+                let Some(right_voice) = &voice_of[right] else {
+                    continue;
+                };
+                let score = f64::from(super::cluster::cosine(
+                    &embeddings[left],
+                    &embeddings[right],
+                ));
+                if left_voice == right_voice {
+                    same_voice.push(score);
+                } else {
+                    different_voice.push(score);
+                }
+            }
+        }
+    }
+
+    let mut cluster_rows = Vec::new();
+    let mut singleton_clusters = 0_usize;
+    let mut short_clusters = 0_usize;
+    let mut tiny_clusters = 0_usize;
+    let mut main_clusters = 0_usize;
+    let mut cluster_norms: HashMap<String, f64> = HashMap::new();
+    for cluster in &clusters {
+        if cluster.samples == 1 {
+            singleton_clusters += 1;
+        }
+        if cluster.speech_ms < 10_000 {
+            tiny_clusters += 1;
+        }
+        if cluster.speech_ms < 30_000 {
+            short_clusters += 1;
+        } else {
+            main_clusters += 1;
+        }
+        let norm = cluster
+            .embedding
+            .iter()
+            .map(|value| f64::from(*value) * f64::from(*value))
+            .sum::<f64>()
+            .sqrt();
+        cluster_norms.insert(cluster.local_label.clone(), norm);
+        let mut per_voice: BTreeMap<&str, i64> = BTreeMap::new();
+        let mut total_ms = 0_i64;
+        for range in &cluster.turns {
+            total_ms += range.end_ms - range.start_ms;
+            for (start, end, voice) in &truth {
+                let overlap = (*end).min(range.end_ms) - (*start).max(range.start_ms);
+                if overlap > 0 {
+                    *per_voice.entry(voice.as_str()).or_insert(0) += overlap;
+                }
+            }
+        }
+        let dominant = per_voice
+            .iter()
+            .max_by_key(|(_, milliseconds)| **milliseconds)
+            .map(|(voice, milliseconds)| {
+                (
+                    (*voice).to_string(),
+                    if total_ms > 0 {
+                        *milliseconds as f64 / total_ms as f64
+                    } else {
+                        0.0
+                    },
+                )
+            });
+        cluster_rows.push(serde_json::json!({
+            "label": cluster.local_label,
+            "speech_ms": cluster.speech_ms,
+            "samples": cluster.samples,
+            "quality": cluster.quality,
+            "dim": cluster.dim,
+            "norm": norm,
+            "turns": cluster.turns.len(),
+            "first_turn_ms": cluster.turns.first().map(|turn| turn.start_ms),
+            "dominant_voice": dominant.as_ref().map(|(voice, _)| voice.clone()),
+            "voice_purity": dominant.as_ref().map(|(_, purity)| *purity),
+        }));
+    }
+
+    let report = serde_json::json!({
+        "fixture": fixture,
+        "duration_ms": duration_ms,
+        "dim": dim,
+        "embedder_dim": dim,
+        "official": {
+            "segments": spans.len(),
+            "clusters": clusters.len(),
+            "turns": turns.len(),
+            "segmentation_ms": segmentation_ms,
+            "clustering_ms": clustering_ms,
+        },
+        "spans": {
+            "count": spans.len(),
+            "duration_ms": span_stats,
+            "lt_300ms": count_shorter(300),
+            "lt_500ms": count_shorter(500),
+            "lt_800ms": count_shorter(800),
+            "lt_1000ms": count_shorter(1_000),
+            "mixed": spans.iter().filter(|span| span.mixed).count(),
+            "overlap_gt_zero": spans.iter().filter(|span| span.overlap > 0.0).count(),
+            "embedded": embeddings.len(),
+            "fallback_candidates": spans
+                .iter()
+                .filter(|span| span.duration_ms() >= 400 && (span.mixed || span.duration_ms() < config.min_embed_ms))
+                .count(),
+        },
+        "clusters": cluster_rows,
+        "cluster_stats": {
+            "total": clusters.len(),
+            "singletons": singleton_clusters,
+            "speech_lt_10s": tiny_clusters,
+            "speech_lt_30s": short_clusters,
+            "speech_ge_30s": main_clusters,
+            "ahc_raw_clusters": by_label.len(),
+        },
+        "threshold_sweep": sweep,
+        "similarity": {
+            "within_cluster_pairs": stats(within),
+            "segment_to_centroid": stats(consensus_gap),
+            "between_centroids": stats(between),
+            "same_voice_pairs": stats(same_voice),
+            "different_voice_pairs": stats(different_voice),
+        },
+        "embedding_norms": stats(embedding_norms),
+        "cluster_norms": cluster_norms,
+        "thresholds": {
+            "cluster_threshold": config.cluster_threshold,
+            "min_embed_ms": config.min_embed_ms,
+            "min_turn_ms": config.min_turn_ms,
+            "max_overlap_ratio": config.max_overlap_ratio,
+            "assign_threshold": config.assign_threshold,
+            "activity_threshold": config.activity_threshold,
+        },
+    });
+
+    let document = serde_json::to_string_pretty(&report).expect("json");
+    if let Ok(output) = std::env::var("MEETINGMEMORY_DIARIZATION_OUT") {
+        std::fs::write(output, document.as_bytes()).expect("write diagnostics");
+    }
+    println!("{document}");
+
+    assert!(dim > 0);
+}
+
 #[test]
 fn turn_windows_cover_the_turn_without_overlap() {
     use crate::db::models::TimeRange;
