@@ -53,6 +53,17 @@ audio
 - Не требует аккаунта.
 - Не пытается быть «лучшим ASR» — провайдер заменяем.
 
+### Платная модель не рассматривается
+
+В приложении не будет платных функций, подписок, тарифов, платных версий,
+аккаунтов, биллинга и шлюзов оплаты — ни в v0.1, ни позже. Все функции
+бесплатны.
+
+«Подписка» в обсуждениях — только внешняя подписка пользователя на
+Codex/Claude/другого агента. Приложение её не продаёт, не проверяет и не
+проксирует. Пользователь может подключить свой API-ключ или локальную
+модель — это его прямые отношения с провайдером, вне приложения.
+
 ---
 
 ## 2. Границы со старым проектом
@@ -1122,7 +1133,7 @@ TASK-022 бандлит ONNX Runtime 1.22 и две базовые модели,
   relink. Модели и ORT версионируются и хешируются в
   `packaging/runtime-assets.json`.
 - `cargo deny` + аудит npm-лицензий в CI.
-- Contribution: **DCO**. CLA — только если появится платная версия.
+- Contribution: **DCO**. CLA не планируется: платных версий не будет.
 
 ### CI/CD
 
@@ -1371,7 +1382,7 @@ TASK-021, TASK-022 и TASK-022b —
 | 2026-12-03 | Экспорт v0.1: Markdown + JSON |
 | 2026-12-03 | Интерфейс и документация: RU + EN |
 | 2026-12-03 | Распространение: GitHub Releases + автообновление, затем winget/brew |
-| 2026-12-03 | Contribution: **DCO**; CLA только при платной версии |
+| 2026-12-03 | Contribution: **DCO**; CLA не планируется — платных версий не будет |
 | 2026-12-03 | **Ядро продукта — сквозная идентификация спикеров, а не выбор ASR-провайдера** |
 | 2026-12-03 | Диаризация и эмбеддинги — локальные и свои; ASR — заменяемый |
 | 2026-12-03 | Анализ (саммари, решения, задачи) — не в MVP; данные отдаются агентам |
@@ -1401,4 +1412,5 @@ TASK-021, TASK-022 и TASK-022b —
 | 2026-12-06 | TASK-020b: подключение ASR и выбор модели — metadata-only `GET {base}/models` (без аудио, job, SQLite и keychain), безопасные коды `asr_probe_failed`/`asr_probe_unauthorized`/`asr_probe_unsupported`, селект реально доступных моделей с сохранением отсутствующей модели и ручным fallback, селект языка и обновлённый онбординг; remote probe разрешён без аудио-согласия, список моделей не сохраняется, бандлинг моделей — TASK-022 |
 | 2026-12-06 | TASK-022: манифест runtime-ресурсов с HTTPS/SHA-256, безопасная распаковка, бандлинг ORT 1.22 (macOS frameworks) и базовых моделей, static LGPL ffmpeg/ffprobe, явная загрузка CAM++/ERes2NetV2 с Channel-прогрессом и отменой, пять платформ и `linux-aarch64` в `latest.json`, winget/Homebrew из реальных артефактов; без Windows arm64/universal, статического ORT и автозагрузки |
 | 2026-12-06 | TASK-022b (Linux x64): prefixed `externalBin` подтверждён в AppImage/`.deb` (нет `/usr/bin/ffmpeg`), модели/ORT/build-info внутри, импорт wav/mp3/m4a/mp4/mov/webm бандленным ffmpeg; исправлена утечка локального build-пути в `configuration`/datadir/`config.mak` (`--prefix=/usr` + `DESTDIR`, проверка в build и `--check`), добавлены LGPL relink-архивы и `check-release --relink`; Windows/macOS/arm64, `latest.json`, подпись и winget/brew остаются |
+| 2026-12-06 | Решение: в приложении не будет платных функций, подписок, тарифов, аккаунтов, биллинга и шлюзов оплаты — ни в v0.1, ни позже. «Подписка» — только внешняя подписка пользователя на Codex/Claude, которая подключается через агента/MCP; приложение её не продаёт и не проксирует |
 | 2026-12-06 | TASK-021: автообновление и подпись — официальные `tauri-plugin-updater`/`tauri-plugin-process` (Rust + JS), capabilities `updater:allow-check`/`updater:allow-download-and-install`/`process:allow-restart`, `bundle.createUpdaterArtifacts`, публичный minisign-ключ и GitHub `latest.json`, feature `updates` с баннером/прогрессом/настройками, автопроверка только в production, stable-коды без raw-текста и plain-text release notes, `scripts/check-version.mjs` и `npm run version:check`, tag-only release workflow с draft-релизом, `.sig` и четырьмя платформами, опциональные macOS/Windows signing-хуки, `docs/releasing.md`; приватный ключ только в GitHub secrets, бандлинг/arm64/winget/brew — TASK-022 |

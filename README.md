@@ -12,6 +12,9 @@ structured transcripts where the same person keeps the same speaker ID across
 every recording. Transcription is treated as a replaceable commodity; the
 product value is the local speaker registry and matching layer behind it.
 
+MeetingMemory is free software: there are no paid tiers, subscriptions,
+accounts, billing or feature gates, and none are planned.
+
 > **Status: early pre-release.** There is no published release yet. The
 > application shell, the local SQLite v1 schema with repositories, the Rust
 > audio import/normalization module, the OpenAI-compatible ASR adapter, the
