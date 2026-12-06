@@ -6,8 +6,93 @@
 ## Предпосылки
 
 Считаются выполненными: TASK-007–TASK-022, включая TASK-020b и TASK-021.
+TASK-022c (локальный Whisper) и TASK-022g (ONNX Runtime 1.23.2) — DONE.
 TASK-022b — PAUSED, возобновляется после TASK-022f. Если это не так,
 остановись и сверься с `AGENTS.md`.
+
+## Handoff — с чего продолжить (2026-12-06)
+
+Состояние: ветка `main`, коммит `9161d4d`, **48 коммитов впереди
+`origin/main`, ничего не запушено**. CI на `main` зелёный (`npm run ci`, 127
+frontend-тестов, 414 Rust-тестов, `assets:verify`). Рабочее дерево чистое.
+
+Закрыто на этой сессии: `TASK-022c`, `TASK-022g`, `UX-001` (P0).
+
+### Следующая задача — UX-010 (P1)
+
+Задание готово: `tasks/UX-010-speaker-count-like-original.md`. Работа не
+начата, статус `NEW`.
+
+```bash
+git checkout -b ux/speaker-count
+```
+
+Решения, которые уже приняты и не пересматриваются:
+
+- **не** поднимать порог AHC `cluster_threshold = 0.5` — диагностика UX-001
+  показала, что 0.6 уже смешивает разных людей (3→2, 4→3);
+- короткие кластеры приклеивать к ближайшему основному по сходству
+  центроидов, с порогом **и** отрывом от второго кандидата; только «ничьё»
+  уходит в `SPK_UNKNOWN`;
+- пост-слияние основных кластеров с очень высоким сходством — чтобы убрать
+  фрагменты 10–14 с;
+- подсказка «сколько было человек» (аналог `min_speakers`/`max_speakers` в
+  pyannote) — опционально, отдельным решением.
+
+Ориентир: оригинальный проект `~/projects/meeting-worker` использует
+`pyannote/speaker-diarization-community-1` целиком (только чтение, не менять).
+
+### После UX-010
+
+1. `UX-009` — переобработка и удаление встречи с вопросом «удалить
+   эмбеддинги спикеров?» (`tasks/UX-009-reprocess-delete-meeting.md`).
+2. `UX-002` — именование через «Люди» с применением имени к прошлым записям.
+3. `UX-003`, `UX-004`/`UX-008`, `UX-005`, `UX-006`, `UX-007`.
+4. Затем `TASK-022d`…`TASK-022f`, `TASK-022b`, `TASK-023`, `TASK-024`.
+
+### Как проверять изменения
+
+```bash
+# приложение (подставляет движок Whisper и ORT 1.23.2)
+pkill -f 'tauri dev'; pkill -f 'target/debug/meetingmemory'
+npm run dev:local
+
+# автопроверки
+npm run ci
+cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+cargo test --manifest-path src-tauri/Cargo.toml --all-targets
+npm run assets:verify
+
+# smoke диаризации на синтетике (ORT 1.23.2)
+ORT_DYLIB_PATH=$PWD/src-tauri/resources/ort/libonnxruntime.so \
+MEETINGMEMORY_DIARIZATION_SEGMENTATION_MODEL=$PWD/src-tauri/resources/models/pyannote-segmentation-3.0.onnx \
+MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL=$PWD/src-tauri/resources/models/wespeaker-resnet34-lm.onnx \
+MEETINGMEMORY_DIARIZATION_WAV=<синтетический wav> \
+cargo test --manifest-path src-tauri/Cargo.toml --lib real_models_smoke -- --ignored --nocapture
+
+# smoke Whisper
+MEETINGMEMORY_WHISPER=$PWD/src-tauri/binaries/meetingmemory-whisper-x86_64-unknown-linux-gnu \
+MEETINGMEMORY_WHISPER_SMOKE_MODEL=<app_data>/models/asr/whisper-small.bin \
+MEETINGMEMORY_WHISPER_SMOKE_AUDIO=<wav> \
+cargo test --manifest-path src-tauri/Cargo.toml --lib real_engine_smoke -- --ignored --nocapture
+```
+
+### Известные ограничения, о которых помнить
+
+- Нет переобработки встречи (появится в UX-009): эффект любой правки
+  диаризации виден только после **повторного импорта** файла; старая встреча
+  не пересчитывается.
+- Гейт UX-001 сворачивает кластеры с речью `< 10 с` (`min_speech_match_ms`);
+  участник, сказавший меньше, попадает в «Другие голоса».
+- Проверка на реальной записи (только агрегаты, локально): 47 минут, 802
+  turn'а, **69 кластеров**; 4 крупных (797/738/584/457 с) — 4 реальных
+  человека; 53 фрагмента по 1–5 с, 2 по 10–14 с. После гейта ~8 строк.
+- Отложенные minor: ручные backend-команды (`identity/manual.rs`) формально
+  допускают `SPK_UNKNOWN` (через UI недостижимо); прогресс 5% минутами
+  (UX-007).
+- Утечки: аудио, модели, эмбеддинги, БД и абсолютные пути в git не попадают;
+  `assets:verify` ловит runtime-бинарники, полный `repo:check` — в планах.
 
 ## Очередь
 
