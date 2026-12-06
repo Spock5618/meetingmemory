@@ -4,6 +4,7 @@ pub mod error;
 pub mod manual;
 pub mod matching;
 pub mod math;
+pub mod migration;
 pub mod people;
 pub mod registry;
 

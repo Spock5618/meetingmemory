@@ -8,14 +8,29 @@ pub mod export;
 pub mod identity;
 pub mod queue;
 pub mod retention;
+pub mod runtime;
+pub mod settings;
 pub mod worker;
+
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use tauri::Manager;
 
-use crate::asr::{AsrClient, AsrConfig};
 use crate::audio::AudioImporter;
 use crate::db::Database;
-use crate::diarize::{DiarizeConfig, Diarizer};
+use crate::runtime::Runtime;
+use crate::settings::{
+    AppSettings, EnvSettings, KeyringSecretStore, ModelResolution, SecretStore, models,
+};
+
+/// Filesystem locations needed by settings and model resolution. Paths never
+/// leave Rust through a DTO.
+#[derive(Debug, Clone)]
+pub struct AppPaths {
+    pub app_data: PathBuf,
+    pub resource: Option<PathBuf>,
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -23,6 +38,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let data_dir = app.path().app_data_dir()?;
+            let resource_dir = app.path().resource_dir().ok();
+            let paths = AppPaths {
+                app_data: data_dir.clone(),
+                resource: resource_dir,
+            };
+
             let database = Database::open(data_dir.join("meetingmemory.sqlite3"))?;
             let audio = AudioImporter::new(data_dir);
             let now = queue::now_rfc3339();
@@ -30,12 +51,30 @@ pub fn run() {
             if let Err(error) = retention::cleanup(&database, &audio.audio_dir(), &now) {
                 eprintln!("audio retention cleanup skipped: {error}");
             }
+
+            let secret_store: Arc<dyn SecretStore> = Arc::new(KeyringSecretStore::new());
+            let env = EnvSettings::from_process();
+            let settings = AppSettings::load(&database, secret_store.as_ref(), &env)
+                .unwrap_or_else(|error| {
+                    // Invalid values are already handled inside the settings
+                    // layer; this is a last-resort guard so a malformed row
+                    // cannot prevent the app from opening.
+                    eprintln!("settings unavailable: {error}");
+                    AppSettings::fallback()
+                });
+            let models: ModelResolution = models::resolve(
+                settings.active_model.as_ref(),
+                &env,
+                &paths.app_data,
+                paths.resource.as_deref(),
+            );
+            let runtime = Runtime::build(&settings, &models, secret_store.as_ref(), &env);
+
             app.manage(database);
             app.manage(audio);
-            let asr = AsrConfig::from_env()?.map(AsrClient::new).transpose()?;
-            app.manage(asr);
-            let diarizer = DiarizeConfig::from_env()?.map(Diarizer::new).transpose()?;
-            app.manage(diarizer);
+            app.manage(paths);
+            app.manage(secret_store);
+            app.manage(runtime);
             let worker = worker::Worker::spawn(app.handle().clone())?;
             app.manage(worker);
             Ok(())
@@ -56,6 +95,16 @@ pub fn run() {
             commands::unmatch_speaker,
             commands::search_people,
             commands::runtime_status,
+            commands::get_settings,
+            commands::save_asr_settings,
+            commands::clear_asr_api_key,
+            commands::save_audio_retention,
+            commands::preview_retention_change,
+            commands::apply_retention_to_existing,
+            commands::save_identity_settings,
+            commands::set_onboarding_completed,
+            commands::get_model_migration_preview,
+            commands::migrate_embedding_model,
             commands::list_people,
             commands::get_person,
             commands::update_person,

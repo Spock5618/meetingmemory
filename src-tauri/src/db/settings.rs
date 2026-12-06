@@ -8,11 +8,43 @@ use crate::retention::MAX_AUDIO_RETENTION_DAYS;
 
 const ACTIVE_MODEL_KEY: &str = "active_model";
 const AUDIO_RETENTION_DAYS_KEY: &str = "audio_retention_days";
+const ONBOARDING_COMPLETED_KEY: &str = "onboarding_completed";
 
 /// Reader and writer for the `settings` key/value table.
 pub struct SettingsRepo;
 
 impl SettingsRepo {
+    /// Read and decode one JSON setting. A missing row is `None`; malformed
+    /// JSON is rejected instead of being silently ignored.
+    pub(crate) fn read_json<T: DeserializeOwned>(
+        conn: &Connection,
+        key: &str,
+    ) -> DbResult<Option<T>> {
+        read_setting(conn, key)
+    }
+
+    /// Write one JSON setting. Keys follow the same length limit as the schema.
+    pub(crate) fn write_json<T: serde::Serialize + ?Sized>(
+        conn: &Connection,
+        key: &str,
+        value: &T,
+    ) -> DbResult<()> {
+        if key.is_empty() || key.len() > 64 {
+            return Err(DbError::invalid("setting key must be 1-64 characters long"));
+        }
+        write_setting(conn, key, value)
+    }
+
+    /// Whether the first-run onboarding was completed. A missing key means
+    /// `false`.
+    pub fn onboarding_completed(conn: &Connection) -> DbResult<bool> {
+        Ok(read_setting(conn, ONBOARDING_COMPLETED_KEY)?.unwrap_or(false))
+    }
+
+    pub fn set_onboarding_completed(conn: &Connection, completed: bool) -> DbResult<()> {
+        write_setting(conn, ONBOARDING_COMPLETED_KEY, &completed)
+    }
+
     /// Read identity thresholds. Missing keys fall back to the documented
     /// defaults; malformed values are rejected instead of silently ignored.
     pub fn identity_settings(conn: &Connection) -> DbResult<IdentitySettings> {

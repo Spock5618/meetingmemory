@@ -113,6 +113,8 @@ audio
 - **Rust** — тяжёлые локальные вычисления: ONNX-инференс, аудио, импорт
   через системные `ffmpeg`/`ffprobe` (LGPL-сборка; упаковка — TASK-022).
 - **ONNX Runtime** — диаризация и эмбеддинги (кандидат; финал — после TASK-001).
+- **OS keychain** через `keyring` — только API-ключ ASR (TASK-020); настройки и
+  эмбеддинги остаются в SQLite.
 
 ### Слои
 
@@ -130,15 +132,17 @@ UI (React)
             ├─ export/      transcript.json v1 → transcript.md (Rust, ADR 0010)
             ├─ queue/       jobs, прогресс, ретраи (Rust, ADR 0004)
             ├─ retention/   дедлайны аудио и cleanup (Rust, ADR 0005)
+            ├─ settings/    настройки, keychain, каталог моделей (ADR 0011)
+            ├─ runtime.rs   управляемый ASR/диаризатор без перезапуска
             ├─ commands/    безопасные DTO и Tauri-команды (ADR 0006)
-            ├─ worker/      фоновый поток queue::run_next (ADR 0006)
-            └─ keychain/    ключи (если облако)
+            └─ worker/      фоновый поток queue::run_next и retention (ADR 0006)
 ```
 
 Правило: бизнес-логика — в `core`, без импортов Tauri. Тяжёлое — в Rust.
-`identity`, `align`, `queue` и `export` в v1 — исключения, зафиксированные ADR
-0002, 0003, 0004 и 0010: они пишут в SQLite, читают `words_json` или строят
-внешний контракт и нужны фоновому пайплайну, поэтому живут в Rust.
+`identity`, `align`, `queue`, `export` и `settings` в v1 — исключения,
+зафиксированные ADR 0002, 0003, 0004, 0010 и 0011: они пишут в SQLite,
+читают `words_json`, работают с keychain/моделями или строят внешний контракт
+и нужны фоновому пайплайну, поэтому живут в Rust.
 `src/core/align` и `src/core/render` не создаются: Markdown для экспорта
 рендерится из того же Rust-снимка, что и JSON.
 
@@ -420,6 +424,21 @@ frontend не попадают. Спикеры сортируются по пе�
 `export_directory_invalid`, `export_write_failed`, `export_inconsistent`;
 `UiError` остаётся `{ code }`.
 
+С TASK-020 `settings` дополнительно хранит `onboarding_completed`,
+`asr_provider`, `asr_base_url`, `asr_model`, `asr_language` и
+`asr_cloud_consent`; API-ключ в SQLite не пишется и живёт только в OS keychain.
+`SettingsView` отдаёт URL ASR (без credentials/query/fragment), `apiKeySet`,
+источник (`database`/`environment`/`none`), режим (`local`/`remote`/
+`not_configured`), retention, пороги идентичности, каталог моделей без путей и
+диагностику. `RuntimeStatus` расширен `asrMode`, `asrConsentRequired`,
+`activeEmbeddingModel`, `modelsReady`, `migrating`, `staleProfiles`,
+`onboardingCompleted`, `asrError` и `diarizerError`. Ключ не попадает ни в
+один DTO, `Debug`, лог или ошибку. Новые коды ошибок — `invalid_asr_config`,
+`asr_consent_required`, `secret_store_unavailable`, `model_unavailable`,
+`model_not_installed`, `model_incompatible`, `model_migration_busy`,
+`model_migration_failed`, `invalid_retention_days`,
+`invalid_identity_settings`, `model_already_active`.
+
 ### `transcript.json` (v1)
 
 Схема: `docs/schemas/transcript.schema.json`, пример:
@@ -551,7 +570,7 @@ LLM.
   `ORT_DYLIB_PATH`); модели задаются путями
   `MEETINGMEMORY_DIARIZATION_SEGMENTATION_MODEL` и
   `MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL`. Ничего не скачивается и не
-  бандлится: упаковка — TASK-020/TASK-022.
+  бандлится: каталог выбора добавлен в TASK-020, упаковка — TASK-022.
 - Модуль не пишет в БД, не матчит профили и не выравнивает слова; это
   TASK-011/TASK-012.
 
@@ -826,6 +845,43 @@ Tauri-команд, UI и постоянного фонового цикла н�
   разрешённый `dialog:allow-open`, локализованные успех и ошибки, сброс
   сообщения при смене встречи. Новых зависимостей и прав нет.
 
+### Настройки, runtime и миграция моделей (TASK-020)
+
+`settings` в Rust — единственный источник истины. Сохранение ASR сначала
+валидирует endpoint/provider/model/language, обновляет keychain, строит новый
+`AsrClient` и только затем пишет БД и меняет `Runtime`; при ошибке старое
+состояние остаётся. Worker берёт `Arc<AsrClient>`/`Arc<Diarizer>` из runtime на
+каждую итерацию, поэтому новые настройки применяются к следующему job без
+перезапуска. `setup` собирает runtime best-effort и не падает на невалидной
+конфигурации.
+
+Удалённый ASR (не-loopback host) допускается только по `https` и требует
+`asr_cloud_consent`. `start_meeting` возвращает `asr_consent_required`, пока
+согласие не дано; отзыв согласия отменяет pending/running/retry-waiting job'ы.
+UI различает `local`, `remote` и `not_configured`; футер и баннер не утверждают
+«всё локально» при удалённом endpoint.
+
+Каталог моделей фиксирован: pyannote segmentation-3.0 и три совместимых
+эмбеддинга (WeSpeaker ResNet34-LM 256, CAM++ 512, ERes2NetV2 192). Пути ищутся
+в env → app data `models/` → resources; symlink, каталог и пустой файл
+отбрасываются; во frontend уходят только id, подпись, версия, dim, лицензия,
+`installed`, `compatible` и размер. Модели не скачиваются и не бандлятся —
+это TASK-022.
+
+Смена `active_model` — явная миграция после preview. Она проверяет отсутствие
+активных job'ов, берёт эксклюзивную блокировку пайплайна, пишет `active_model`
+и `model_migration`, переводит активные профили другой тройки в `stale`,
+пересчитывает доступные профили через `Diarizer::embed_ranges` и пишет
+историю. Профили с подтверждённо отсутствующим аудио архивируются только по
+флагу `archiveMissingAudio`; кластеры, `segments` и старые связи не
+переписываются. Повторный запуск идемпотентен.
+
+Retention: сохранение `audio_retention_days` не удаляет файлы. Preview/apply
+пересчитывает дедлайны (`old_deadline − old_days + new_days`, база — `now` при
+отключённом retention), `0` очищает дедлайн, busy-встречи пропускаются, после
+apply выполняется один cleanup. Worker раз в 6 часов при простое вызывает
+cleanup; таймер монотонный, `now` — канонический RFC 3339.
+
 ### Подсказка имени по обращениям (v0.2)
 
 - Детерминированный поиск обращений в репликах: «Person A, …», «спасибо,
@@ -877,6 +933,14 @@ Tauri-команд, UI и постоянного фонового цикла н�
   содержит имена файлов. Висячие ссылки и удалённый человек останавливают
   экспорт (`export_inconsistent`) вместо утечки или повреждения контракта
   (ADR 0010).
+- TASK-020 уточняет приватность: URL ASR виден только на экране настроек
+  (`SettingsView.asr.baseUrl`, без credentials/query/fragment), API-ключ
+  никогда не сериализуется и хранится только в OS keychain. Удалённый
+  endpoint требует явного согласия; пока его нет, запуск возвращает
+  `asr_consent_required`, а отзыв согласия отменяет активные job'ы. Футер и
+  баннер показывают local/remote/not configured. Каталог моделей не отдаёт
+  абсолютные пути и имена файлов, а миграция не раскрывает эмбеддинги
+  (ADR 0011).
 
 ---
 
@@ -1045,8 +1109,11 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 людей с алиасами, merge, удалением и дополнительным голосовым профилем,
 ручное управление кластерами (merge, split с пересчётом эмбеддингов из аудио
 и отмена матча), а также экспорт `transcript.json` v1 и детерминированного
-`transcript.md` на RU/EN. Следующий шаг — TASK-020 (настройки и модели);
-задание будет создано отдельно.
+`transcript.md` на RU/EN, а также онбординг, экран настроек, keychain для
+ключа ASR, consent для удалённого endpoint, каталог локальных моделей, явную
+миграцию `active_model` с пересчётом профилей, retention preview/apply и
+периодический cleanup в worker. Следующий шаг — TASK-021 (автообновление и
+подпись); задание TASK-020 — `tasks/TASK-020-onboarding-settings-models.md`.
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
@@ -1062,7 +1129,7 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 
 | ID | Задача | Выход |
 |---|---|---|
-| TASK-020 | IMPL: онбординг, настройки, выбор моделей | первый запуск |
+| TASK-020 | IMPL: онбординг, настройки, выбор моделей — DONE | `tasks/TASK-020-onboarding-settings-models.md`, первый запуск |
 | TASK-021 | IMPL: автообновление + подпись | обновления |
 | TASK-022 | IMPL: сборки трёх платформ + winget/brew | установка |
 | TASK-023 | QA: smoke на Win/macOS/Linux | чеклист |
@@ -1127,8 +1194,10 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
    базовые модели (pyannote-segmentation-3.0 + WeSpeaker ResNet34-LM, ~32.5 МБ)
    бандлятся в инсталлятор — офлайн-первый-запуск важнее размера. Альтернативные
    модели (CAM++, ERes2NetV2) скачиваются по запросу с проверкой SHA-256 и
-   показом лицензии. Оба варианта легальны (ADR 0001 §9). В TASK-010 модели
-   ещё не бандлятся: модуль читает их по env-путям; упаковка — TASK-020/022.
+   показом лицензии. Оба варианта легальны (ADR 0001 §9). TASK-020 добавил
+   каталог трёх совместимых эмбеддингов, поиск файлов в env/app data/resources
+   и явную миграцию модели, но по-прежнему ничего не скачивает и не бандлит;
+   загрузка, проверка SHA-256 и упаковка — TASK-022.
 3. **Минимальное железо.** Нужен ли режим «CPU only» как первый класс или GPU
    желателен?
 4. **Порог уверенности:** закрыт для v1: `score ≥ 0.80`, `margin ≥ 0.10`,
@@ -1173,6 +1242,11 @@ ASR-адаптер, локальная диаризация, Rust-матчинг
 | 2026-12-03 | Данные и ключи — локально, ключи в OS keychain |
 | 2026-12-03 | Лицензия AGPL-3.0 |
 | 2026-12-03 | Платформы v0.1: Windows, macOS, Linux |
+| 2026-12-06 | TASK-020: настройки в SQLite, ключ ASR только в OS keychain, env — fallback |
+| 2026-12-06 | TASK-020: удалённый ASR требует явного consent; режим local/remote виден в UI |
+| 2026-12-06 | TASK-020: управляемый Runtime применяет настройки без перезапуска |
+| 2026-12-06 | TASK-020: фиксированный каталог моделей, смена `active_model` — явная миграция со stale-профилями и пересчётом из аудио |
+| 2026-12-06 | TASK-020: retention preview/apply и cleanup раз в 6 часов в worker; скачивание и бандлинг моделей — TASK-022 |
 | 2026-12-03 | Экспорт v0.1: Markdown + JSON |
 | 2026-12-03 | Интерфейс и документация: RU + EN |
 | 2026-12-03 | Распространение: GitHub Releases + автообновление, затем winget/brew |

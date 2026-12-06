@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::db::models::{JobStatus, MeetingStatus, ProfileStatus, SpeakerStatus};
+use crate::settings::{AsrMode, SettingsSource};
 
 /// One row of the meeting list.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -163,8 +164,154 @@ pub struct ClusterEditResult {
 pub struct RuntimeStatus {
     pub asr_configured: bool,
     pub diarizer_configured: bool,
+    pub asr_mode: AsrMode,
+    pub asr_consent_required: bool,
+    pub active_embedding_model: Option<String>,
+    pub models_ready: bool,
+    pub migrating: bool,
+    pub stale_profiles: i64,
     pub audio_retention_days: u32,
+    pub onboarding_completed: bool,
+    pub asr_error: Option<String>,
+    pub diarizer_error: Option<String>,
     pub app_version: String,
+}
+
+/// Location of the effective ASR configuration.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SettingsView {
+    pub onboarding_completed: bool,
+    pub asr: AsrSettingsView,
+    pub retention: RetentionSettingsView,
+    pub identity: IdentitySettingsView,
+    pub models: ModelsView,
+    pub diagnostics: DiagnosticsView,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AsrSettingsView {
+    pub provider: String,
+    pub base_url: Option<String>,
+    pub model: Option<String>,
+    pub language: Option<String>,
+    pub api_key_set: bool,
+    pub source: SettingsSource,
+    pub mode: AsrMode,
+    pub consent_given: bool,
+    pub consent_required: bool,
+    /// Stable safe code, never a provider message.
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelsView {
+    pub active: Option<String>,
+    pub segmentation: ModelOptionView,
+    pub embedding: Vec<ModelOptionView>,
+    pub diarizer_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelOptionView {
+    pub id: String,
+    pub label: String,
+    pub version: String,
+    pub dim: i64,
+    pub license: String,
+    pub installed: bool,
+    pub compatible: bool,
+    pub active: bool,
+    pub size_bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetentionSettingsView {
+    pub days: u32,
+    pub max_days: u32,
+}
+
+/// Identity thresholds in camelCase.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IdentitySettingsView {
+    pub score_auto: f64,
+    pub margin_auto: f64,
+    pub score_review: f64,
+    pub min_speech_auto_ms: i64,
+    pub min_speech_profile_ms: i64,
+    pub min_speech_match_ms: i64,
+    pub quality_profile_min: f64,
+    pub quality_auto_min: f64,
+    pub max_profiles_per_person: i64,
+    pub top_candidates: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticsView {
+    pub app_version: String,
+    pub schema_version: u32,
+    pub stale_profiles: i64,
+    pub active_jobs: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelMigrationPreview {
+    pub from: Option<String>,
+    pub to: String,
+    pub stale: i64,
+    pub reembeddable: i64,
+    pub without_audio: i64,
+    pub active_jobs: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelMigrationReport {
+    pub from: Option<String>,
+    pub to: String,
+    pub stale: i64,
+    pub reembedded: i64,
+    pub archived: i64,
+    pub skipped: i64,
+    pub failed: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetentionPreview {
+    pub days: u32,
+    pub affected: u32,
+    pub expired: u32,
+    pub skipped_busy: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CleanupView {
+    pub due: u32,
+    pub deleted: u32,
+    pub missing: u32,
+    pub skipped: u32,
+    pub failed: u32,
+    pub orphans_removed: u32,
+    pub partials_removed: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RetentionApplyReport {
+    pub days: u32,
+    pub updated: u32,
+    pub expired: u32,
+    pub skipped_busy: u32,
+    pub cleanup: CleanupView,
 }
 
 /// One row of the people directory.

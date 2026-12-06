@@ -3,7 +3,11 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 import { MeetingsScreen } from "@/features/meetings/MeetingsScreen";
+import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
 import { PeopleScreen } from "@/features/people/PeopleScreen";
+import { Onboarding } from "@/features/settings/Onboarding";
+import { SettingsScreen } from "@/features/settings/SettingsScreen";
+import { useSettingsStore } from "@/features/settings/useSettingsStore";
 import { supportedLanguages, type Language } from "@/i18n";
 import { useAppStore, type AppView } from "@/stores/useAppStore";
 
@@ -15,6 +19,7 @@ const languageLabelKeys: Record<Language, string> = {
 const viewLabelKeys: Record<AppView, string> = {
   meetings: "nav.meetings",
   people: "nav.people",
+  settings: "nav.settings",
 };
 
 function App() {
@@ -23,10 +28,31 @@ function App() {
   const setLanguage = useAppStore((state) => state.setLanguage);
   const view = useAppStore((state) => state.view);
   const setView = useAppStore((state) => state.setView);
+  const runtime = useMeetingsStore((state) => state.runtime);
+  const loadRuntime = useMeetingsStore((state) => state.loadRuntime);
+  const settings = useSettingsStore((state) => state.settings);
+  const loadSettings = useSettingsStore((state) => state.loadSettings);
 
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
+
+  useEffect(() => {
+    void loadRuntime();
+    void loadSettings();
+  }, [loadRuntime, loadSettings]);
+
+  const footer = !runtime
+    ? t("footer.notConfigured")
+    : runtime.asrMode === "local"
+      ? t("footer.localOnly")
+      : runtime.asrMode === "remote"
+        ? t("footer.remoteMode")
+        : t("footer.notConfigured");
+
+  const showOnboarding = Boolean(
+    settings && !settings.onboardingCompleted,
+  );
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -56,11 +82,8 @@ function App() {
           </div>
         </header>
 
-        <nav
-          className="flex flex-wrap gap-2"
-          aria-label={t("nav.label")}
-        >
-          {(["meetings", "people"] as const).map((option) => (
+        <nav className="flex flex-wrap gap-2" aria-label={t("nav.label")}>
+          {(["meetings", "people", "settings"] as const).map((option) => (
             <Button
               key={option}
               type="button"
@@ -75,13 +98,21 @@ function App() {
         </nav>
 
         <div className="flex-1">
-          {view === "meetings" ? <MeetingsScreen /> : <PeopleScreen />}
+          {view === "meetings" ? (
+            <MeetingsScreen />
+          ) : view === "people" ? (
+            <PeopleScreen />
+          ) : (
+            <SettingsScreen />
+          )}
         </div>
 
         <footer className="border-t pt-4 text-center text-sm text-muted-foreground">
-          {t("footer.localOnly")}
+          {footer}
         </footer>
       </div>
+
+      {showOnboarding ? <Onboarding /> : null}
     </main>
   );
 }

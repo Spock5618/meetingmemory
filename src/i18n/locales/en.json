@@ -11,7 +11,8 @@
   "nav": {
     "label": "Sections",
     "meetings": "Meetings",
-    "people": "People"
+    "people": "People",
+    "settings": "Settings"
   },
   "actions": {
     "import": "Import recording",
@@ -22,7 +23,13 @@
     "refresh": "Refresh",
     "dismiss": "Dismiss",
     "export": "Export",
-    "exporting": "Exporting…"
+    "exporting": "Exporting…",
+    "save": "Save",
+    "saving": "Saving…",
+    "back": "Back",
+    "next": "Next",
+    "finish": "Finish",
+    "openSettings": "Open settings"
   },
   "meetings": {
     "listTitle": "Meetings",
@@ -136,9 +143,14 @@
     "unavailable": "Audio is unavailable, but the transcript is still available."
   },
   "runtime": {
-    "asrNotConfigured": "ASR is not configured. Set MEETINGMEMORY_ASR_URL to enable processing.",
-    "diarizerNotConfigured": "Local diarization is not configured. Set the ONNX model paths to enable processing.",
-    "localMode": "Local mode: data stays on this device."
+    "asrNotConfigured": "ASR is not configured. Open settings and provide an endpoint.",
+    "diarizerNotConfigured": "Local diarization models are not installed. Open settings.",
+    "localMode": "Local mode: data stays on this device.",
+    "remoteMode": "Remote mode: normalized audio is sent to the configured ASR endpoint.",
+    "notConfigured": "ASR is not configured: audio is not sent anywhere.",
+    "consentRequired": "Remote ASR requires consent. Open settings and confirm audio upload.",
+    "openSettings": "Open settings",
+    "migrating": "A model migration is running. Processing is temporarily unavailable."
   },
   "errors": {
     "invalid_meeting_id": "Invalid meeting identifier.",
@@ -183,7 +195,19 @@
     "speaker_changed": "The cluster changed. Refresh and try again.",
     "model_mismatch": "The embedding models do not match.",
     "split_audio_unavailable": "Audio is unavailable, so the cluster cannot be split.",
-    "split_failed": "Could not split the cluster."
+    "split_failed": "Could not split the cluster.",
+    "invalid_asr_config": "The ASR configuration is invalid.",
+    "asr_consent_required": "Remote ASR requires consent.",
+    "secret_store_unavailable": "The OS secret store is unavailable.",
+    "model_unavailable": "The model is unavailable.",
+    "model_not_installed": "The model is not installed.",
+    "model_incompatible": "The model is incompatible with the expected dimension.",
+    "model_migration_busy": "Migration is unavailable: processing or another migration is running.",
+    "model_migration_failed": "The model migration failed.",
+    "invalid_retention_days": "The audio retention value is invalid.",
+    "invalid_identity_settings": "The identity thresholds are invalid.",
+    "model_already_active": "This model is already active.",
+    "asr_build_failed": "The saved ASR configuration could not be loaded. Check the endpoint and model."
   },
   "format": {
     "untitled": "Untitled",
@@ -193,7 +217,9 @@
     "unknownDate": "Unknown date"
   },
   "footer": {
-    "localOnly": "All data stays on your device"
+    "localOnly": "All data stays on your device",
+    "remoteMode": "Audio is sent to the configured ASR endpoint",
+    "notConfigured": "ASR is not configured — no data is sent"
   },
   "speakerReview": {
     "title": "Speaker review",
@@ -264,5 +290,121 @@
     "unmatchHint": "The person and voice profile stay. The cluster becomes rejected and the transcript is unchanged.",
     "unmatchConfirm": "Unmatch",
     "unmatchSuccess": "Match removed."
+  },
+  "settings": {
+    "title": "Settings",
+    "hint": "ASR, audio retention, local models and identity thresholds.",
+    "loading": "Loading settings…",
+    "loadError": "Could not load settings.",
+    "saved": "Saved.",
+    "asr": {
+      "title": "ASR",
+      "hint": "OpenAI-compatible endpoint. The key is stored only in the OS secret store.",
+      "provider": "Provider",
+      "model": "Model",
+      "baseUrl": "Endpoint",
+      "baseUrlHint": "https for a remote endpoint; http is allowed only for localhost.",
+      "language": "Language",
+      "languagePlaceholder": "auto",
+      "apiKey": "API key",
+      "apiKeyPlaceholder": "Not set",
+      "apiKeyStored": "Key stored",
+      "clearKey": "Delete key",
+      "remoteWarning": "Audio will be sent to this endpoint. Make sure you trust the server.",
+      "consent": "Allow sending normalized audio to this endpoint.",
+      "mode": "Mode: {{mode}}",
+      "source": "Source: {{source}}",
+      "modeLocal": "local",
+      "modeRemote": "remote",
+      "modeNotConfigured": "not configured",
+      "sourceDatabase": "database",
+      "sourceEnvironment": "environment",
+      "sourceNone": "none"
+    },
+    "retention": {
+      "title": "Audio retention",
+      "hint": "The new deadline applies to new meetings. Existing meetings can be recalculated separately.",
+      "days": "Retention days",
+      "daysHint": "0 disables automatic deletion; maximum {{max}} days.",
+      "preview": "Preview",
+      "previewResult": "Meetings affected: {{affected}}, expire immediately: {{expired}}, skipped because of processing: {{busy}}.",
+      "expiredWarning": "Audio will be deleted right after confirmation: {{count}}.",
+      "applyExisting": "Apply to existing meetings",
+      "confirmApply": "Recalculate existing deadlines? A shorter retention can delete audio immediately.",
+      "confirmAction": "Recalculate and delete expired",
+      "applied": "Meetings updated: {{updated}}, expired: {{expired}}, files deleted: {{deleted}}, skipped because of processing: {{busy}}."
+    },
+    "models": {
+      "title": "Local models",
+      "hint": "The app does not download models. ONNX files are installed manually; the active model changes only through an explicit migration.",
+      "segmentation": "Segmentation",
+      "embedding": "Embeddings",
+      "optionDetails": "Version {{version}} · {{license}} · {{size}} bytes",
+      "dim": "{{dim}} dimensions",
+      "installed": "installed",
+      "notInstalled": "not installed",
+      "active": "active",
+      "none": "none",
+      "noEmbeddingFiles": "Embedding model files were not found. Processing is unavailable until models are installed.",
+      "developerHint": "For development, set MEETINGMEMORY_DIARIZATION_SEGMENTATION_MODEL and MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL or place files in the models directory.",
+      "changeModel": "Change model",
+      "activeJobs": "Changing the model is unavailable while processing is running.",
+      "previewTitle": "Migration preview",
+      "previewBody": "From {{from}} to {{to}}. Stale profiles: {{stale}}, recomputable from audio: {{reembeddable}}, without audio: {{withoutAudio}}. Active jobs: {{activeJobs}}.",
+      "archiveMissingAudio": "Archive profiles whose audio is confirmed deleted.",
+      "confirm": "Run migration",
+      "migrating": "Migrating…",
+      "report": "Migration finished. Profiles recomputed: {{reembedded}}, archived: {{archived}}, skipped: {{skipped}}, failed: {{failed}}."
+    },
+    "identity": {
+      "title": "Identity thresholds",
+      "hint": "Thresholds apply to new matching decisions; history is never rewritten.",
+      "scoreAuto": "Auto-match score",
+      "marginAuto": "Minimum margin",
+      "scoreReview": "Review score",
+      "minSpeechAuto": "Min speech for auto-match, ms",
+      "minSpeechProfile": "Min speech for a profile, ms",
+      "minSpeechMatch": "Min speech for matching, ms",
+      "qualityProfile": "Min profile quality",
+      "qualityAuto": "Min auto-match quality",
+      "maxProfiles": "Profiles per person",
+      "topCandidates": "Candidates in review",
+      "resetDefaults": "Reset to defaults"
+    },
+    "diagnostics": {
+      "title": "Diagnostics",
+      "appVersion": "App version",
+      "schemaVersion": "Schema version",
+      "asrMode": "ASR mode",
+      "activeModel": "Active model",
+      "staleProfiles": "Stale profiles",
+      "activeJobs": "Active jobs"
+    }
+  },
+  "onboarding": {
+    "title": "First run",
+    "stepOf": "Step {{current}} of {{total}}",
+    "skip": "Skip",
+    "finish": "Start using the app",
+    "privacy": {
+      "title": "Privacy",
+      "body": "Transcripts, voice profiles and the database stay on this device. Only audio leaves the device — and only if you configure a remote ASR endpoint and give consent."
+    },
+    "asr": {
+      "title": "Speech recognition",
+      "body": "Provide an OpenAI-compatible endpoint. Use http://127.0.0.1 for a local server. You can skip this step."
+    },
+    "models": {
+      "title": "Local models",
+      "body": "Diarization runs locally. Check that the ONNX models are found; installation and downloads come later."
+    },
+    "retention": {
+      "title": "Audio retention",
+      "body": "Choose how many days to keep normalized audio. 0 disables automatic deletion."
+    },
+    "done": {
+      "title": "Done",
+      "body": "You can change settings at any time. The app already lets you import recordings."
+    }
   }
 }

@@ -1,4 +1,4 @@
-use rusqlite::{Connection, Row};
+use rusqlite::{Connection, OptionalExtension, Row};
 
 use std::collections::BTreeSet;
 
@@ -10,6 +10,13 @@ use super::models::{HistoryAction, HistoryActor, SpeakerLinkEvent, SpeakerLinkEv
 ///
 /// There are deliberately no update or delete methods; SQLite triggers reject
 /// both operations even if raw SQL is attempted.
+/// Cluster that produced a voice profile, recovered from `profile_create`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProfileSource {
+    pub meeting_speaker_id: Option<String>,
+    pub person_id: Option<String>,
+}
+
 pub struct HistoryRepo;
 
 impl HistoryRepo {
@@ -83,6 +90,31 @@ impl HistoryRepo {
                 row.get(0)
             })?,
         )
+    }
+
+    /// Find the `profile_create` event that produced a voice profile.
+    ///
+    /// Model migration uses this to locate the source cluster without adding a
+    /// new `voice_profiles` column.
+    pub fn profile_source(conn: &Connection, profile_id: &str) -> DbResult<Option<ProfileSource>> {
+        Ok(conn
+            .query_row(
+                "SELECT meeting_speaker_id, person_id
+                 FROM speaker_link_history
+                 WHERE action = 'profile_create'
+                   AND json_valid(payload_json)
+                   AND json_extract(payload_json, '$.profile_id') = ?1
+                 ORDER BY id DESC
+                 LIMIT 1",
+                [profile_id],
+                |row| {
+                    Ok(ProfileSource {
+                        meeting_speaker_id: row.get(0)?,
+                        person_id: row.get(1)?,
+                    })
+                },
+            )
+            .optional()?)
     }
 
     /// Clusters of one meeting that already produced a `profile_create` event.

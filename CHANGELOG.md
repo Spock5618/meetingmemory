@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- First-run onboarding and a third **Settings** tab: privacy, ASR endpoint,
+  local model catalog, audio retention and identity thresholds, with RU/EN
+  strings and a skip path that never blocks importing a recording.
+- SQLite-backed ASR settings (`asr_provider`, `asr_base_url`, `asr_model`,
+  `asr_language`, `asr_cloud_consent`) with environment fallback and source
+  reporting; the API key is stored only in the OS keychain and exposed to the
+  WebView solely as `apiKeySet`.
+- Managed `Runtime` that builds ASR/diarizer best-effort, applies new settings
+  without a restart and lets the worker pick up the current `Arc` per job.
+- Local/remote ASR classification with loopback-only plain HTTP, explicit
+  remote consent, `asr_consent_required` gating and cooperative cancellation of
+  active jobs when consent is revoked.
+- Fixed local model catalog (pyannote segmentation-3.0, WeSpeaker ResNet34-LM,
+  CAM++, ERes2NetV2), path resolution through env/app-data/resources, dimension
+  validation and `installed`/`compatible` DTOs without paths.
+- Explicit embedding-model migration with preview, `active_model`,
+  stale-profile marking, recomputation from retained audio, optional archive of
+  profiles whose audio was deleted, history events and an idempotent report.
+- Retention preview/apply for existing meetings, deadline recalculation,
+  `0`-day clearing and a six-hour cleanup schedule in the idle worker.
 - Initial Tauri 2 + React 19 + TypeScript + Vite desktop scaffold with a
   start screen and RU/EN language switching.
 - Tailwind CSS 4, shadcn/ui `Button`, zustand store, and react-i18next

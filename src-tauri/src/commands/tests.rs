@@ -19,6 +19,10 @@ use crate::db::profiles::{NewVoiceProfile, VoiceProfilesRepo};
 use crate::db::segments::{NewSegment, SegmentsRepo};
 use crate::db::settings::SettingsRepo;
 use crate::queue;
+use crate::runtime::Runtime;
+use crate::settings::{
+    AppSettings, AsrMode, AsrSettingsInput, EnvSettings, MemorySecretStore, models as model_catalog,
+};
 
 use super::dto::RuntimeStatus;
 use super::error::{UiError, UiErrorCode};
@@ -32,7 +36,16 @@ fn runtime(asr: bool, diarizer: bool) -> RuntimeStatus {
     RuntimeStatus {
         asr_configured: asr,
         diarizer_configured: diarizer,
+        asr_mode: AsrMode::NotConfigured,
+        asr_consent_required: false,
+        active_embedding_model: Some("wespeaker-resnet34-lm".to_string()),
+        models_ready: diarizer,
+        migrating: false,
+        stale_profiles: 0,
         audio_retention_days: 7,
+        onboarding_completed: false,
+        asr_error: None,
+        diarizer_error: None,
         app_version: "0.1.0".to_string(),
     }
 }
@@ -598,9 +611,19 @@ fn start_and_cancel_reject_invalid_ids() {
 #[test]
 fn runtime_status_has_no_secrets_or_paths() {
     let db = Database::open_in_memory().expect("open db");
-    let status = service::runtime_status(&db, false, true).expect("status");
+    let env = EnvSettings::default();
+    let secrets = MemorySecretStore::new();
+    let paths = crate::AppPaths {
+        app_data: std::path::PathBuf::from("unused-test-dir"),
+        resource: None,
+    };
+    let settings = AppSettings::fallback();
+    let models = model_catalog::resolve(None, &env, &paths.app_data, None);
+    let runtime = Runtime::build(&settings, &models, &secrets, &env);
+
+    let status = service::runtime_status(&db, &runtime, &secrets, &paths, &env).expect("status");
     assert!(!status.asr_configured);
-    assert!(status.diarizer_configured);
+    assert!(!status.diarizer_configured);
     assert_eq!(status.audio_retention_days, 7);
     assert_eq!(status.app_version, env!("CARGO_PKG_VERSION"));
 
@@ -613,11 +636,113 @@ fn runtime_status_has_no_secrets_or_paths() {
     db.with_conn(|conn| SettingsRepo::set_audio_retention_days(conn, 0))
         .expect("setting");
     assert_eq!(
-        service::runtime_status(&db, true, true)
+        service::runtime_status(&db, &runtime, &secrets, &paths, &env)
             .expect("status")
             .audio_retention_days,
         0
     );
+}
+
+#[test]
+fn settings_view_exposes_the_url_but_never_the_key_or_paths() {
+    let db = Database::open_in_memory().expect("open db");
+    let env = EnvSettings::default();
+    let secrets = MemorySecretStore::new();
+    let paths = crate::AppPaths {
+        app_data: std::path::PathBuf::from("unused-test-dir"),
+        resource: None,
+    };
+    let settings = AppSettings::fallback();
+    let models = model_catalog::resolve(None, &env, &paths.app_data, None);
+    let runtime = Runtime::build(&settings, &models, &secrets, &env);
+
+    service::save_asr_settings(
+        &db,
+        &runtime,
+        &secrets,
+        &env,
+        AsrSettingsInput {
+            provider: "openai-compatible".to_string(),
+            base_url: Some("http://127.0.0.1:8000/v1".to_string()),
+            model: Some("whisper-1".to_string()),
+            language: Some("en".to_string()),
+            api_key: Some("super-secret-key".to_string()),
+            clear_api_key: false,
+            consent: false,
+        },
+        AT,
+    )
+    .expect("save asr");
+
+    let view = service::settings_view(&db, &runtime, &secrets, &paths, &env).expect("settings");
+    assert_eq!(
+        view.asr.base_url.as_deref(),
+        Some("http://127.0.0.1:8000/v1")
+    );
+    assert!(view.asr.api_key_set);
+    assert_eq!(view.asr.mode, AsrMode::Local);
+
+    let text = serde_json::to_string(&view).expect("serialize");
+    assert!(!text.contains("super-secret-key"));
+    assert!(!text.contains("unused-test-dir"));
+    assert!(!text.contains("api_key"));
+}
+
+#[test]
+fn start_meeting_requires_remote_consent() {
+    let db = Database::open_in_memory().expect("open db");
+    db.with_conn(|conn| {
+        MeetingsRepo::create(
+            conn,
+            &new_meeting(MEETING, AT, MeetingStatus::Imported, None),
+        )?;
+        Ok(())
+    })
+    .expect("meeting");
+    let mut status = runtime(true, true);
+    status.asr_mode = AsrMode::Remote;
+    status.asr_consent_required = true;
+    let error = service::start_meeting(&db, MEETING, AT, status).expect_err("consent");
+    assert_eq!(error.code, UiErrorCode::AsrConsentRequired);
+    assert!(
+        db.with_conn(|conn| crate::db::jobs::JobsRepo::active_for_meeting(conn, MEETING))
+            .expect("jobs")
+            .is_none()
+    );
+}
+
+#[test]
+fn start_meeting_is_blocked_during_migration() {
+    let db = Database::open_in_memory().expect("open db");
+    db.with_conn(|conn| {
+        MeetingsRepo::create(
+            conn,
+            &new_meeting(MEETING, AT, MeetingStatus::Imported, None),
+        )?;
+        Ok(())
+    })
+    .expect("meeting");
+    let mut status = runtime(true, true);
+    status.migrating = true;
+    let error = service::start_meeting(&db, MEETING, AT, status).expect_err("busy");
+    assert_eq!(error.code, UiErrorCode::MeetingBusy);
+}
+
+#[test]
+fn model_migration_preview_rejects_unknown_models() {
+    let db = Database::open_in_memory().expect("open db");
+    let env = EnvSettings::default();
+    let paths = crate::AppPaths {
+        app_data: std::path::PathBuf::from("unused-test-dir"),
+        resource: None,
+    };
+    let error =
+        service::model_migration_preview(&db, &paths, &env, "not-a-model").expect_err("unknown");
+    assert_eq!(error.code, UiErrorCode::ModelUnavailable);
+
+    let error = service::model_migration_preview(&db, &paths, &env, "wespeaker-resnet34-lm")
+        .expect_err("not installed");
+    assert_eq!(error.code, UiErrorCode::ModelNotInstalled);
 }
 
 #[test]

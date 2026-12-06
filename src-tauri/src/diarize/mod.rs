@@ -168,6 +168,16 @@ impl Diarizer {
         &self.config
     }
 
+    /// Embedding dimension reported by the loaded model. The settings layer
+    /// compares it with the catalog before activating a model.
+    pub fn embedding_dim(&self) -> DiarizeResult<usize> {
+        let sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| DiarizeError::LockPoisoned)?;
+        Ok(sessions.embedder.dim())
+    }
+
     pub fn diarize(&self, wav_path: &Path) -> DiarizeResult<Diarization> {
         let started = Instant::now();
         let audio = wav::read_wav(wav_path)?;

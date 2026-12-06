@@ -1,5 +1,6 @@
 use std::fs;
 use std::path::Path;
+use std::time::{Duration, Instant};
 
 use crate::asr::Transcription;
 use crate::db::Database;
@@ -8,7 +9,7 @@ use crate::db::models::{Meeting, MeetingStatus, TimeRange, Word};
 use crate::diarize::{Cluster, Diarization, DiarizationModel, DiarizationStats, Turn};
 use crate::queue::{PipelineError, PipelineExecutor, RetryPolicy, RunOutcome, enqueue};
 
-use super::run_iteration;
+use super::{RetentionSchedule, run_iteration};
 
 const AT: &str = "2026-12-05T00:00:00Z";
 const MEETING: &str = "meeting_01";
@@ -129,4 +130,15 @@ fn processes_pending_job_and_then_idles() {
     let second =
         run_iteration(&db, &FakeExecutor, AT, RetryPolicy::default()).expect("second iteration");
     assert_eq!(second, RunOutcome::Idle);
+}
+
+#[test]
+fn retention_schedule_fires_once_per_interval() {
+    let interval = Duration::from_secs(6 * 60 * 60);
+    let mut schedule = RetentionSchedule::new(interval);
+    let now = Instant::now();
+    assert!(!schedule.take_due(now));
+    assert!(schedule.take_due(now + interval + Duration::from_secs(1)));
+    assert!(!schedule.take_due(now + interval + Duration::from_secs(2)));
+    assert!(schedule.take_due(now + interval * 3));
 }

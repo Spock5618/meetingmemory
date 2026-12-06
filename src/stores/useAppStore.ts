@@ -6,7 +6,7 @@ import i18n, {
   type Language,
 } from "@/i18n";
 
-export type AppView = "meetings" | "people";
+export type AppView = "meetings" | "people" | "settings";
 
 interface AppState {
   view: AppView;

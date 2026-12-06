@@ -75,6 +75,7 @@ toolchain and are not redistributed by this repository.
 | `hyper-rustls` | 0.27.10 | Apache-2.0 OR ISC OR MIT | Rustls integration for hyper | <https://github.com/rustls/hyper-rustls> |
 | `tokio-rustls` | 0.26.6 | MIT OR Apache-2.0 | Asynchronous rustls streams for tokio | <https://github.com/rustls/tokio-rustls> |
 | `url` | 2.5.9 | MIT OR Apache-2.0 | URL parsing and endpoint construction | <https://github.com/servo/rust-url> |
+| `keyring` | 4.2.0 | MIT OR Apache-2.0 | OS keychain storage for the ASR API key (TASK-020) | <https://github.com/open-source-cooperative/keyring-rs> |
 | `mime` | 0.3.18 | MIT OR Apache-2.0 | Multipart content types | <https://github.com/hyperium/mime> |
 | `http-body-util` | 0.1.5 | MIT | HTTP body helpers used by reqwest | <https://github.com/hyperium/http-body> |
 | SQLite | bundled via `libsqlite3-sys` | Public Domain | Local database engine compiled into the app | <https://www.sqlite.org/copyright.html> |
@@ -124,8 +125,10 @@ source offer.
 **None of the components in this section are redistributed by this
 repository.** They document the local pipeline from
 `docs/adr/0001-speaker-stack.md`; TASK-010 uses the first two models and ONNX
-Runtime when the user points the application at local files. Bundling, model
-checksums, and onboarding are TASK-020/TASK-022.
+Runtime when the user points the application at local files. TASK-020 added the
+fixed settings catalog (WeSpeaker, CAM++, ERes2NetV2), installation checks and
+explicit migration, but still does not download or bundle anything. Bundling,
+model checksums and license display before download are TASK-022.
 
 | Component | Version / source | License | Planned use | Upstream / license link |
 |---|---|---|---|---|

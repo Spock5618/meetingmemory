@@ -119,7 +119,10 @@ TASK-018 — IMPL: слияние/разделение кластеров и о�
 TASK-019 — IMPL: экспорт JSON + Markdown — DONE. Задание —
 `tasks/TASK-019-export-json-markdown.md`.
 
-Открытые задачи: TASK-020 (настройки и модели). Следующая — TASK-020.
+TASK-020 — IMPL: онбординг, настройки и выбор моделей — DONE. Задание —
+`tasks/TASK-020-onboarding-settings-models.md`.
+
+Открытые задачи: TASK-021 (автообновление и подпись). Следующая — TASK-021.
 
 TASK-011 — IMPL: эмбеддинги + реестр + матчинг — DONE. Задание —
 `tasks/TASK-011-embeddings-registry-matching.md`.

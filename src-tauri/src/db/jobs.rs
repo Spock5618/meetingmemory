@@ -84,6 +84,36 @@ impl JobsRepo {
         Ok(jobs)
     }
 
+    /// Every active job: pending, running, or waiting for a retry.
+    pub fn list_active(conn: &Connection) -> DbResult<Vec<Job>> {
+        let mut statement = conn.prepare(
+            "SELECT id, meeting_id, type, status, progress, error, attempts, next_retry_at,
+                    created_at, updated_at
+             FROM jobs
+             WHERE status IN ('pending', 'running')
+                OR (status = 'failed' AND next_retry_at IS NOT NULL)
+             ORDER BY id",
+        )?;
+        let rows = statement.query_map([], job_from_row)?;
+        let mut jobs = Vec::new();
+        for row in rows {
+            jobs.push(row?);
+        }
+        Ok(jobs)
+    }
+
+    /// Number of active jobs. Model migration and retention apply are blocked
+    /// while this is non-zero.
+    pub fn count_active(conn: &Connection) -> DbResult<i64> {
+        Ok(conn.query_row(
+            "SELECT COUNT(*) FROM jobs
+             WHERE status IN ('pending', 'running')
+                OR (status = 'failed' AND next_retry_at IS NOT NULL)",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     /// The active job of a meeting: pending, running, or waiting for a retry.
     pub fn active_for_meeting(conn: &Connection, meeting_id: &str) -> DbResult<Option<Job>> {
         Ok(conn

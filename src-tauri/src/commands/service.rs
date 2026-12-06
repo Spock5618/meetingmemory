@@ -8,7 +8,9 @@
 use std::collections::{BTreeSet, HashMap};
 use std::fs;
 use std::path::Path;
+use std::sync::Arc;
 
+use crate::AppPaths;
 use crate::audio::AudioImporter;
 use crate::db::Database;
 use crate::db::codec::validate_meeting_id;
@@ -21,6 +23,7 @@ use crate::db::models::{
     ProfileStatus, VoiceProfile,
 };
 use crate::db::people::PeopleRepo;
+use crate::db::profiles::VoiceProfilesRepo;
 use crate::db::segments::SegmentsRepo;
 use crate::db::settings::SettingsRepo;
 use crate::diarize::{DiarizeError, Diarizer};
@@ -28,16 +31,24 @@ use crate::export::{self, ExportLocale};
 use crate::identity::clusters;
 use crate::identity::manual;
 use crate::identity::math::cosine;
+use crate::identity::migration;
 use crate::identity::people::{self as people_directory, PersonUpdate};
 use crate::queue;
 use crate::retention::{self, RetentionSettings};
+use crate::runtime::Runtime;
+use crate::settings::{
+    self, AppSettings, AsrMode, AsrSettingsInput, EnvSettings, IdentitySettingsInput, SecretStore,
+    models as model_catalog,
+};
 
 use super::dto::{
-    AddSpeakerProfileResult, CandidateView, ClusterEditResult, ExcerptView, ExportResult, JobView,
-    MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult, PersonClusterView,
-    PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
-    PersonView, ProfileAddStatus, ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView,
-    TimeRangeInput, TurnView, VoiceProfileView,
+    AddSpeakerProfileResult, AsrSettingsView, CandidateView, CleanupView, ClusterEditResult,
+    DiagnosticsView, ExcerptView, ExportResult, IdentitySettingsView, JobView, MeetingDetail,
+    MeetingListItem, MeetingView, MergePeopleResult, ModelMigrationPreview, ModelMigrationReport,
+    ModelOptionView, ModelsView, PersonClusterView, PersonDetail, PersonListItem, PersonMatchView,
+    PersonMeetingView, PersonUpdateInput, PersonView, ProfileAddStatus, ProfileEligibility,
+    RetentionApplyReport, RetentionPreview, RetentionSettingsView, RuntimeStatus, SegmentView,
+    SettingsView, SpeakerView, TimeRangeInput, TurnView, VoiceProfileView,
 };
 use super::error::{UiError, UiErrorCode};
 
@@ -684,6 +695,12 @@ pub fn start_meeting(
     if !runtime.diarizer_configured {
         return Err(UiError::new(UiErrorCode::DiarizerNotConfigured));
     }
+    if runtime.asr_consent_required {
+        return Err(UiError::new(UiErrorCode::AsrConsentRequired));
+    }
+    if runtime.migrating {
+        return Err(UiError::new(UiErrorCode::MeetingBusy));
+    }
 
     queue::enqueue(db, meeting_id, now)?;
     meeting_detail(db, meeting_id)
@@ -764,16 +781,362 @@ pub fn audio_source(
 /// Configuration summary shown in the UI banner.
 pub fn runtime_status(
     db: &Database,
-    asr_configured: bool,
-    diarizer_configured: bool,
+    runtime: &Runtime,
+    secrets: &dyn SecretStore,
+    paths: &AppPaths,
+    env: &EnvSettings,
 ) -> Result<RuntimeStatus, UiError> {
-    let retention = db.with_conn(|conn| RetentionSettings::load(conn))?;
-    Ok(RuntimeStatus {
-        asr_configured,
-        diarizer_configured,
-        audio_retention_days: retention.audio_retention_days,
-        app_version: env!("CARGO_PKG_VERSION").to_string(),
+    let (settings, models) = load_settings_context(db, secrets, paths, env)?;
+    let snapshot = runtime.snapshot();
+    let stale_profiles = stale_profile_count(db)?;
+    Ok(build_runtime_status(
+        &settings,
+        &models,
+        &snapshot,
+        stale_profiles,
+        runtime.is_migrating(),
+    ))
+}
+
+/// Full safe settings DTO for the settings screen.
+pub fn settings_view(
+    db: &Database,
+    runtime: &Runtime,
+    secrets: &dyn SecretStore,
+    paths: &AppPaths,
+    env: &EnvSettings,
+) -> Result<SettingsView, UiError> {
+    let (settings, models) = load_settings_context(db, secrets, paths, env)?;
+    let snapshot = runtime.snapshot();
+    let stale_profiles = stale_profile_count(db)?;
+    let active_jobs = db.with_conn(|conn| JobsRepo::count_active(conn))?;
+    let source = settings.asr_source(db).map_err(UiError::from_settings)?;
+    let asr_error = snapshot.asr_error.map(|issue| issue.code().to_string());
+    let diarizer_error = snapshot
+        .diarizer_error
+        .map(|issue| issue.code().to_string());
+
+    Ok(SettingsView {
+        onboarding_completed: settings.onboarding_completed,
+        asr: AsrSettingsView {
+            provider: settings.asr.provider.clone(),
+            base_url: settings.asr.base_url.clone(),
+            model: settings.asr.model.clone(),
+            language: settings.asr.language.clone(),
+            api_key_set: settings.asr.api_key_set,
+            source,
+            mode: settings.asr.mode(),
+            consent_given: settings.asr.consent,
+            consent_required: settings.asr.consent_required(),
+            error: asr_error,
+        },
+        retention: RetentionSettingsView {
+            days: settings.retention_days,
+            max_days: retention::MAX_AUDIO_RETENTION_DAYS,
+        },
+        identity: identity_view(&settings.identity),
+        models: ModelsView {
+            active: Some(models.active.id.to_string()),
+            segmentation: model_option_view(&models.segmentation),
+            embedding: models.embeddings.iter().map(model_option_view).collect(),
+            diarizer_error,
+        },
+        diagnostics: DiagnosticsView {
+            app_version: env!("CARGO_PKG_VERSION").to_string(),
+            schema_version: db.schema_version()?,
+            stale_profiles,
+            active_jobs,
+        },
     })
+}
+
+/// Persist ASR settings and swap the client in the runtime. Revoking consent
+/// for a remote endpoint also cooperatively cancels active jobs.
+pub fn save_asr_settings(
+    db: &Database,
+    runtime: &Runtime,
+    secrets: &dyn SecretStore,
+    env: &EnvSettings,
+    input: AsrSettingsInput,
+    now: &str,
+) -> Result<(), UiError> {
+    let previous = settings::load_asr(db, secrets, env).map_err(UiError::from_settings)?;
+    let (updated, client) =
+        settings::save_asr(db, secrets, env, input).map_err(UiError::from_settings)?;
+    runtime.replace_asr(client);
+    if updated.mode() == AsrMode::Remote && !updated.consent && previous.consent {
+        cancel_active_jobs(db, now)?;
+    }
+    Ok(())
+}
+
+pub fn clear_asr_api_key(
+    db: &Database,
+    runtime: &Runtime,
+    secrets: &dyn SecretStore,
+    env: &EnvSettings,
+) -> Result<(), UiError> {
+    settings::clear_api_key(db, secrets, env).map_err(UiError::from_settings)?;
+    let client = settings::build_current_asr(db, secrets, env).map_err(UiError::from_settings)?;
+    runtime.replace_asr(client);
+    Ok(())
+}
+
+pub fn save_retention_settings(db: &Database, days: u32) -> Result<(), UiError> {
+    settings::save_retention(db, days).map_err(UiError::from_settings)?;
+    Ok(())
+}
+
+pub fn preview_retention_change(
+    db: &Database,
+    days: u32,
+    now: &str,
+) -> Result<RetentionPreview, UiError> {
+    let preview = retention::preview(db, days, now).map_err(UiError::from_retention)?;
+    Ok(RetentionPreview {
+        days: preview.days,
+        affected: usize_to_u32(preview.affected),
+        expired: usize_to_u32(preview.expired),
+        skipped_busy: usize_to_u32(preview.skipped_busy),
+    })
+}
+
+pub fn apply_retention_to_existing(
+    db: &Database,
+    audio: &AudioImporter,
+    days: u32,
+    now: &str,
+) -> Result<RetentionApplyReport, UiError> {
+    let report = retention::apply_to_existing(db, &audio.audio_dir(), days, now)
+        .map_err(UiError::from_retention)?;
+    Ok(RetentionApplyReport {
+        days: report.days,
+        updated: usize_to_u32(report.updated),
+        expired: usize_to_u32(report.expired),
+        skipped_busy: usize_to_u32(report.skipped_busy),
+        cleanup: CleanupView {
+            due: usize_to_u32(report.cleanup.due),
+            deleted: usize_to_u32(report.cleanup.deleted),
+            missing: usize_to_u32(report.cleanup.missing),
+            skipped: usize_to_u32(report.cleanup.skipped),
+            failed: usize_to_u32(report.cleanup.failed),
+            orphans_removed: usize_to_u32(report.cleanup.orphans_removed),
+            partials_removed: usize_to_u32(report.cleanup.partials_removed),
+        },
+    })
+}
+
+pub fn save_identity_settings(db: &Database, input: IdentitySettingsInput) -> Result<(), UiError> {
+    settings::save_identity(db, input).map_err(UiError::from_settings)?;
+    Ok(())
+}
+
+pub fn set_onboarding_completed(db: &Database, completed: bool) -> Result<(), UiError> {
+    settings::complete_onboarding(db, completed).map_err(UiError::from_settings)?;
+    Ok(())
+}
+
+pub fn model_migration_preview(
+    db: &Database,
+    paths: &AppPaths,
+    env: &EnvSettings,
+    model_id: &str,
+) -> Result<ModelMigrationPreview, UiError> {
+    let (target, models) = resolve_target_model(model_id, paths, env)?;
+    if !models
+        .active_embedding()
+        .is_some_and(|option| option.installed)
+    {
+        return Err(UiError::new(UiErrorCode::ModelNotInstalled));
+    }
+    let preview = migration::preview(db, &target).map_err(UiError::from_migration)?;
+    Ok(ModelMigrationPreview {
+        from: preview.from.map(|model| model.model),
+        to: target.model,
+        stale: preview.stale,
+        reembeddable: preview.reembeddable,
+        without_audio: preview.without_audio,
+        active_jobs: preview.active_jobs,
+    })
+}
+
+/// Run an explicit model migration. The diarizer is built from the target
+/// catalog entry and swapped into the runtime only after the registry update
+/// commits.
+pub fn migrate_embedding_model(
+    db: &Database,
+    runtime: &Runtime,
+    paths: &AppPaths,
+    env: &EnvSettings,
+    model_id: &str,
+    archive_missing_audio: bool,
+    now: &str,
+) -> Result<ModelMigrationReport, UiError> {
+    let (target, models) = resolve_target_model(model_id, paths, env)?;
+    let segmentation = models
+        .segmentation_path()
+        .ok_or_else(|| UiError::new(UiErrorCode::ModelNotInstalled))?;
+    let embedding = models
+        .embedding_path()
+        .ok_or_else(|| UiError::new(UiErrorCode::ModelNotInstalled))?;
+
+    if db.with_conn(|conn| JobsRepo::count_active(conn))? > 0 {
+        return Err(UiError::new(UiErrorCode::ModelMigrationBusy));
+    }
+    if !runtime.begin_migration() {
+        return Err(UiError::new(UiErrorCode::ModelMigrationBusy));
+    }
+
+    let result = runtime.with_pipeline_write(|| {
+        if db.with_conn(|conn| JobsRepo::count_active(conn))? > 0 {
+            return Err(UiError::new(UiErrorCode::ModelMigrationBusy));
+        }
+        let config = crate::runtime::diarize_config(segmentation, embedding, &models, env);
+        let diarizer =
+            Diarizer::new(config).map_err(|_| UiError::new(UiErrorCode::ModelUnavailable))?;
+        let dim = diarizer
+            .embedding_dim()
+            .map_err(|_| UiError::new(UiErrorCode::ModelUnavailable))?;
+        if usize::try_from(target.dim).ok() != Some(dim) {
+            return Err(UiError::new(UiErrorCode::ModelIncompatible));
+        }
+        let report = migration::migrate(db, &diarizer, &target, archive_missing_audio, now)
+            .map_err(UiError::from_migration)?;
+        runtime.replace_diarizer(Arc::new(diarizer));
+        Ok(ModelMigrationReport {
+            from: report.from.map(|model| model.model),
+            to: report.to.model,
+            stale: report.stale,
+            reembedded: report.reembedded,
+            archived: report.archived,
+            skipped: report.skipped,
+            failed: report.failed,
+        })
+    });
+    runtime.end_migration();
+    result
+}
+
+fn load_settings_context(
+    db: &Database,
+    secrets: &dyn SecretStore,
+    paths: &AppPaths,
+    env: &EnvSettings,
+) -> Result<(AppSettings, settings::ModelResolution), UiError> {
+    let settings = AppSettings::load(db, secrets, env).map_err(UiError::from_settings)?;
+    let models = model_catalog::resolve(
+        settings.active_model.as_ref(),
+        env,
+        &paths.app_data,
+        paths.resource.as_deref(),
+    );
+    Ok((settings, models))
+}
+
+fn resolve_target_model(
+    model_id: &str,
+    paths: &AppPaths,
+    env: &EnvSettings,
+) -> Result<(EmbeddingModel, settings::ModelResolution), UiError> {
+    let definition = model_catalog::embedding_definition(model_id)
+        .ok_or_else(|| UiError::new(UiErrorCode::ModelUnavailable))?;
+    let target = EmbeddingModel {
+        model: definition.id.to_string(),
+        version: definition.version.to_string(),
+        dim: definition.dim,
+    };
+    // Resolve with the target as active so the env override applies to it.
+    let models = model_catalog::resolve(
+        Some(&target),
+        env,
+        &paths.app_data,
+        paths.resource.as_deref(),
+    );
+    Ok((target, models))
+}
+
+fn build_runtime_status(
+    settings: &AppSettings,
+    models: &settings::ModelResolution,
+    snapshot: &crate::runtime::RuntimeSnapshot,
+    stale_profiles: i64,
+    migrating: bool,
+) -> RuntimeStatus {
+    RuntimeStatus {
+        asr_configured: snapshot.asr.is_some(),
+        diarizer_configured: snapshot.diarizer.is_some(),
+        asr_mode: settings.asr.mode(),
+        asr_consent_required: settings.asr.consent_required(),
+        active_embedding_model: Some(
+            settings
+                .active_model
+                .as_ref()
+                .map(|model| model.model.clone())
+                .unwrap_or_else(|| models.active.id.to_string()),
+        ),
+        models_ready: models.compatible() && snapshot.diarizer.is_some(),
+        migrating,
+        stale_profiles,
+        audio_retention_days: settings.retention_days,
+        onboarding_completed: settings.onboarding_completed,
+        asr_error: snapshot.asr_error.map(|issue| issue.code().to_string()),
+        diarizer_error: snapshot
+            .diarizer_error
+            .map(|issue| issue.code().to_string()),
+        app_version: env!("CARGO_PKG_VERSION").to_string(),
+    }
+}
+
+fn stale_profile_count(db: &Database) -> Result<i64, UiError> {
+    Ok(db.with_conn(|conn| {
+        VoiceProfilesRepo::list_all(conn).map(|profiles| {
+            profiles
+                .iter()
+                .filter(|profile| profile.status == ProfileStatus::Stale)
+                .count() as i64
+        })
+    })?)
+}
+
+fn identity_view(settings: &IdentitySettings) -> IdentitySettingsView {
+    IdentitySettingsView {
+        score_auto: settings.score_auto,
+        margin_auto: settings.margin_auto,
+        score_review: settings.score_review,
+        min_speech_auto_ms: settings.min_speech_auto_ms,
+        min_speech_profile_ms: settings.min_speech_profile_ms,
+        min_speech_match_ms: settings.min_speech_match_ms,
+        quality_profile_min: settings.quality_profile_min,
+        quality_auto_min: settings.quality_auto_min,
+        max_profiles_per_person: settings.max_profiles_per_person,
+        top_candidates: settings.top_candidates,
+    }
+}
+
+fn model_option_view(option: &settings::ModelOption) -> ModelOptionView {
+    ModelOptionView {
+        id: option.definition.id.to_string(),
+        label: option.definition.label.to_string(),
+        version: option.definition.version.to_string(),
+        dim: option.definition.dim,
+        license: option.definition.license.to_string(),
+        installed: option.installed,
+        compatible: option.compatible,
+        active: option.active,
+        size_bytes: option.size_bytes,
+    }
+}
+
+fn usize_to_u32(value: usize) -> u32 {
+    u32::try_from(value).unwrap_or(u32::MAX)
+}
+
+fn cancel_active_jobs(db: &Database, now: &str) -> Result<(), UiError> {
+    let jobs = db.with_conn(|conn| JobsRepo::list_active(conn))?;
+    for job in jobs {
+        queue::cancel(db, job.id, now)?;
+    }
+    Ok(())
 }
 
 fn ensure_valid_id(meeting_id: &str) -> Result<(), UiError> {

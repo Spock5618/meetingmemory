@@ -632,3 +632,128 @@ fn partial_age_uses_the_supplied_clock() {
         modified_ms + PARTIAL_MAX_AGE_MS + 1
     ));
 }
+
+#[test]
+fn preview_and_apply_recalculate_deadlines_and_cleanup_once() {
+    let db = Database::open_in_memory().expect("open");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let audio_dir = dir.path().join("audio");
+    db.with_conn(|conn| {
+        SettingsRepo::set_audio_retention_days(conn, 7)?;
+        MeetingsRepo::create(
+            conn,
+            &meeting(
+                "meeting_01",
+                MeetingStatus::Ready,
+                Some("kept"),
+                Some("2026-12-12T00:00:00Z"),
+            ),
+        )?;
+        MeetingsRepo::create(
+            conn,
+            &meeting(
+                "meeting_02",
+                MeetingStatus::Ready,
+                Some("busy"),
+                Some("2026-12-12T00:00:00Z"),
+            ),
+        )?;
+        MeetingsRepo::create(
+            conn,
+            &meeting(
+                "meeting_03",
+                MeetingStatus::Ready,
+                Some("expired"),
+                Some("2026-12-06T00:00:00Z"),
+            ),
+        )?;
+        MeetingsRepo::create(
+            conn,
+            &meeting(
+                "meeting_04",
+                MeetingStatus::Imported,
+                Some("disabled"),
+                Some("2026-12-12T00:00:00Z"),
+            ),
+        )?;
+        JobsRepo::create(conn, &job("meeting_02", JobStatus::Pending, None, AT))?;
+        Ok(())
+    })
+    .expect("setup");
+
+    for id in ["meeting_01", "meeting_02", "meeting_03", "meeting_04"] {
+        write_file(&audio_file(&audio_dir, id));
+    }
+
+    let preview = preview(&db, 3, AT).expect("preview");
+    assert_eq!(preview.affected, 3);
+    assert_eq!(preview.expired, 1);
+    assert_eq!(preview.skipped_busy, 1);
+
+    let report = apply_to_existing(&db, &audio_dir, 3, AT).expect("apply");
+    assert_eq!(report.updated, 3);
+    assert_eq!(report.expired, 1);
+    assert_eq!(report.skipped_busy, 1);
+    assert_eq!(report.cleanup.deleted, 1);
+
+    db.with_conn(|conn| {
+        let kept = MeetingsRepo::get(conn, "meeting_01")?.expect("meeting");
+        assert_eq!(
+            kept.audio_delete_after.as_deref(),
+            Some("2026-12-08T00:00:00Z")
+        );
+        let busy = MeetingsRepo::get(conn, "meeting_02")?.expect("meeting");
+        assert_eq!(
+            busy.audio_delete_after.as_deref(),
+            Some("2026-12-12T00:00:00Z")
+        );
+        let recurring = MeetingsRepo::get(conn, "meeting_04")?.expect("meeting");
+        assert_eq!(
+            recurring.audio_delete_after.as_deref(),
+            Some("2026-12-08T00:00:00Z")
+        );
+        let expired = MeetingsRepo::get(conn, "meeting_03")?.expect("meeting");
+        assert!(expired.audio_path.is_none());
+        Ok(())
+    })
+    .expect("deadlines");
+    assert!(!audio_file(&audio_dir, "meeting_03").exists());
+    assert!(audio_file(&audio_dir, "meeting_01").exists());
+    assert!(audio_file(&audio_dir, "meeting_02").exists());
+    assert!(audio_file(&audio_dir, "meeting_04").exists());
+}
+
+#[test]
+fn apply_with_zero_days_only_clears_deadlines() {
+    let db = Database::open_in_memory().expect("open");
+    let dir = tempfile::tempdir().expect("tempdir");
+    let audio_dir = dir.path().join("audio");
+    db.with_conn(|conn| {
+        SettingsRepo::set_audio_retention_days(conn, 7)?;
+        MeetingsRepo::create(
+            conn,
+            &meeting(
+                "meeting_01",
+                MeetingStatus::Ready,
+                Some("kept"),
+                Some("2026-12-12T00:00:00Z"),
+            ),
+        )?;
+        Ok(())
+    })
+    .expect("setup");
+    write_file(&audio_file(&audio_dir, "meeting_01"));
+
+    let report = apply_to_existing(&db, &audio_dir, 0, AT).expect("apply");
+    assert_eq!(report.updated, 1);
+    assert_eq!(report.expired, 0);
+    assert_eq!(report.cleanup.deleted, 0);
+    db.with_conn(|conn| {
+        let meeting = MeetingsRepo::get(conn, "meeting_01")?.expect("meeting");
+        assert!(meeting.audio_delete_after.is_none());
+        assert!(meeting.audio_path.is_some());
+        Ok(())
+    })
+    .expect("deadline");
+    assert!(audio_file(&audio_dir, "meeting_01").exists());
+}

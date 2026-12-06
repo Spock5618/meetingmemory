@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { useAppStore } from "@/stores/useAppStore";
 
 import { MeetingDetail } from "./MeetingDetail";
 import { MeetingList } from "./MeetingList";
@@ -23,6 +24,7 @@ export function MeetingsScreen() {
   const importFromPath = useMeetingsStore((state) => state.importFromPath);
   const setError = useMeetingsStore((state) => state.setError);
   const clearError = useMeetingsStore((state) => state.clearError);
+  const setView = useAppStore((state) => state.setView);
   const inFlight = useRef(false);
 
   useEffect(() => {
@@ -130,17 +132,35 @@ export function MeetingsScreen() {
         </Button>
       </div>
 
-      {runtime && (!runtime.asrConfigured || !runtime.diarizerConfigured) ? (
+      {runtime &&
+      (!runtime.asrConfigured ||
+        !runtime.diarizerConfigured ||
+        runtime.asrConsentRequired ||
+        runtime.migrating) ? (
         <div
           role="status"
-          className="flex flex-col gap-1 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+          className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
         >
           {!runtime.asrConfigured ? (
             <p>{t("runtime.asrNotConfigured")}</p>
           ) : null}
+          {runtime.asrConsentRequired ? (
+            <p>{t("runtime.consentRequired")}</p>
+          ) : null}
           {!runtime.diarizerConfigured ? (
             <p>{t("runtime.diarizerNotConfigured")}</p>
           ) : null}
+          {runtime.migrating ? <p>{t("runtime.migrating")}</p> : null}
+          <div>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => setView("settings")}
+            >
+              {t("runtime.openSettings")}
+            </Button>
+          </div>
         </div>
       ) : null}
 

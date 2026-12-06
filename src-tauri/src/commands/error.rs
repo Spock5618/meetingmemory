@@ -10,8 +10,10 @@ use crate::audio::AudioError;
 use crate::db::DbError;
 use crate::export::ExportError;
 use crate::identity::IdentityError;
+use crate::identity::migration::MigrationError;
 use crate::queue::QueueError;
 use crate::retention::RetentionError;
+use crate::settings::SettingsError;
 
 /// Stable `snake_case` code returned by every command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -56,6 +58,17 @@ pub enum UiErrorCode {
     SamePerson,
     ProfileAlreadyRecorded,
     ProfileNotEligible,
+    InvalidAsrConfig,
+    AsrConsentRequired,
+    SecretStoreUnavailable,
+    ModelUnavailable,
+    ModelNotInstalled,
+    ModelIncompatible,
+    ModelMigrationBusy,
+    ModelMigrationFailed,
+    InvalidRetentionDays,
+    InvalidIdentitySettings,
+    ModelAlreadyActive,
     DatabaseError,
     InternalError,
 }
@@ -150,6 +163,40 @@ impl UiError {
             | RetentionError::InvalidRetentionDays(_)
             | RetentionError::InvalidMeetingId
             | RetentionError::FileIo => UiErrorCode::InternalError,
+        };
+        Self::new(code)
+    }
+
+    pub fn from_settings(error: SettingsError) -> Self {
+        let code = match error {
+            SettingsError::InvalidAsrUrl
+            | SettingsError::InvalidAsrModel
+            | SettingsError::InvalidLanguage
+            | SettingsError::AsrBuildFailed => UiErrorCode::InvalidAsrConfig,
+            SettingsError::InvalidRetention => UiErrorCode::InvalidRetentionDays,
+            SettingsError::InvalidIdentitySettings => UiErrorCode::InvalidIdentitySettings,
+            SettingsError::SecretStoreUnavailable => UiErrorCode::SecretStoreUnavailable,
+            SettingsError::ModelUnavailable => UiErrorCode::ModelUnavailable,
+            SettingsError::ModelNotInstalled => UiErrorCode::ModelNotInstalled,
+            SettingsError::ModelIncompatible => UiErrorCode::ModelIncompatible,
+            SettingsError::MigrationBusy => UiErrorCode::ModelMigrationBusy,
+            SettingsError::MigrationFailed => UiErrorCode::ModelMigrationFailed,
+            SettingsError::Db(_) => UiErrorCode::DatabaseError,
+        };
+        Self::new(code)
+    }
+
+    pub fn from_migration(error: MigrationError) -> Self {
+        let code = match error {
+            MigrationError::AlreadyActive => UiErrorCode::ModelAlreadyActive,
+            MigrationError::Busy => UiErrorCode::ModelMigrationBusy,
+            MigrationError::TargetUnavailable => UiErrorCode::ModelUnavailable,
+            MigrationError::TargetNotInstalled => UiErrorCode::ModelNotInstalled,
+            MigrationError::Incompatible => UiErrorCode::ModelIncompatible,
+            MigrationError::Inference | MigrationError::InvalidInput => {
+                UiErrorCode::ModelMigrationFailed
+            }
+            MigrationError::Db(_) => UiErrorCode::DatabaseError,
         };
         Self::new(code)
     }

@@ -26,6 +26,13 @@ pub struct AudioCleanupCandidate {
     pub audio_delete_after: String,
 }
 
+/// A meeting whose audio deadline can be recalculated by settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RetentionTarget {
+    pub id: String,
+    pub audio_delete_after: Option<String>,
+}
+
 /// Reader and writer for the `meetings` table.
 pub struct MeetingsRepo;
 
@@ -173,6 +180,56 @@ impl MeetingsRepo {
             candidates.push(row?);
         }
         Ok(candidates)
+    }
+
+    /// Meetings with retained audio that are not busy. Retention settings use
+    /// this to preview and recalculate deadlines.
+    pub fn list_retention_targets(conn: &Connection) -> DbResult<Vec<RetentionTarget>> {
+        let mut statement = conn.prepare(
+            "SELECT m.id, m.audio_delete_after
+             FROM meetings m
+             WHERE m.audio_path IS NOT NULL
+               AND m.status IN ('imported', 'ready', 'failed')
+               AND NOT EXISTS (
+                   SELECT 1 FROM jobs j
+                   WHERE j.meeting_id = m.id
+                     AND (
+                         j.status IN ('pending', 'running')
+                         OR (j.status = 'failed' AND j.next_retry_at IS NOT NULL)
+                     )
+               )
+             ORDER BY m.id",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok(RetentionTarget {
+                id: row.get(0)?,
+                audio_delete_after: row.get(1)?,
+            })
+        })?;
+        let mut targets = Vec::new();
+        for row in rows {
+            targets.push(row?);
+        }
+        Ok(targets)
+    }
+
+    /// Meetings with retained audio that cannot be touched because a job is
+    /// active.
+    pub fn count_audio_with_active_job(conn: &Connection) -> DbResult<i64> {
+        Ok(conn.query_row(
+            "SELECT COUNT(*) FROM meetings m
+             WHERE m.audio_path IS NOT NULL
+               AND EXISTS (
+                   SELECT 1 FROM jobs j
+                   WHERE j.meeting_id = m.id
+                     AND (
+                         j.status IN ('pending', 'running')
+                         OR (j.status = 'failed' AND j.next_retry_at IS NOT NULL)
+                     )
+               )",
+            [],
+            |row| row.get(0),
+        )?)
     }
 
     /// Meeting IDs and their audio references, used by the orphan scan.

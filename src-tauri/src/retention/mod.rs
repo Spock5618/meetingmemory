@@ -6,6 +6,7 @@
 //! `audio_path` afterwards. Transcripts, segments, embeddings, profiles,
 //! people, jobs, and history are never touched.
 
+mod apply;
 mod deadline;
 mod error;
 mod files;
@@ -23,6 +24,7 @@ use crate::db::settings::SettingsRepo;
 use crate::db::{Database, DbResult};
 use crate::queue::time::parse_rfc3339_ms;
 
+pub use apply::{RetentionApplyReport, RetentionPreview, apply_to_existing, preview};
 pub use deadline::deadline_for;
 pub use error::{RetentionError, RetentionResult};
 pub use files::{Removal, remove_audio_file};

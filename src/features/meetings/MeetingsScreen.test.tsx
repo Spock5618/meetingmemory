@@ -36,7 +36,16 @@ const webviewMock = getCurrentWebview as unknown as Mock;
 const runtime: RuntimeStatus = {
   asrConfigured: true,
   diarizerConfigured: true,
+  asrMode: "local",
+  asrConsentRequired: false,
+  activeEmbeddingModel: "wespeaker-resnet34-lm",
+  modelsReady: true,
+  migrating: false,
+  staleProfiles: 0,
   audioRetentionDays: 7,
+  onboardingCompleted: true,
+  asrError: null,
+  diarizerError: null,
   appVersion: "0.1.0",
 };
 
@@ -477,8 +486,11 @@ describe("MeetingsScreen", () => {
 
     expect(
       await screen.findByText(
-        "ASR не настроен. Задайте MEETINGMEMORY_ASR_URL, чтобы включить обработку.",
+        "ASR не настроен. Откройте настройки и укажите endpoint.",
       ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Открыть настройки" }),
     ).toBeInTheDocument();
   });
 

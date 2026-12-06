@@ -7,6 +7,7 @@ import i18n, { LANGUAGE_STORAGE_KEY } from "@/i18n";
 import { useAppStore } from "@/stores/useAppStore";
 import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
 import { usePeopleStore } from "@/features/people/usePeopleStore";
+import { useSettingsStore } from "@/features/settings/useSettingsStore";
 
 vi.mock("@/features/meetings/api", () => ({
   listMeetings: vi.fn(async () => []),
@@ -24,7 +25,16 @@ vi.mock("@/features/meetings/api", () => ({
   runtimeStatus: vi.fn(async () => ({
     asrConfigured: true,
     diarizerConfigured: true,
+    asrMode: "local",
+    asrConsentRequired: false,
+    activeEmbeddingModel: "wespeaker-resnet34-lm",
+    modelsReady: true,
+    migrating: false,
+    staleProfiles: 0,
     audioRetentionDays: 7,
+    onboardingCompleted: true,
+    asrError: null,
+    diarizerError: null,
     appVersion: "0.1.0",
   })),
   chooseAudioFile: vi.fn(async () => null),
@@ -40,12 +50,77 @@ vi.mock("@/features/people/api", () => ({
   deletePerson: vi.fn(),
 }));
 
+const settingsFixture = {
+  onboardingCompleted: true,
+  asr: {
+    provider: "openai-compatible",
+    baseUrl: null,
+    model: null,
+    language: null,
+    apiKeySet: false,
+    source: "none",
+    mode: "not_configured",
+    consentGiven: false,
+    consentRequired: false,
+    error: null,
+  },
+  retention: { days: 7, maxDays: 3650 },
+  identity: {
+    scoreAuto: 0.8,
+    marginAuto: 0.1,
+    scoreReview: 0.7,
+    minSpeechAutoMs: 120000,
+    minSpeechProfileMs: 30000,
+    minSpeechMatchMs: 10000,
+    qualityProfileMin: 0.55,
+    qualityAutoMin: 0.6,
+    maxProfilesPerPerson: 8,
+    topCandidates: 3,
+  },
+  models: {
+    active: "wespeaker-resnet34-lm",
+    segmentation: {
+      id: "pyannote-segmentation-3.0",
+      label: "Pyannote segmentation 3.0",
+      version: "1",
+      dim: 0,
+      license: "MIT",
+      installed: true,
+      compatible: true,
+      active: true,
+      sizeBytes: 100,
+    },
+    embedding: [],
+    diarizerError: null,
+  },
+  diagnostics: {
+    appVersion: "0.1.0",
+    schemaVersion: 3,
+    staleProfiles: 0,
+    activeJobs: 0,
+  },
+};
+
+vi.mock("@/features/settings/api", () => ({
+  getSettings: vi.fn(async () => settingsFixture),
+  saveAsrSettings: vi.fn(async () => settingsFixture),
+  clearAsrApiKey: vi.fn(async () => settingsFixture),
+  saveAudioRetention: vi.fn(async () => settingsFixture),
+  previewRetentionChange: vi.fn(),
+  applyRetentionToExisting: vi.fn(),
+  saveIdentitySettings: vi.fn(async () => settingsFixture),
+  setOnboardingCompleted: vi.fn(async () => settingsFixture),
+  getModelMigrationPreview: vi.fn(),
+  migrateEmbeddingModel: vi.fn(),
+}));
+
 describe("App", () => {
   beforeEach(async () => {
     localStorage.clear();
     useAppStore.setState({ language: "ru", view: "meetings" });
     useMeetingsStore.setState(useMeetingsStore.getInitialState(), true);
     usePeopleStore.setState(usePeopleStore.getInitialState(), true);
+    useSettingsStore.setState(useSettingsStore.getInitialState(), true);
     await i18n.changeLanguage("ru");
   });
 

@@ -11,22 +11,26 @@ pub mod service;
 mod tests;
 
 use std::path::Path;
+use std::sync::Arc;
 
 use tauri::Manager;
 
-use crate::asr::AsrClient;
+use crate::AppPaths;
 use crate::audio::AudioImporter;
 use crate::db::Database;
-use crate::diarize::Diarizer;
 use crate::queue;
+use crate::runtime::Runtime;
+use crate::settings::{AsrSettingsInput, EnvSettings, IdentitySettingsInput, SecretStore};
 use crate::worker::Worker;
 
 pub use dto::{
-    AddSpeakerProfileResult, CandidateView, ClusterEditResult, ExcerptView, ExportResult, JobView,
-    MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult, PersonClusterView,
+    AddSpeakerProfileResult, CandidateView, CleanupView, ClusterEditResult, ExcerptView,
+    ExportResult, JobView, MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult,
+    ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView,
     PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
-    PersonView, ProfileAddStatus, ProfileEligibility, RuntimeStatus, SegmentView, SpeakerView,
-    TimeRangeInput, TurnView, VoiceProfileView,
+    PersonView, ProfileAddStatus, ProfileEligibility, RetentionApplyReport, RetentionPreview,
+    RuntimeStatus, SegmentView, SettingsView, SpeakerView, TimeRangeInput, TurnView,
+    VoiceProfileView,
 };
 pub use error::{UiError, UiErrorCode};
 
@@ -63,12 +67,14 @@ pub async fn import_meeting(
 pub fn start_meeting(
     meeting_id: String,
     db: tauri::State<'_, Database>,
-    asr: tauri::State<'_, Option<AsrClient>>,
-    diarizer: tauri::State<'_, Option<Diarizer>>,
+    runtime: tauri::State<'_, Runtime>,
+    secrets: tauri::State<'_, Arc<dyn SecretStore>>,
+    paths: tauri::State<'_, AppPaths>,
     worker: tauri::State<'_, Worker>,
 ) -> Result<MeetingDetail, UiError> {
-    let runtime = service::runtime_status(&db, asr.is_some(), diarizer.is_some())?;
-    let detail = service::start_meeting(&db, &meeting_id, &queue::now_rfc3339(), runtime)?;
+    let env = EnvSettings::from_process();
+    let status = service::runtime_status(&db, &runtime, secrets.inner().as_ref(), &paths, &env)?;
+    let detail = service::start_meeting(&db, &meeting_id, &queue::now_rfc3339(), status)?;
     worker.notify();
     Ok(detail)
 }
@@ -165,12 +171,13 @@ pub async fn split_speaker(
     tauri::async_runtime::spawn_blocking(move || {
         let db = app.state::<Database>();
         let audio = app.state::<AudioImporter>();
-        let diarizer = app.state::<Option<Diarizer>>();
+        let runtime = app.state::<Runtime>();
+        let diarizer = runtime.diarizer();
         let now = queue::now_rfc3339();
         service::split_speaker(
             &db,
             &audio,
-            diarizer.as_ref(),
+            diarizer.as_deref(),
             &meeting_id,
             &local_label,
             &ranges,
@@ -203,10 +210,169 @@ pub fn search_people(
 #[tauri::command]
 pub fn runtime_status(
     db: tauri::State<'_, Database>,
-    asr: tauri::State<'_, Option<AsrClient>>,
-    diarizer: tauri::State<'_, Option<Diarizer>>,
+    runtime: tauri::State<'_, Runtime>,
+    secrets: tauri::State<'_, Arc<dyn SecretStore>>,
+    paths: tauri::State<'_, AppPaths>,
 ) -> Result<RuntimeStatus, UiError> {
-    service::runtime_status(&db, asr.is_some(), diarizer.is_some())
+    service::runtime_status(
+        &db,
+        &runtime,
+        secrets.inner().as_ref(),
+        &paths,
+        &EnvSettings::from_process(),
+    )
+}
+
+#[tauri::command]
+pub fn get_settings(
+    db: tauri::State<'_, Database>,
+    runtime: tauri::State<'_, Runtime>,
+    secrets: tauri::State<'_, Arc<dyn SecretStore>>,
+    paths: tauri::State<'_, AppPaths>,
+) -> Result<SettingsView, UiError> {
+    service::settings_view(
+        &db,
+        &runtime,
+        secrets.inner().as_ref(),
+        &paths,
+        &EnvSettings::from_process(),
+    )
+}
+
+#[tauri::command]
+pub fn save_asr_settings(
+    input: AsrSettingsInput,
+    db: tauri::State<'_, Database>,
+    runtime: tauri::State<'_, Runtime>,
+    secrets: tauri::State<'_, Arc<dyn SecretStore>>,
+    paths: tauri::State<'_, AppPaths>,
+) -> Result<SettingsView, UiError> {
+    let env = EnvSettings::from_process();
+    service::save_asr_settings(
+        &db,
+        &runtime,
+        secrets.inner().as_ref(),
+        &env,
+        input,
+        &queue::now_rfc3339(),
+    )?;
+    service::settings_view(&db, &runtime, secrets.inner().as_ref(), &paths, &env)
+}
+
+#[tauri::command]
+pub fn clear_asr_api_key(
+    db: tauri::State<'_, Database>,
+    runtime: tauri::State<'_, Runtime>,
+    secrets: tauri::State<'_, Arc<dyn SecretStore>>,
+    paths: tauri::State<'_, AppPaths>,
+) -> Result<SettingsView, UiError> {
+    let env = EnvSettings::from_process();
+    service::clear_asr_api_key(&db, &runtime, secrets.inner().as_ref(), &env)?;
+    service::settings_view(&db, &runtime, secrets.inner().as_ref(), &paths, &env)
+}
+
+#[tauri::command]
+pub fn save_audio_retention(
+    days: u32,
+    db: tauri::State<'_, Database>,
+    runtime: tauri::State<'_, Runtime>,
+    secrets: tauri::State<'_, Arc<dyn SecretStore>>,
+    paths: tauri::State<'_, AppPaths>,
+) -> Result<SettingsView, UiError> {
+    service::save_retention_settings(&db, days)?;
+    service::settings_view(
+        &db,
+        &runtime,
+        secrets.inner().as_ref(),
+        &paths,
+        &EnvSettings::from_process(),
+    )
+}
+
+#[tauri::command]
+pub fn preview_retention_change(
+    days: u32,
+    db: tauri::State<'_, Database>,
+) -> Result<RetentionPreview, UiError> {
+    service::preview_retention_change(&db, days, &queue::now_rfc3339())
+}
+
+#[tauri::command]
+pub fn apply_retention_to_existing(
+    days: u32,
+    db: tauri::State<'_, Database>,
+    audio: tauri::State<'_, AudioImporter>,
+) -> Result<RetentionApplyReport, UiError> {
+    service::apply_retention_to_existing(&db, &audio, days, &queue::now_rfc3339())
+}
+
+#[tauri::command]
+pub fn save_identity_settings(
+    input: IdentitySettingsInput,
+    db: tauri::State<'_, Database>,
+    runtime: tauri::State<'_, Runtime>,
+    secrets: tauri::State<'_, Arc<dyn SecretStore>>,
+    paths: tauri::State<'_, AppPaths>,
+) -> Result<SettingsView, UiError> {
+    service::save_identity_settings(&db, input)?;
+    service::settings_view(
+        &db,
+        &runtime,
+        secrets.inner().as_ref(),
+        &paths,
+        &EnvSettings::from_process(),
+    )
+}
+
+#[tauri::command]
+pub fn set_onboarding_completed(
+    completed: bool,
+    db: tauri::State<'_, Database>,
+    runtime: tauri::State<'_, Runtime>,
+    secrets: tauri::State<'_, Arc<dyn SecretStore>>,
+    paths: tauri::State<'_, AppPaths>,
+) -> Result<SettingsView, UiError> {
+    service::set_onboarding_completed(&db, completed)?;
+    service::settings_view(
+        &db,
+        &runtime,
+        secrets.inner().as_ref(),
+        &paths,
+        &EnvSettings::from_process(),
+    )
+}
+
+#[tauri::command]
+pub fn get_model_migration_preview(
+    model_id: String,
+    db: tauri::State<'_, Database>,
+    paths: tauri::State<'_, AppPaths>,
+) -> Result<ModelMigrationPreview, UiError> {
+    service::model_migration_preview(&db, &paths, &EnvSettings::from_process(), &model_id)
+}
+
+#[tauri::command]
+pub async fn migrate_embedding_model(
+    app: tauri::AppHandle,
+    model_id: String,
+    archive_missing_audio: bool,
+) -> Result<ModelMigrationReport, UiError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Database>();
+        let runtime = app.state::<Runtime>();
+        let paths = app.state::<AppPaths>();
+        service::migrate_embedding_model(
+            &db,
+            &runtime,
+            &paths,
+            &EnvSettings::from_process(),
+            &model_id,
+            archive_missing_audio,
+            &queue::now_rfc3339(),
+        )
+    })
+    .await
+    .map_err(|_| UiError::internal())?
 }
 
 #[tauri::command]

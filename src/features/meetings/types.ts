@@ -141,10 +141,21 @@ export interface ExportResult {
   markdownFile: string;
 }
 
+export type AsrMode = "local" | "remote" | "not_configured";
+
 export interface RuntimeStatus {
   asrConfigured: boolean;
   diarizerConfigured: boolean;
+  asrMode: AsrMode;
+  asrConsentRequired: boolean;
+  activeEmbeddingModel: string | null;
+  modelsReady: boolean;
+  migrating: boolean;
+  staleProfiles: number;
   audioRetentionDays: number;
+  onboardingCompleted: boolean;
+  asrError: string | null;
+  diarizerError: string | null;
   appVersion: string;
 }
 
@@ -188,6 +199,17 @@ export const uiErrorCodes = [
   "same_person",
   "profile_already_recorded",
   "profile_not_eligible",
+  "invalid_asr_config",
+  "asr_consent_required",
+  "secret_store_unavailable",
+  "model_unavailable",
+  "model_not_installed",
+  "model_incompatible",
+  "model_migration_busy",
+  "model_migration_failed",
+  "invalid_retention_days",
+  "invalid_identity_settings",
+  "model_already_active",
   "database_error",
   "internal_error",
   "unknown",

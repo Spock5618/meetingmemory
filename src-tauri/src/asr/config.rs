@@ -176,6 +176,16 @@ fn validate_endpoint_url(url: &Url) -> AsrResult<()> {
     Ok(())
 }
 
+/// Whether `raw` parses as a URL whose host is loopback.
+///
+/// Used by the settings layer to distinguish local and remote endpoints
+/// without exposing URL parsing rules to the WebView.
+pub fn is_loopback_url(raw: &str) -> bool {
+    Url::parse(raw.trim())
+        .map(|url| is_loopback(&url))
+        .unwrap_or(false)
+}
+
 fn is_loopback(url: &Url) -> bool {
     let Some(host) = url.host_str() else {
         return false;

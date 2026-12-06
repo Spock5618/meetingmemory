@@ -129,6 +129,67 @@ impl VoiceProfilesRepo {
         Ok(profiles)
     }
 
+    /// Replace a profile embedding after a model migration.
+    ///
+    /// The person, source meeting and creation time stay untouched. A migrated
+    /// profile becomes active again and clears `rejected_at`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn reembed(
+        conn: &Connection,
+        id: &str,
+        embedding: &[f32],
+        model: &str,
+        model_version: &str,
+        speech_ms: i64,
+        samples: i64,
+        quality: f64,
+    ) -> DbResult<()> {
+        let dim = i64::try_from(embedding.len())
+            .map_err(|_| DbError::invalid("embedding length does not fit in i64"))?;
+        if !(1..=4096).contains(&dim) {
+            return Err(DbError::invalid(
+                "embedding dimension must be between 1 and 4096",
+            ));
+        }
+        if embedding.iter().any(|value| !value.is_finite()) {
+            return Err(DbError::invalid(
+                "embedding contains NaN or infinite values",
+            ));
+        }
+        if model.trim().is_empty() || model_version.trim().is_empty() {
+            return Err(DbError::invalid("model and model_version are required"));
+        }
+        if speech_ms < 0 || samples < 0 {
+            return Err(DbError::invalid(
+                "speech_ms and samples must be non-negative",
+            ));
+        }
+        if !(0.0..=1.0).contains(&quality) {
+            return Err(DbError::invalid("quality must be between 0.0 and 1.0"));
+        }
+        let changed = conn.execute(
+            "UPDATE voice_profiles
+             SET embedding = ?1, dim = ?2, model = ?3, model_version = ?4,
+                 speech_ms = ?5, samples = ?6, quality = ?7,
+                 status = 'active', rejected_at = NULL
+             WHERE id = ?8",
+            rusqlite::params![
+                encode_embedding(embedding)?,
+                dim,
+                model,
+                model_version,
+                speech_ms,
+                samples,
+                quality,
+                id,
+            ],
+        )?;
+        if changed == 0 {
+            return Err(DbError::not_found("voice profile", id));
+        }
+        Ok(())
+    }
+
     /// Change a profile status. Rejected profiles must carry `rejected_at`.
     pub fn set_status(
         conn: &Connection,

@@ -4,21 +4,28 @@
 //! `queue::run_next`. It is created once in Tauri `setup` after all managed
 //! state exists. `Condvar` avoids a busy loop: after `Idle` the thread waits up
 //! to one second for a notification or for a retry deadline.
+//!
+//! While idle it also runs retention cleanup every six hours. The schedule uses
+//! a monotonic `Instant`; only the cleanup timestamp comes from the clock.
 
 #[cfg(test)]
 mod tests;
 
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use tauri::{AppHandle, Manager};
 
-use crate::asr::AsrClient;
+use crate::audio::AudioImporter;
 use crate::db::Database;
-use crate::diarize::Diarizer;
 use crate::queue::{
     LocalPipeline, PipelineExecutor, QueueResult, RetryPolicy, RunOutcome, run_next,
 };
+use crate::retention;
+use crate::runtime::Runtime;
+
+/// Interval between periodic retention cleanup runs.
+pub const RETENTION_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// Handle to the single application worker thread.
 pub struct Worker {
@@ -27,7 +34,7 @@ pub struct Worker {
 
 impl Worker {
     /// Start the worker thread. Call after `app.manage` for database, audio,
-    /// ASR, and diarizer state.
+    /// runtime, and the other managed state.
     pub fn spawn(app: AppHandle) -> std::io::Result<Self> {
         let wake = Arc::new((Mutex::new(false), Condvar::new()));
         let thread_wake = Arc::clone(&wake);
@@ -57,23 +64,69 @@ pub fn run_iteration(
     run_next(db, executor, now, policy)
 }
 
+/// Monotonic retention schedule. Tests can inject `now` instead of waiting.
+pub(crate) struct RetentionSchedule {
+    interval: Duration,
+    next_due: Instant,
+}
+
+impl RetentionSchedule {
+    pub(crate) fn new(interval: Duration) -> Self {
+        Self {
+            interval,
+            next_due: Instant::now() + interval,
+        }
+    }
+
+    /// Return `true` at most once per interval and advance the deadline.
+    pub(crate) fn take_due(&mut self, now: Instant) -> bool {
+        if now < self.next_due {
+            return false;
+        }
+        self.next_due = now + self.interval;
+        true
+    }
+}
+
 fn run_loop(app: AppHandle, wake: Arc<(Mutex<bool>, Condvar)>) {
     let policy = RetryPolicy::default();
+    let mut schedule = RetentionSchedule::new(RETENTION_INTERVAL);
     loop {
         let Some(db) = app.try_state::<Database>() else {
             wait_for_work(&wake, Duration::from_secs(1));
             continue;
         };
-        let asr = app.state::<Option<AsrClient>>();
-        let diarizer = app.state::<Option<Diarizer>>();
-        let pipeline = LocalPipeline::new(asr.as_ref(), diarizer.as_ref());
+        let Some(runtime) = app.try_state::<Runtime>() else {
+            wait_for_work(&wake, Duration::from_secs(1));
+            continue;
+        };
+        let snapshot = runtime.snapshot();
+        let pipeline = LocalPipeline::new(snapshot.asr.as_deref(), snapshot.diarizer.as_deref());
 
         let now = crate::queue::now_rfc3339();
-        match run_iteration(&db, &pipeline, &now, policy) {
-            Ok(RunOutcome::Idle) => wait_for_work(&wake, Duration::from_secs(1)),
+        let outcome = runtime.with_pipeline(|| run_iteration(&db, &pipeline, &now, policy));
+        match outcome {
+            Ok(RunOutcome::Idle) => {
+                wait_for_work(&wake, Duration::from_secs(1));
+                run_housekeeping(&app, &db, &mut schedule);
+            }
             Ok(_) => {}
             Err(_) => wait_for_work(&wake, Duration::from_secs(5)),
         }
+    }
+}
+
+fn run_housekeeping(app: &AppHandle, db: &Database, schedule: &mut RetentionSchedule) {
+    if !schedule.take_due(Instant::now()) {
+        return;
+    }
+    let Some(audio) = app.try_state::<AudioImporter>() else {
+        return;
+    };
+    let now = crate::queue::now_rfc3339();
+    if let Err(error) = retention::cleanup(db, &audio.audio_dir(), &now) {
+        // Keep diagnostics to a stable error without paths or file names.
+        eprintln!("periodic retention cleanup skipped: {error}");
     }
 }
 

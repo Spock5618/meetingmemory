@@ -185,11 +185,30 @@ For frontend-only work:
 npm run dev
 ```
 
+### Settings and onboarding
+
+On first launch the app shows a short onboarding wizard (privacy, ASR, local
+models, audio retention) that can be skipped at any step. The **Settings** tab
+lets you change ASR, retention, local models, identity thresholds and
+diagnostics later. Settings are stored in SQLite; the ASR API key is stored only
+in the operating-system keychain and is never sent to the WebView or written to
+the database.
+
+A remote ASR endpoint (anything that is not loopback) must use `https` and
+requires explicit consent. Without consent, starting processing returns
+`asr_consent_required`; revoking consent cancels pending/running jobs. The
+footer and banner show `local`, `remote` or `not configured`. Settings are
+applied without restarting the app.
+
+Environment variables remain a development/CI fallback; a value saved in the
+database wins. If a key is absent from the database, the matching environment
+variable is read.
+
 ### Optional ASR endpoint
 
-The Rust ASR adapter is implemented. It stays disabled unless
-`MEETINGMEMORY_ASR_URL` is set; configuration is environment-only until a
-settings screen is added. Example for a local OpenAI-compatible server:
+The Rust ASR adapter is implemented. It stays disabled until an endpoint and
+model are configured in Settings, or set through the environment. Example for a
+local OpenAI-compatible server:
 
 ```bash
 export MEETINGMEMORY_ASR_URL=http://127.0.0.1:8000/v1
@@ -201,14 +220,16 @@ npm run tauri dev
 
 Plain `http` is accepted only for loopback addresses; remote endpoints must
 use `https`. No provider or endpoint is selected by default, and no audio is
-sent without this configuration. The API key is not persisted yet; OS keychain
-storage is a later task.
+sent without this configuration. The API key can be entered in Settings and is
+persisted only in the OS keychain; `MEETINGMEMORY_ASR_API_KEY` remains a
+development fallback.
 
 ### Optional local diarization
 
-The Rust diarization module is implemented. It is configured only through
-environment variables (there is no settings screen yet) and stays disabled
-unless both model paths are set. ONNX Runtime is loaded dynamically from
+The Rust diarization module is implemented. Models are discovered from the
+environment, the app-data `models/` directory, or application resources, and
+the Settings screen lists which catalog models are installed and compatible.
+The app stays usable without models. ONNX Runtime is loaded dynamically from
 `ORT_DYLIB_PATH`, so the build itself never downloads it.
 
 ```bash
@@ -219,8 +240,11 @@ export MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL=/path/to/wespeaker-resnet34-lm.
 npm run tauri dev
 ```
 
-All model paths are local; nothing is downloaded. Models and ONNX Runtime are
-not bundled yet, and audio is never sent anywhere by this module. The output is
+All model paths are local; nothing is downloaded. The catalog includes three
+compatible embedding models, and changing the active model is an explicit
+migration with a preview, stale profiles, recomputation from retained audio and
+an optional archive of profiles whose audio was deleted. Models and ONNX
+Runtime are not bundled yet, and audio is never sent anywhere by this module. The output is
 a typed `Diarization` (turns plus cluster centroids and quality). The Rust
 identity module can register that result in SQLite and match it against the
 voice registry, and the Rust alignment module can turn a `Transcription` plus
