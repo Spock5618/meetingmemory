@@ -256,6 +256,78 @@ export function validateManifest(manifest) {
     }
   }
 
+  const whisper = manifest.whisper;
+  if (!whisper || typeof whisper !== "object") {
+    errors.push("whisper is required");
+  } else {
+    requireString(errors, whisper.version, "whisper.version");
+    checkUrl(errors, whisper.sourceUrl, "whisper.sourceUrl");
+    checkHash(errors, whisper.sourceSha256, "whisper.sourceSha256");
+    checkPositiveInteger(errors, whisper.sourceSize, "whisper.sourceSize");
+    requireString(errors, whisper.license, "whisper.license");
+    checkUrl(errors, whisper.licenseUrl, "whisper.licenseUrl");
+    requireString(errors, whisper.binary, "whisper.binary");
+    if (!Array.isArray(whisper.build) || whisper.build.length === 0) {
+      errors.push("whisper.build must be a non-empty array");
+    } else {
+      if (whisper.build.some((flag) => typeof flag !== "string" || !flag.startsWith("-D"))) {
+        errors.push("whisper.build entries must be CMake -D flags");
+      }
+      for (const required of [
+        "-DBUILD_SHARED_LIBS=OFF",
+        "-DWHISPER_BUILD_TESTS=OFF",
+        "-DGGML_OPENMP=OFF",
+      ]) {
+        if (!whisper.build.includes(required)) {
+          errors.push(`whisper.build must include ${required}`);
+        }
+      }
+    }
+  }
+
+  const asrModels = manifest.asrModels;
+  if (!Array.isArray(asrModels) || asrModels.length === 0) {
+    errors.push("asrModels must be a non-empty array");
+  } else {
+    const ids = new Set();
+    const names = new Set();
+    for (const [index, model] of asrModels.entries()) {
+      const label = `asrModels[${index}]`;
+      if (!model || typeof model !== "object") {
+        errors.push(`${label} must be an object`);
+        continue;
+      }
+      requireString(errors, model.id, `${label}.id`);
+      if (ids.has(model.id)) {
+        errors.push(`${label}.id duplicates ${model.id}`);
+      }
+      ids.add(model.id);
+      requireString(errors, model.label, `${label}.label`);
+      requireString(errors, model.version, `${label}.version`);
+      if (!isSafeFileName(model.fileName)) {
+        errors.push(`${label}.fileName must be a safe file name`);
+      } else if (names.has(model.fileName)) {
+        errors.push(`${label}.fileName duplicates ${model.fileName}`);
+      }
+      names.add(model.fileName);
+      checkUrl(errors, model.url, `${label}.url`);
+      checkHash(errors, model.sha256, `${label}.sha256`);
+      checkPositiveInteger(errors, model.size, `${label}.size`);
+      requireString(errors, model.license, `${label}.license`);
+      checkUrl(errors, model.licenseUrl, `${label}.licenseUrl`);
+      if (!Array.isArray(model.languages) || model.languages.length === 0) {
+        errors.push(`${label}.languages must be a non-empty array`);
+      }
+      checkPositiveInteger(errors, model.ramMb, `${label}.ramMb`);
+      if (typeof model.speedRtf !== "number" || !(model.speedRtf > 0)) {
+        errors.push(`${label}.speedRtf must be a positive number`);
+      }
+      if (model.bundled !== false || model.downloadable !== true) {
+        errors.push(`${label} must be downloadable and not bundled`);
+      }
+    }
+  }
+
   return { ok: errors.length === 0, errors };
 }
 

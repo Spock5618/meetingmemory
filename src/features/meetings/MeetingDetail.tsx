@@ -9,7 +9,7 @@ import { TranscriptList } from "./TranscriptList";
 import { chooseExportDirectory } from "./api";
 import { formatDate, formatDuration } from "./format";
 import { meetingStatusKey, progressPercent, progressStageKey } from "./status";
-import { errorCodeFrom } from "./types";
+import { errorCodeFrom, isUiErrorCode } from "./types";
 import { useMeetingsStore } from "./useMeetingsStore";
 
 export function MeetingDetail() {
@@ -266,7 +266,11 @@ export function MeetingDetail() {
           <summary className="cursor-pointer font-medium text-rose-800">
             {t("meetings.errorDetails")}
           </summary>
-          <p className="mt-2 break-words text-rose-900">{job.error}</p>
+          <p className="mt-2 break-words text-rose-900">
+            {isUiErrorCode(job.error)
+              ? t(`errors.${job.error}`)
+              : job.error}
+          </p>
         </details>
       ) : null}
 

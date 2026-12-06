@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { errorCodeFrom } from "@/features/meetings/types";
 
 import { probeAsrModels } from "./api";
+import { LocalWhisperSection } from "./LocalWhisperSection";
 import type { AsrProbeState, AsrSettingsInput, SettingsView } from "./types";
 import { useSettingsStore } from "./useSettingsStore";
 
@@ -24,6 +25,8 @@ const LANGUAGE_CODES = [
 ] as const;
 
 const OTHER_LANGUAGE = "__other__";
+const LOCAL_PROVIDER = "local-whisper";
+const API_PROVIDER = "openai-compatible";
 
 function isRemoteEndpoint(value: string): boolean {
   const trimmed = value.trim();
@@ -67,6 +70,10 @@ export function AsrForm({ settings }: AsrFormProps) {
   const saveAsr = useSettingsStore((state) => state.saveAsr);
   const clearApiKey = useSettingsStore((state) => state.clearApiKey);
 
+  const [provider, setProvider] = useState(
+    settings.asr.provider === LOCAL_PROVIDER ? LOCAL_PROVIDER : API_PROVIDER,
+  );
+  const local = provider === LOCAL_PROVIDER;
   const savedModel = settings.asr.model?.trim() ?? "";
   const [baseUrl, setBaseUrl] = useState(settings.asr.baseUrl ?? "");
   const [model, setModel] = useState(savedModel);
@@ -164,7 +171,10 @@ export function AsrForm({ settings }: AsrFormProps) {
     const languageValue =
       language === OTHER_LANGUAGE ? customLanguage.trim() : language;
     const input: AsrSettingsInput = {
-      provider: settings.asr.provider || "openai-compatible",
+      provider:
+        settings.asr.provider !== LOCAL_PROVIDER
+          ? settings.asr.provider || API_PROVIDER
+          : API_PROVIDER,
       baseUrl: baseUrl.trim() ? baseUrl.trim() : null,
       model: model.trim() ? model.trim() : null,
       language: languageValue ? languageValue : null,
@@ -178,8 +188,103 @@ export function AsrForm({ settings }: AsrFormProps) {
     }
   };
 
+  const localSubmit = async (event: FormEvent) => {
+    event.preventDefault();
+    setSaved(false);
+    const languageValue =
+      language === OTHER_LANGUAGE ? customLanguage.trim() : language;
+    if (
+      await saveAsr({
+        provider: LOCAL_PROVIDER,
+        baseUrl: null,
+        model:
+          settings.asr.provider === LOCAL_PROVIDER ? settings.asr.model : null,
+        language: languageValue ? languageValue : null,
+        apiKey: null,
+        clearApiKey: false,
+        consent: false,
+      })
+    ) {
+      setSaved(true);
+    }
+  };
+
+  const modeToggle = (
+    <label className="flex flex-col gap-1 text-sm">
+      <span className="font-medium">{t("settings.asr.modeLabel")}</span>
+      <select
+        className="rounded-md border border-input bg-background px-3 py-2"
+        value={provider}
+        onChange={(event) => setProvider(event.target.value)}
+      >
+        <option value={LOCAL_PROVIDER}>{t("settings.asr.localProvider")}</option>
+        <option value={API_PROVIDER}>{t("settings.asr.apiProvider")}</option>
+      </select>
+    </label>
+  );
+
+  if (local) {
+    return (
+      <form className="flex flex-col gap-4" onSubmit={(event) => void localSubmit(event)}>
+        {modeToggle}
+        <p className="text-sm text-muted-foreground">
+          {t("settings.localAsr.hint")}
+        </p>
+        <LocalWhisperSection settings={settings} />
+        {settings.asr.error ? (
+          <p role="alert" className="text-sm text-rose-700">
+            {t(`errors.${settings.asr.error}`, {
+              defaultValue: t("errors.asr_engine_failed"),
+            })}
+          </p>
+        ) : null}
+        <label className="flex flex-col gap-1 text-sm">
+          <span className="font-medium">{t("settings.asr.language")}</span>
+          <select
+            className="rounded-md border border-input bg-background px-3 py-2"
+            value={language}
+            onChange={(event) => setLanguage(event.target.value)}
+          >
+            <option value="">{t("settings.asr.languageAuto")}</option>
+            {LANGUAGE_CODES.map((code) => (
+              <option key={code} value={code}>
+                {languageName(code, i18n.language)}
+              </option>
+            ))}
+            <option value={OTHER_LANGUAGE}>
+              {t("settings.asr.languageOther")}
+            </option>
+          </select>
+        </label>
+        {language === OTHER_LANGUAGE ? (
+          <label className="flex flex-col gap-1 text-sm">
+            <span className="font-medium">{t("settings.asr.languageCustom")}</span>
+            <input
+              className="rounded-md border border-input bg-background px-3 py-2 font-mono text-xs"
+              value={customLanguage}
+              onChange={(event) => setCustomLanguage(event.target.value)}
+              placeholder="ru"
+              maxLength={16}
+            />
+          </label>
+        ) : null}
+        <div className="flex items-center gap-3">
+          <Button type="submit" disabled={busy}>
+            {busy ? t("actions.saving") : t("actions.save")}
+          </Button>
+          {saved ? (
+            <span role="status" className="text-sm text-emerald-700">
+              {t("settings.saved")}
+            </span>
+          ) : null}
+        </div>
+      </form>
+    );
+  }
+
   return (
     <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)}>
+      {modeToggle}
       <div className="grid gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1 text-sm">
           <span className="font-medium">{t("settings.asr.provider")}</span>

@@ -35,6 +35,9 @@ const webviewMock = getCurrentWebview as unknown as Mock;
 
 const runtime: RuntimeStatus = {
   asrConfigured: true,
+  localAsrConfigured: false,
+  asrEngineAvailable: true,
+  activeAsrModel: null,
   diarizerConfigured: true,
   asrMode: "local",
   asrConsentRequired: false,

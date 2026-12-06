@@ -142,7 +142,13 @@ export function MeetingsScreen() {
           className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
         >
           {!runtime.asrConfigured ? (
-            <p>{t("runtime.asrNotConfigured")}</p>
+            <p>
+              {runtime.asrError
+                ? t(`errors.${runtime.asrError}`, {
+                    defaultValue: t("runtime.asrNotConfigured"),
+                  })
+                : t("runtime.asrNotConfigured")}
+            </p>
           ) : null}
           {runtime.asrConsentRequired ? (
             <p>{t("runtime.consentRequired")}</p>

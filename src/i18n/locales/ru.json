@@ -220,7 +220,19 @@
     "model_download_in_progress": "Эта модель уже скачивается.",
     "model_download_cancelled": "Скачивание отменено.",
     "model_download_failed": "Не удалось скачать модель. Проверьте сеть и повторите попытку.",
-    "model_checksum_mismatch": "Скачанный файл не прошёл проверку SHA-256 и был удалён."
+    "model_checksum_mismatch": "Скачанный файл не прошёл проверку SHA-256 и был удалён.",
+    "asr_engine_missing": "Локальный движок Whisper не найден. Переустановите приложение или задайте MEETINGMEMORY_WHISPER.",
+    "asr_engine_failed": "Локальный движок Whisper завершился с ошибкой. Попробуйте ещё раз или выберите другую модель.",
+    "asr_timeout": "Локальное распознавание не уложилось в лимит времени.",
+    "asr_cancelled": "Локальное распознавание отменено.",
+    "asr_audio_invalid": "Не удалось прочитать нормализованный WAV для локального распознавания.",
+    "asr_model_missing": "Модель Whisper не скачана. Откройте настройки и скачайте модель.",
+    "asr_model_corrupt": "Файл модели Whisper повреждён. Удалите его и скачайте заново.",
+    "asr_model_already_installed": "Модель уже скачана.",
+    "asr_model_not_downloadable": "Эту модель нельзя скачать.",
+    "asr_model_in_progress": "Скачивание этой модели уже идёт.",
+    "asr_model_download_cancelled": "Скачивание модели отменено.",
+    "asr_model_download_failed": "Не удалось скачать модель Whisper."
   },
   "format": {
     "untitled": "Без названия",
@@ -357,7 +369,10 @@
       "modeNotConfigured": "не настроен",
       "sourceDatabase": "база данных",
       "sourceEnvironment": "переменные окружения",
-      "sourceNone": "нет"
+      "sourceNone": "нет",
+      "modeLabel": "Режим распознавания",
+      "localProvider": "Локальный Whisper (офлайн)",
+      "apiProvider": "OpenAI-совместимый API"
     },
     "retention": {
       "title": "Хранение аудио",
@@ -434,6 +449,37 @@
       "staleProfiles": "Stale-профили",
       "activeJobs": "Активные job'ы",
       "modelListNotStored": "Список ASR-моделей не сохраняется: его нужно запрашивать кнопкой «Проверить подключение»."
+    },
+    "localAsr": {
+      "hint": "Модель Whisper скачивается только по вашему действию. После загрузки аудио обрабатывается на этом устройстве.",
+      "engine": "Движок whisper.cpp {{version}}",
+      "active": "Активная модель",
+      "installed": "Скачана",
+      "notInstalled": "Не скачана",
+      "corrupt": "Файл повреждён",
+      "optionDetails": "{{size}} · ~{{ram}} МБ RAM · RTF ≈ {{speed}}",
+      "downloadTitle": "Скачать {{model}}?",
+      "downloadBody": "Будет скачан файл модели ({{size}}). Лицензия: {{license}}.",
+      "confirmDownload": "Скачать",
+      "downloading": "Скачивание {{model}}…",
+      "downloadProgress": "Прогресс скачивания {{model}}",
+      "cancelDownload": "Отменить",
+      "cancelling": "Отмена…",
+      "downloadDone": "Модель {{model}} скачана.",
+      "retry": "Повторить",
+      "delete": "Удалить",
+      "confirmDelete": "Удалить файл?",
+      "download": "Скачать",
+      "modelNames": {
+        "whisper-tiny": "Whisper Tiny",
+        "whisper-base": "Whisper Base",
+        "whisper-small": "Whisper Small (рекомендуется)",
+        "whisper-medium": "Whisper Medium",
+        "whisper-large-v3-turbo": "Whisper Large v3 Turbo",
+        "whisper-large-v3": "Whisper Large v3"
+      },
+      "cancelDownloadConfirm": "Не скачивать",
+      "cancelDelete": "Не удалять"
     }
   },
   "updates": {
@@ -481,7 +527,8 @@
       "title": "Локальные модели",
       "body": "Диаризация и ONNX Runtime будут включены в релизную сборку, поэтому выбирать ONNX-файлы не нужно.",
       "releaseNotice": "В dev-сборке ниже показан статус моделей и подсказка для разработчика.",
-      "devHint": "Для разработки задайте пути через переменные окружения MEETINGMEMORY_DIARIZATION_SEGMENTATION_MODEL и MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL или положите файлы в каталог models."
+      "devHint": "Для разработки задайте пути через переменные окружения MEETINGMEMORY_DIARIZATION_SEGMENTATION_MODEL и MEETINGMEMORY_DIARIZATION_EMBEDDING_MODEL или положите файлы в каталог models.",
+      "whisperHint": "Для офлайн-распознавания скачайте модель Whisper, начните с Small."
     },
     "retention": {
       "title": "Хранение аудио",

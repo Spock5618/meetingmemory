@@ -63,12 +63,36 @@ export interface DiagnosticsView {
   activeJobs: number;
 }
 
+export interface AsrModelOptionView {
+  id: string;
+  label: string;
+  version: string;
+  sizeBytes: number;
+  license: string;
+  languages: string[];
+  ramMb: number;
+  speedRtf: number;
+  installed: boolean;
+  corrupt: boolean;
+  active: boolean;
+  downloadable: boolean;
+  bundled: boolean;
+}
+
+export interface AsrModelsView {
+  engineVersion: string;
+  engineAvailable: boolean;
+  active: string | null;
+  models: AsrModelOptionView[];
+}
+
 export interface SettingsView {
   onboardingCompleted: boolean;
   asr: AsrSettingsView;
   retention: RetentionSettingsView;
   identity: IdentitySettingsView;
   models: ModelsView;
+  asrModels: AsrModelsView;
   diagnostics: DiagnosticsView;
 }
 

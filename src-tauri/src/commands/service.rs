@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::AppPaths;
-use crate::asr::AsrProbe;
+use crate::asr::{AsrProbe, catalog as asr_catalog, local as local_asr};
 use crate::audio::AudioImporter;
 use crate::db::Database;
 use crate::db::codec::validate_meeting_id;
@@ -43,12 +43,12 @@ use crate::settings::{
 };
 
 use super::dto::{
-    AddSpeakerProfileResult, AsrProbeInput, AsrSettingsView, CandidateView, CleanupView,
-    ClusterEditResult, DiagnosticsView, ExcerptView, ExportResult, IdentitySettingsView, JobView,
-    MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult, ModelMigrationPreview,
-    ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView, PersonDetail,
-    PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput, PersonView,
-    ProfileAddStatus, ProfileEligibility, RetentionApplyReport, RetentionPreview,
+    AddSpeakerProfileResult, AsrModelOptionView, AsrModelsView, AsrProbeInput, AsrSettingsView,
+    CandidateView, CleanupView, ClusterEditResult, DiagnosticsView, ExcerptView, ExportResult,
+    IdentitySettingsView, JobView, MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult,
+    ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView,
+    PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
+    PersonView, ProfileAddStatus, ProfileEligibility, RetentionApplyReport, RetentionPreview,
     RetentionSettingsView, RuntimeStatus, SegmentView, SettingsView, SpeakerView, TimeRangeInput,
     TurnView, VoiceProfileView,
 };
@@ -692,7 +692,12 @@ pub fn start_meeting(
 ) -> Result<MeetingDetail, UiError> {
     ensure_valid_id(meeting_id)?;
     if !runtime.asr_configured {
-        return Err(UiError::new(UiErrorCode::AsrNotConfigured));
+        return Err(match runtime.asr_error.as_deref() {
+            Some("asr_model_missing") => UiError::new(UiErrorCode::AsrModelMissing),
+            Some("asr_model_corrupt") => UiError::new(UiErrorCode::AsrModelCorrupt),
+            Some("asr_engine_missing") => UiError::new(UiErrorCode::AsrEngineMissing),
+            _ => UiError::new(UiErrorCode::AsrNotConfigured),
+        });
     }
     if !runtime.diarizer_configured {
         return Err(UiError::new(UiErrorCode::DiarizerNotConfigured));
@@ -797,6 +802,7 @@ pub fn runtime_status(
         &snapshot,
         stale_profiles,
         runtime.is_migrating(),
+        env,
     ))
 }
 
@@ -843,6 +849,7 @@ pub fn settings_view(
             embedding: models.embeddings.iter().map(model_option_view).collect(),
             diarizer_error,
         },
+        asr_models: asr_models_view(&settings, paths, env),
         diagnostics: DiagnosticsView {
             app_version: env!("CARGO_PKG_VERSION").to_string(),
             schema_version: db.schema_version()?,
@@ -879,13 +886,20 @@ pub fn save_asr_settings(
     runtime: &Runtime,
     secrets: &dyn SecretStore,
     env: &EnvSettings,
+    paths: &AppPaths,
     input: AsrSettingsInput,
     now: &str,
 ) -> Result<(), UiError> {
     let previous = settings::load_asr(db, secrets, env).map_err(UiError::from_settings)?;
-    let (updated, client) =
-        settings::save_asr(db, secrets, env, input).map_err(UiError::from_settings)?;
-    runtime.replace_asr(client);
+    let (updated, client, local_client) =
+        settings::save_asr(db, secrets, env, input, &paths.app_data)
+            .map_err(UiError::from_settings)?;
+    let local_missing = updated.is_local_whisper() && local_client.is_none();
+    runtime.replace_asr_state(
+        client,
+        local_client,
+        local_missing.then_some(crate::runtime::RuntimeIssue::AsrModelMissing),
+    );
     if updated.mode() == AsrMode::Remote && !updated.consent && previous.consent {
         cancel_active_jobs(db, now)?;
     }
@@ -897,10 +911,42 @@ pub fn clear_asr_api_key(
     runtime: &Runtime,
     secrets: &dyn SecretStore,
     env: &EnvSettings,
+    paths: &AppPaths,
 ) -> Result<(), UiError> {
     settings::clear_api_key(db, secrets, env).map_err(UiError::from_settings)?;
-    let client = settings::build_current_asr(db, secrets, env).map_err(UiError::from_settings)?;
-    runtime.replace_asr(client);
+    let (client, local_client) = settings::build_current_asr(db, secrets, env, &paths.app_data)
+        .map_err(UiError::from_settings)?;
+    let current = settings::load_asr(db, secrets, env).map_err(UiError::from_settings)?;
+    let local_missing = current.is_local_whisper() && local_client.is_none();
+    runtime.replace_asr_state(
+        client,
+        local_client,
+        local_missing.then_some(crate::runtime::RuntimeIssue::AsrModelMissing),
+    );
+    Ok(())
+}
+
+/// Delete one downloaded Whisper model. If it was the active local model the
+/// setting is cleared; existing meetings keep their provenance.
+pub fn delete_asr_model(
+    db: &Database,
+    runtime: &Runtime,
+    secrets: &dyn SecretStore,
+    env: &EnvSettings,
+    paths: &AppPaths,
+    model_id: &str,
+) -> Result<(), UiError> {
+    let current = settings::load_asr(db, secrets, env).map_err(UiError::from_settings)?;
+    let removed = settings::models_download::delete_asr_model(&paths.app_data, model_id)
+        .map_err(UiError::from_asr_model_download)?;
+    if removed && current.is_local_whisper() && current.local_model_id() == Some(model_id) {
+        settings::clear_asr_model(db).map_err(UiError::from_settings)?;
+        runtime.replace_asr_state(
+            None,
+            None,
+            Some(crate::runtime::RuntimeIssue::AsrModelMissing),
+        );
+    }
     Ok(())
 }
 
@@ -1083,9 +1129,15 @@ fn build_runtime_status(
     snapshot: &crate::runtime::RuntimeSnapshot,
     stale_profiles: i64,
     migrating: bool,
+    env: &EnvSettings,
 ) -> RuntimeStatus {
     RuntimeStatus {
-        asr_configured: snapshot.asr.is_some(),
+        asr_configured: snapshot.asr.is_some() || snapshot.local_asr.is_some(),
+        local_asr_configured: snapshot.local_asr.is_some(),
+        asr_engine_available: local_asr::engine_available(
+            env.get(crate::asr::ENV_WHISPER).as_deref(),
+        ),
+        active_asr_model: settings.asr.local_model_id().map(str::to_string),
         diarizer_configured: snapshot.diarizer.is_some(),
         asr_mode: settings.asr.mode(),
         asr_consent_required: settings.asr.consent_required(),
@@ -1118,6 +1170,35 @@ fn stale_profile_count(db: &Database) -> Result<i64, UiError> {
                 .count() as i64
         })
     })?)
+}
+
+fn asr_models_view(settings: &AppSettings, paths: &AppPaths, env: &EnvSettings) -> AsrModelsView {
+    let active = settings.asr.local_model_id();
+    let resolved = asr_catalog::resolve(&paths.app_data, active);
+    AsrModelsView {
+        engine_version: asr_catalog::engine_version().to_string(),
+        engine_available: local_asr::engine_available(env.get(crate::asr::ENV_WHISPER).as_deref()),
+        active: resolved.active.map(|model| model.id.clone()),
+        models: resolved
+            .models
+            .iter()
+            .map(|option| AsrModelOptionView {
+                id: option.definition.id.clone(),
+                label: option.definition.label.clone(),
+                version: option.definition.version.clone(),
+                size_bytes: option.definition.size,
+                license: option.definition.license.clone(),
+                languages: option.definition.languages.clone(),
+                ram_mb: option.definition.ram_mb,
+                speed_rtf: option.definition.speed_rtf,
+                installed: option.installed(),
+                corrupt: option.corrupt(),
+                active: option.active,
+                downloadable: option.definition.downloadable,
+                bundled: option.definition.bundled,
+            })
+            .collect(),
+    }
 }
 
 fn identity_view(settings: &IdentitySettings) -> IdentitySettingsView {

@@ -5,6 +5,10 @@
       "resources/models/*": "models/",
       "resources/ffmpeg-build-info.json": "ffmpeg-build-info.json"
     },
-    "externalBin": ["binaries/meetingmemory-ffmpeg", "binaries/meetingmemory-ffprobe"]
+    "externalBin": [
+      "binaries/meetingmemory-ffmpeg",
+      "binaries/meetingmemory-ffprobe",
+      "binaries/meetingmemory-whisper"
+    ]
   }
 }

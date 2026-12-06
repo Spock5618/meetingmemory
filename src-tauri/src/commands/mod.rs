@@ -84,9 +84,11 @@ pub fn start_meeting(
 pub fn cancel_meeting(
     meeting_id: String,
     db: tauri::State<'_, Database>,
+    runtime: tauri::State<'_, Runtime>,
     worker: tauri::State<'_, Worker>,
 ) -> Result<MeetingDetail, UiError> {
     let detail = service::cancel_meeting(&db, &meeting_id, &queue::now_rfc3339())?;
+    runtime.cancel_local_asr();
     worker.notify();
     Ok(detail)
 }
@@ -271,6 +273,7 @@ pub fn save_asr_settings(
         &runtime,
         secrets.inner().as_ref(),
         &env,
+        &paths,
         input,
         &queue::now_rfc3339(),
     )?;
@@ -285,7 +288,7 @@ pub fn clear_asr_api_key(
     paths: tauri::State<'_, AppPaths>,
 ) -> Result<SettingsView, UiError> {
     let env = EnvSettings::from_process();
-    service::clear_asr_api_key(&db, &runtime, secrets.inner().as_ref(), &env)?;
+    service::clear_asr_api_key(&db, &runtime, secrets.inner().as_ref(), &env, &paths)?;
     service::settings_view(&db, &runtime, secrets.inner().as_ref(), &paths, &env)
 }
 
@@ -489,4 +492,48 @@ pub fn cancel_model_download(
     registry: tauri::State<'_, Arc<DownloadRegistry>>,
 ) -> bool {
     registry.cancel(&id)
+}
+/// Download one Whisper model after an explicit user action.
+#[tauri::command]
+pub async fn download_asr_model(
+    app: tauri::AppHandle,
+    id: String,
+    on_event: tauri::ipc::Channel<DownloadEvent>,
+) -> Result<(), UiError> {
+    let app_data = app.state::<AppPaths>().app_data.clone();
+    let registry = app.state::<Arc<DownloadRegistry>>().inner().clone();
+    let definition = crate::asr::catalog::find(&id)
+        .ok_or_else(|| UiError::new(UiErrorCode::AsrModelNotDownloadable))?;
+    models_download::download_asr(registry, &app_data, definition, move |event| {
+        let _ = on_event.send(event);
+    })
+    .await
+    .map(|_| ())
+    .map_err(UiError::from_asr_model_download)
+}
+
+#[tauri::command]
+pub fn cancel_asr_model_download(
+    id: String,
+    registry: tauri::State<'_, Arc<DownloadRegistry>>,
+) -> bool {
+    registry.cancel(&id)
+}
+
+#[tauri::command]
+pub fn delete_asr_model(
+    id: String,
+    db: tauri::State<'_, Database>,
+    runtime: tauri::State<'_, Runtime>,
+    secrets: tauri::State<'_, Arc<dyn SecretStore>>,
+    paths: tauri::State<'_, AppPaths>,
+) -> Result<(), UiError> {
+    service::delete_asr_model(
+        &db,
+        &runtime,
+        secrets.inner().as_ref(),
+        &EnvSettings::from_process(),
+        &paths,
+        &id,
+    )
 }

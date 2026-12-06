@@ -67,6 +67,20 @@ These embedding models are not part of the installer. They are downloaded only
 after an explicit confirmation in Settings, with SHA-256 verification.
 Licenses: Apache-2.0, <https://www.apache.org/licenses/LICENSE-2.0>.
 
+### whisper.cpp and Whisper models — MIT
+
+Release builds include a static `whisper-cli` 1.9.6 built from
+`https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz`
+(SHA-256 `7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445`).
+It provides local CPU transcription. License: MIT,
+<https://github.com/ggml-org/whisper.cpp/blob/master/LICENSE>.
+
+The multilingual ggml Whisper models are not part of the installer. The app
+downloads a model only after an explicit user action from the pinned upstream
+files listed in `packaging/runtime-assets.json`, verifies its size and SHA-256,
+and stores it in the app-data directory. Whisper model weights are MIT,
+<https://github.com/openai/whisper/blob/main/LICENSE>.
+
 ### ffmpeg and ffprobe — LGPL-2.1-or-later
 
 Release builds include ffmpeg and ffprobe 7.1.1 built from the source tarball

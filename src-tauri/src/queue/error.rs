@@ -2,6 +2,7 @@ use thiserror::Error;
 
 use crate::align::AlignError;
 use crate::asr::AsrError;
+use crate::asr::LocalAsrError;
 use crate::db::DbError;
 use crate::diarize::DiarizeError;
 use crate::identity::IdentityError;
@@ -68,6 +69,8 @@ pub enum PipelineError {
     #[error(transparent)]
     Asr(#[from] AsrError),
     #[error(transparent)]
+    LocalAsr(#[from] LocalAsrError),
+    #[error(transparent)]
     Diarize(#[from] DiarizeError),
     #[error(transparent)]
     Identity(#[from] IdentityError),
@@ -75,4 +78,28 @@ pub enum PipelineError {
     Align(#[from] AlignError),
     #[error("pipeline executor failed: {0}")]
     Executor(String),
+}
+
+impl PipelineError {
+    /// A stable code safe to store in `jobs.error` and localize in the UI.
+    pub fn stable_code(&self) -> Option<&'static str> {
+        match self {
+            Self::LocalAsr(error) => Some(error.code()),
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::asr::LocalAsrError;
+
+    #[test]
+    fn local_asr_errors_have_stable_job_codes() {
+        let error = PipelineError::LocalAsr(LocalAsrError::ModelMissing);
+        assert_eq!(error.stable_code(), Some("asr_model_missing"));
+        assert!(error.to_string().contains("local Whisper model"));
+        assert!(!error.to_string().contains('/'));
+    }
 }

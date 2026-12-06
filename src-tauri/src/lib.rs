@@ -74,7 +74,13 @@ pub fn run() {
                 &paths.app_data,
                 paths.resource.as_deref(),
             );
-            let runtime = Runtime::build(&settings, &models, secret_store.as_ref(), &env);
+            let runtime = Runtime::build(
+                &settings,
+                &models,
+                secret_store.as_ref(),
+                &env,
+                &paths.app_data,
+            );
 
             app.manage(database);
             app.manage(audio);
@@ -115,6 +121,9 @@ pub fn run() {
             commands::migrate_embedding_model,
             commands::download_model,
             commands::cancel_model_download,
+            commands::download_asr_model,
+            commands::cancel_asr_model_download,
+            commands::delete_asr_model,
             commands::list_people,
             commands::get_person,
             commands::update_person,

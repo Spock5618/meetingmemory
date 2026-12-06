@@ -10,6 +10,7 @@ export default tseslint.config(
       "node_modules",
       ".venv",
       "dist",
+      ".cache",
       "src-tauri/target",
       "src-tauri/gen",
       "spike",

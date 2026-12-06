@@ -56,7 +56,10 @@ pub fn run_next(
             Ok(RunOutcome::Cancelled { job_id: job.id })
         }
         Err(error) => {
-            let message = error.to_string();
+            let message = error
+                .stable_code()
+                .map(str::to_string)
+                .unwrap_or_else(|| error.to_string());
             match fail(db, job.id, &message, now, policy) {
                 Ok(FailureOutcome::Retry { job, .. }) => Ok(RunOutcome::Retried { job }),
                 Ok(FailureOutcome::Exhausted { job }) => Ok(RunOutcome::Failed { job }),

@@ -23,6 +23,12 @@ pub enum SettingsError {
     SecretStoreUnavailable,
     #[error("the ASR client could not be built")]
     AsrBuildFailed,
+    #[error("the local Whisper engine is missing")]
+    AsrEngineMissing,
+    #[error("the local Whisper model is missing")]
+    AsrModelMissing,
+    #[error("the local Whisper model is corrupt")]
+    AsrModelCorrupt,
     #[error("the embedding model is unavailable")]
     ModelUnavailable,
     #[error("the embedding model is not installed")]

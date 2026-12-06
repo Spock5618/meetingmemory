@@ -148,5 +148,131 @@
       "license": "Apache-2.0",
       "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0"
     }
+  ],
+  "whisper": {
+    "version": "1.9.6",
+    "sourceUrl": "https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz",
+    "sourceSha256": "7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445",
+    "sourceSize": 10064959,
+    "license": "MIT",
+    "licenseUrl": "https://github.com/ggml-org/whisper.cpp/blob/master/LICENSE",
+    "build": [
+      "-DBUILD_SHARED_LIBS=OFF",
+      "-DWHISPER_BUILD_TESTS=OFF",
+      "-DWHISPER_BUILD_EXAMPLES=ON",
+      "-DWHISPER_BUILD_SERVER=OFF",
+      "-DGGML_OPENMP=OFF"
+    ],
+    "binary": "meetingmemory-whisper"
+  },
+  "asrModels": [
+    {
+      "id": "whisper-tiny",
+      "label": "Whisper Tiny",
+      "fileName": "ggml-tiny-q5_1.bin",
+      "version": "q5_1",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-tiny-q5_1.bin",
+      "sha256": "818710568da3ca15689e31a743197b520007872ff9576237bda97bd1b469c3d7",
+      "size": 32152673,
+      "license": "MIT",
+      "licenseUrl": "https://github.com/openai/whisper/blob/main/LICENSE",
+      "languages": [
+        "multilingual"
+      ],
+      "ramMb": 400,
+      "speedRtf": 0.05,
+      "bundled": false,
+      "downloadable": true
+    },
+    {
+      "id": "whisper-base",
+      "label": "Whisper Base",
+      "fileName": "ggml-base-q5_1.bin",
+      "version": "q5_1",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base-q5_1.bin",
+      "sha256": "422f1ae452ade6f30a004d7e5c6a43195e4433bc370bf23fac9cc591f01a8898",
+      "size": 59707625,
+      "license": "MIT",
+      "licenseUrl": "https://github.com/openai/whisper/blob/main/LICENSE",
+      "languages": [
+        "multilingual"
+      ],
+      "ramMb": 700,
+      "speedRtf": 0.1,
+      "bundled": false,
+      "downloadable": true
+    },
+    {
+      "id": "whisper-small",
+      "label": "Whisper Small (recommended)",
+      "fileName": "ggml-small-q5_1.bin",
+      "version": "q5_1",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin",
+      "sha256": "ae85e4a935d7a567bd102fe55afc16bb595bdb618e11b2fc7591bc08120411bb",
+      "size": 190085487,
+      "license": "MIT",
+      "licenseUrl": "https://github.com/openai/whisper/blob/main/LICENSE",
+      "languages": [
+        "multilingual"
+      ],
+      "ramMb": 1200,
+      "speedRtf": 0.2,
+      "bundled": false,
+      "downloadable": true
+    },
+    {
+      "id": "whisper-medium",
+      "label": "Whisper Medium",
+      "fileName": "ggml-medium-q5_0.bin",
+      "version": "q5_0",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-medium-q5_0.bin",
+      "sha256": "19fea4b380c3a618ec4723c3eef2eb785ffba0d0538cf43f8f235e7b3b34220f",
+      "size": 539212467,
+      "license": "MIT",
+      "licenseUrl": "https://github.com/openai/whisper/blob/main/LICENSE",
+      "languages": [
+        "multilingual"
+      ],
+      "ramMb": 2400,
+      "speedRtf": 0.45,
+      "bundled": false,
+      "downloadable": true
+    },
+    {
+      "id": "whisper-large-v3-turbo",
+      "label": "Whisper Large v3 Turbo",
+      "fileName": "ggml-large-v3-turbo-q5_0.bin",
+      "version": "q5_0",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin",
+      "sha256": "394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2",
+      "size": 574041195,
+      "license": "MIT",
+      "licenseUrl": "https://github.com/openai/whisper/blob/main/LICENSE",
+      "languages": [
+        "multilingual"
+      ],
+      "ramMb": 3000,
+      "speedRtf": 0.55,
+      "bundled": false,
+      "downloadable": true
+    },
+    {
+      "id": "whisper-large-v3",
+      "label": "Whisper Large v3",
+      "fileName": "ggml-large-v3-q5_0.bin",
+      "version": "q5_0",
+      "url": "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-q5_0.bin",
+      "sha256": "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1",
+      "size": 1081140203,
+      "license": "MIT",
+      "licenseUrl": "https://github.com/openai/whisper/blob/main/LICENSE",
+      "languages": [
+        "multilingual"
+      ],
+      "ramMb": 4500,
+      "speedRtf": 0.9,
+      "bundled": false,
+      "downloadable": true
+    }
   ]
 }

@@ -154,6 +154,24 @@ LGPL compliance for the bundled build:
   described in the archive's `README.txt`. The build is native to each target
   triple and embeds no local build path.
 
+## Bundled Whisper engine and downloadable models
+
+Release builds include a static `whisper-cli` 1.9.6 built from the pinned
+whisper.cpp source tarball. The engine is MIT-licensed; it is built with
+`BUILD_SHARED_LIBS=OFF` and `GGML_OPENMP=OFF` and contains no local build path.
+The multilingual ggml model weights are **not** in the installer: the user
+downloads one explicitly from Settings, with license confirmation, size and
+SHA-256 verification. Model files live only in app-data `models/asr/`.
+
+| Component | Version / source | License | How it is used | Upstream / license link |
+|---|---|---|---|---|
+| whisper.cpp / `whisper-cli` | 1.9.6 source, `<https://github.com/ggml-org/whisper.cpp/archive/refs/tags/v1.9.6.tar.gz>` (SHA-256 `7ab15dc88022d2425ad94dcffd8abbf1b6d7018089b4e48d6b40780738e0b445`) | MIT | Local CPU transcription; bundled as `externalBin` | <https://github.com/ggml-org/whisper.cpp/blob/master/LICENSE> |
+| Whisper ggml models | `ggml-tiny-q5_1`, `ggml-base-q5_1`, `ggml-small-q5_1`, `ggml-medium-q5_0`, `ggml-large-v3-turbo-q5_0`, `ggml-large-v3-q5_0` from `ggerganov/whisper.cpp` | MIT | Optional multilingual ASR weights; downloaded only by explicit user action | <https://github.com/openai/whisper/blob/main/LICENSE> |
+
+Exact URLs, sizes, SHA-256 digests and the build flags are in
+`packaging/runtime-assets.json`. The models are not redistributed by
+MeetingMemory; the app downloads the pinned upstream files and verifies them.
+
 ## Bundled ONNX Runtime and models
 
 The installer contains ONNX Runtime and the two base models. CAM++ and

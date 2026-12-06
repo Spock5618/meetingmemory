@@ -16,7 +16,7 @@ import {
   verifyFile,
 } from "./lib/runtime-assets.mjs";
 
-const FORBIDDEN_TRACKED = /\.(onnx|dll|dylib|so|exe|appimage|dmg|deb|rpm|zip|tar|tgz|bz2|xz|gz)$/i;
+const FORBIDDEN_TRACKED = /\.(onnx|bin|dll|dylib|so|exe|appimage|dmg|deb|rpm|zip|tar|tgz|bz2|xz|gz)$/i;
 
 export function verifyRuntimeAssets({
   root = REPO_ROOT,
@@ -98,9 +98,10 @@ export function main(argv = process.argv.slice(2)) {
     process.exit(1);
   }
   console.log(
-    `runtime assets: ${result.manifest.models.length} models, ` +
+    `runtime assets: ${result.manifest.models.length} diarization models, ` +
+      `${result.manifest.asrModels.length} ASR models, ` +
       `${Object.keys(result.manifest.onnxruntime.targets).length} ONNX Runtime targets, ` +
-      `ffmpeg ${result.manifest.ffmpeg.version}`,
+      `whisper ${result.manifest.whisper.version}, ffmpeg ${result.manifest.ffmpeg.version}`,
   );
 }
 

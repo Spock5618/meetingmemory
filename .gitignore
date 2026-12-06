@@ -16,6 +16,7 @@ __pycache__/
 # runtime resources are downloaded from pinned URLs, never committed
 .cache/
 src-tauri/resources/models/
+src-tauri/resources/asr/
 src-tauri/resources/ort/
 src-tauri/resources/ffmpeg-build-info.json
 src-tauri/binaries/
@@ -56,6 +57,7 @@ secrets.*
 *.npy
 *.npz
 *.onnx
+*.bin
 *.pt
 *.pth
 

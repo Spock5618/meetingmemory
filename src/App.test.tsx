@@ -94,6 +94,12 @@ const settingsFixture = {
     embedding: [],
     diarizerError: null,
   },
+  asrModels: {
+    engineVersion: "1.9.6",
+    engineAvailable: true,
+    active: null,
+    models: [],
+  },
   diagnostics: {
     appVersion: "0.1.0",
     schemaVersion: 3,
@@ -113,6 +119,9 @@ vi.mock("@/features/settings/api", () => ({
   setOnboardingCompleted: vi.fn(async () => settingsFixture),
   getModelMigrationPreview: vi.fn(),
   migrateEmbeddingModel: vi.fn(),
+  downloadAsrModel: vi.fn(),
+  cancelAsrModelDownload: vi.fn(),
+  deleteAsrModel: vi.fn(),
 }));
 
 const checkForUpdatesMock = checkForUpdates as unknown as ReturnType<
