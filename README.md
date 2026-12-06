@@ -108,7 +108,8 @@ real meeting data, names, or audio are shown in the repository.*
 - **Rust** for heavy local work. The local **SQLite v1** layer is implemented
   with `rusqlite` (bundled) and `rusqlite_migration`. Audio/video import uses
   **`ffmpeg`/`ffprobe`** to normalize recordings to mono/16 kHz PCM WAV; release
-  builds bundle a static LGPL pair and development falls back to `PATH`. The
+  builds bundle a static LGPL pair as `meetingmemory-ffmpeg`/`meetingmemory-ffprobe`,
+  and development falls back to `PATH`. The
   **ASR adapter** talks to an OpenAI-compatible endpoint with `reqwest` and
   `rustls`/ring and is disabled unless explicitly configured. **ONNX Runtime**
   (`ort`, loaded dynamically) runs pyannote segmentation and WeSpeaker

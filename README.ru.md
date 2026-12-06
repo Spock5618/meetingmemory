@@ -106,7 +106,8 @@ job на встречу с прогрессом и ретраями, а Rust-м�
   RU/EN.
 - **Rust** для тяжёлых локальных вычислений. Локальный слой **SQLite v1**
   реализован на `rusqlite` (bundled) и `rusqlite_migration`. Импорт
-  аудио/видео использует системные **`ffmpeg`/`ffprobe`** и приводит запись к
+  аудио/видео использует **`ffmpeg`/`ffprobe`** (в релизе —
+  `meetingmemory-ffmpeg`/`meetingmemory-ffprobe`) и приводит запись к
   mono/16 kHz PCM WAV. **ASR-адаптер** обращается к OpenAI-совместимому
   endpoint через `reqwest` и `rustls`/ring и выключен без явной настройки.
   **ONNX Runtime** (`ort`, динамическая загрузка) выполняет сегментацию

@@ -59,13 +59,28 @@ impl AudioTools {
 
     fn discover_with(env: &EnvSettings, exe_dir: Option<&Path>) -> Self {
         Self {
-            ffmpeg: discover_tool(env.get(ENV_FFMPEG).as_deref(), "ffmpeg", exe_dir),
-            ffprobe: discover_tool(env.get(ENV_FFPROBE).as_deref(), "ffprobe", exe_dir),
+            ffmpeg: discover_tool(
+                env.get(ENV_FFMPEG).as_deref(),
+                "ffmpeg",
+                &["meetingmemory-ffmpeg", "ffmpeg"],
+                exe_dir,
+            ),
+            ffprobe: discover_tool(
+                env.get(ENV_FFPROBE).as_deref(),
+                "ffprobe",
+                &["meetingmemory-ffprobe", "ffprobe"],
+                exe_dir,
+            ),
         }
     }
 }
 
-fn discover_tool(override_path: Option<&str>, name: &str, exe_dir: Option<&Path>) -> PathBuf {
+fn discover_tool(
+    override_path: Option<&str>,
+    fallback_name: &str,
+    sibling_names: &[&str],
+    exe_dir: Option<&Path>,
+) -> PathBuf {
     if let Some(value) = override_path
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -73,17 +88,19 @@ fn discover_tool(override_path: Option<&str>, name: &str, exe_dir: Option<&Path>
         return PathBuf::from(value);
     }
     if let Some(directory) = exe_dir {
-        let file_name = if cfg!(windows) {
-            format!("{name}.exe")
-        } else {
-            name.to_string()
-        };
-        let candidate = directory.join(file_name);
-        if is_executable_file(&candidate) {
-            return candidate;
+        for name in sibling_names {
+            let file_name = if cfg!(windows) {
+                format!("{name}.exe")
+            } else {
+                (*name).to_string()
+            };
+            let candidate = directory.join(file_name);
+            if is_executable_file(&candidate) {
+                return candidate;
+            }
         }
     }
-    PathBuf::from(name)
+    PathBuf::from(fallback_name)
 }
 
 fn is_executable_file(path: &Path) -> bool {
@@ -374,6 +391,31 @@ mod tests {
             let tools = AudioTools::discover_with(&EnvSettings::default(), Some(directory.path()));
             assert_eq!(tools.ffprobe, PathBuf::from("ffprobe"));
         }
+    }
+
+    #[test]
+    fn packaged_prefixed_binary_wins_over_a_plain_sibling() {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let plain = directory.path().join(if cfg!(windows) {
+            "ffmpeg.exe"
+        } else {
+            "ffmpeg"
+        });
+        let packaged = directory.path().join(if cfg!(windows) {
+            "meetingmemory-ffmpeg.exe"
+        } else {
+            "meetingmemory-ffmpeg"
+        });
+        fs::write(&plain, b"plain").expect("plain");
+        fs::write(&packaged, b"packaged").expect("packaged");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&plain, fs::Permissions::from_mode(0o755)).expect("mode");
+            fs::set_permissions(&packaged, fs::Permissions::from_mode(0o755)).expect("mode");
+        }
+        let tools = AudioTools::discover_with(&EnvSettings::default(), Some(directory.path()));
+        assert_eq!(tools.ffmpeg, packaged);
     }
 
     #[test]

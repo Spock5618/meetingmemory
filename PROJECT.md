@@ -1221,12 +1221,15 @@ TASK-020b. TASK-021 добавил подписанные автообновле
 draft-релизный workflow, `latest.json`, `version:check` и
 `docs/releasing.md`. TASK-022 добавил пять релизных артефактов, arm64 Linux,
 бандлинг ONNX Runtime/базовых моделей/LGPL ffmpeg, загрузку альтернативных
-моделей и генерацию winget/Homebrew. Следующий шаг — TASK-023 (smoke на
-Windows/macOS/Linux); задания TASK-020, TASK-020b, TASK-021 и TASK-022 —
+моделей и генерацию winget/Homebrew. Следующий шаг — TASK-022b (release
+smoke и завершение TASK-022), затем TASK-023 (smoke на Windows/macOS/Linux);
+задания TASK-020, TASK-020b,
+TASK-021, TASK-022 и TASK-022b —
 `tasks/TASK-020-onboarding-settings-models.md`,
 `tasks/TASK-020b-asr-model-discovery.md`,
-`tasks/TASK-021-auto-update-signing.md` и
-`tasks/TASK-022-platform-builds-bundling.md`.
+`tasks/TASK-021-auto-update-signing.md`,
+`tasks/TASK-022-platform-builds-bundling.md` и
+`tasks/TASK-022b-release-smoke.md`.
 
 ### Фаза 2 — UI и идентичность (3–4 недели)
 
@@ -1246,6 +1249,7 @@ Windows/macOS/Linux); задания TASK-020, TASK-020b, TASK-021 и TASK-022 �
 | TASK-020b | IMPL: подключение ASR и выбор модели из доступных — DONE | `tasks/TASK-020b-asr-model-discovery.md`, `/models` probe и селект |
 | TASK-021 | IMPL: автообновление + подпись — DONE | `tasks/TASK-021-auto-update-signing.md`, подписанные обновления |
 | TASK-022 | IMPL: сборки трёх платформ, arm64 Linux, бандлинг runtime, winget/brew — DONE | `tasks/TASK-022-platform-builds-bundling.md`, установка |
+| TASK-022b | IMPL/QA: release smoke и завершение TASK-022 — TODO | `tasks/TASK-022b-release-smoke.md`, проверенные артефакты |
 | TASK-023 | QA: smoke на Win/macOS/Linux | чеклист |
 | TASK-024 | RELEASE: v0.1.0 | публичный релиз |
 

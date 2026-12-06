@@ -104,9 +104,12 @@ limited to `pcm_s16le` and `wav`; decoders and demuxers for the supported
 formats remain enabled.
 
 Outputs are named `binaries/ffmpeg-<target>` and
-`binaries/ffprobe-<target>` (`.exe` on Windows). The release config lists them
-as `externalBin`, so Tauri copies them next to the application executable and
-includes them in macOS signing. `resources/ffmpeg-build-info.json` records the
+`binaries/ffprobe-<target>` (`.exe` on Windows), with additional
+`meetingmemory-ffmpeg-<target>` / `meetingmemory-ffprobe-<target>` copies used
+as `externalBin`. The prefixed names avoid installing `/usr/bin/ffmpeg` from
+the `.deb`/`.rpm`, which would conflict with the distribution package. Tauri
+copies them next to the application executable and includes them in macOS
+signing. `resources/ffmpeg-build-info.json` records the
 version, target, source URL/hash and configure line; it contains no local
 paths.
 
@@ -116,7 +119,8 @@ On Linux and macOS it uses the native compiler, `make`, `nasm` and `yasm`.
 Development keeps working without bundled tools:
 
 1. `MEETINGMEMORY_FFMPEG` / `MEETINGMEMORY_FFPROBE`;
-2. `ffmpeg` / `ffprobe` next to the current executable;
+2. `meetingmemory-ffmpeg` / `meetingmemory-ffprobe`, then `ffmpeg` / `ffprobe`
+   next to the current executable;
 3. `ffmpeg` / `ffprobe` from `PATH`.
 
 ## Release configuration

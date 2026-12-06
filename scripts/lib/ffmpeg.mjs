@@ -111,8 +111,14 @@ function buildInfo(manifest, target) {
 function binariesExist(root, target) {
   const binaries = path.join(root, "src-tauri", "binaries");
   const suffix = process.platform === "win32" ? ".exe" : "";
-  return ["ffmpeg", "ffprobe"].every((name) => {
-    const file = path.join(binaries, `${name}-${target}${suffix}`);
+  const names = [
+    `ffmpeg-${target}${suffix}`,
+    `ffprobe-${target}${suffix}`,
+    `meetingmemory-ffmpeg-${target}${suffix}`,
+    `meetingmemory-ffprobe-${target}${suffix}`,
+  ];
+  return names.every((name) => {
+    const file = path.join(binaries, name);
     try {
       return statSync(file).isFile() && statSync(file).size > 0;
     } catch {
@@ -191,10 +197,12 @@ export async function buildFfmpeg({ root, manifest, target, check = false }) {
     if (!existsSync(source)) {
       throw new Error(`ffmpeg build did not produce ${name}`);
     }
-    const destination = path.join(binaries, `${name}-${target}${suffix}`);
-    copyFileSync(source, destination);
-    if (process.platform !== "win32") {
-      chmodSync(destination, 0o755);
+    for (const prefix of [name, `meetingmemory-${name}`]) {
+      const destination = path.join(binaries, `${prefix}-${target}${suffix}`);
+      copyFileSync(source, destination);
+      if (process.platform !== "win32") {
+        chmodSync(destination, 0o755);
+      }
     }
   }
 
