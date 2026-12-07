@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Reprocess and delete meeting (UX-009): a meeting can be queued again with
+  the current ASR, diarization and identity settings; old segments, speaker
+  clusters (including superseded rows) and jobs are reset in one transaction,
+  with localized `meeting_audio_missing` / `job_in_progress` errors. Deleting a
+  meeting removes its transcript, clusters, jobs, audio file and (optionally)
+  the voice profiles of people who appear only in that meeting; people are
+  never deleted, profiles used in other meetings are kept, and the delete
+  dialog explains the consequence for future speaker recognition. The
+  append-only link history is retained. Database schema and export format are
+  unchanged.
+
+- Collapse the meeting card by clicking the selected recording again
+  (UX-013): the detail card grows out of the right side of the selected
+  recording at its size, moving right and up to its final place; collapsing
+  plays the reverse. The card is transparent for the first ~12% of the
+  expansion and fades in quickly, and fades out at the end of the collapse, so
+  the full-size layout frame is not visible. A placeholder is shown while the
+  card is collapsed. Reduced-motion users get an immediate toggle.
+
 - Local offline ASR (TASK-022c): a bundled static whisper.cpp 1.9.6 CLI
   (`meetingmemory-whisper`, built from a pinned source with
   `GGML_OPENMP=OFF`) and a Rust `LocalAsrClient` that runs it without a shell,

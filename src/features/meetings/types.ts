@@ -139,6 +139,30 @@ export interface ClusterEditResult {
   localLabels: string[];
 }
 
+export interface DeletionPersonView {
+  personId: string;
+  name: string | null;
+}
+
+export interface MeetingDeletionInfo {
+  profilesDeletable: number;
+  profilesKeptShared: number;
+  peopleDeletable: DeletionPersonView[];
+  peopleShared: DeletionPersonView[];
+}
+
+export interface ReprocessResult {
+  jobId: number;
+  detail: MeetingDetail;
+}
+
+export interface DeleteMeetingResult {
+  profilesDeleted: number;
+  profilesKeptShared: number;
+  profilesKeptByChoice: number;
+  audioRemoved: boolean;
+}
+
 export interface ExportResult {
   jsonFile: string;
   markdownFile: string;
@@ -169,7 +193,9 @@ export const uiErrorCodes = [
   "invalid_meeting_id",
   "meeting_not_found",
   "meeting_not_startable",
+  "meeting_audio_missing",
   "job_already_active",
+  "job_in_progress",
   "job_not_cancellable",
   "asr_not_configured",
   "asr_engine_missing",

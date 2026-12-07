@@ -134,6 +134,66 @@ impl MeetingSpeakersRepo {
         Ok(labels)
     }
 
+    /// Remove every cluster of a meeting, including `superseded` history rows.
+    ///
+    /// Reprocessing must clear superseded rows too: `has_clusters` counts them
+    /// and would otherwise skip registration on the next run.
+    pub fn delete_by_meeting(conn: &Connection, meeting_id: &str) -> DbResult<usize> {
+        Ok(conn.execute(
+            "DELETE FROM meeting_speakers WHERE meeting_id = ?1",
+            [meeting_id],
+        )?)
+    }
+
+    /// Distinct people linked to the clusters of one meeting.
+    pub fn distinct_person_ids(conn: &Connection, meeting_id: &str) -> DbResult<Vec<String>> {
+        let mut statement = conn.prepare(
+            "SELECT DISTINCT person_id FROM meeting_speakers
+             WHERE meeting_id = ?1 AND person_id IS NOT NULL ORDER BY person_id",
+        )?;
+        let rows = statement.query_map([meeting_id], |row| row.get(0))?;
+        let mut ids = Vec::new();
+        for row in rows {
+            ids.push(row?);
+        }
+        Ok(ids)
+    }
+
+    /// Whether a person is linked to a cluster in a different meeting.
+    pub fn appears_in_other_meeting(
+        conn: &Connection,
+        person_id: &str,
+        meeting_id: &str,
+    ) -> DbResult<bool> {
+        Ok(conn.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM meeting_speakers
+                WHERE person_id = ?1 AND meeting_id <> ?2
+             )",
+            rusqlite::params![person_id, meeting_id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Whether a voice profile is referenced by a cluster in another meeting.
+    ///
+    /// Deleting such a profile would violate the `meeting_speakers` check
+    /// constraints for `auto` clusters, so it must be kept.
+    pub fn profile_referenced_outside_meeting(
+        conn: &Connection,
+        profile_id: &str,
+        meeting_id: &str,
+    ) -> DbResult<bool> {
+        Ok(conn.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM meeting_speakers
+                WHERE profile_id = ?1 AND meeting_id <> ?2
+             )",
+            rusqlite::params![profile_id, meeting_id],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Whether a meeting already has any registered cluster.
     pub fn has_clusters(conn: &Connection, meeting_id: &str) -> DbResult<bool> {
         Ok(conn.query_row(

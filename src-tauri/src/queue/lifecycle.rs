@@ -10,8 +10,10 @@ use rusqlite::Connection;
 
 use crate::db::Database;
 use crate::db::jobs::{JobUpdate, JobsRepo, NewJob};
+use crate::db::meeting_speakers::MeetingSpeakersRepo;
 use crate::db::meetings::MeetingsRepo;
 use crate::db::models::{Job, JobStatus, MeetingStatus};
+use crate::db::segments::SegmentsRepo;
 
 use super::error::{QueueError, QueueResult};
 use super::time::{add_ms, parse_rfc3339_ms};
@@ -30,6 +32,16 @@ pub enum FailureOutcome {
 pub fn enqueue(db: &Database, meeting_id: &str, now: &str) -> QueueResult<Job> {
     validate_now(now)?;
     db.with_conn(|conn| Ok(enqueue_in(conn, meeting_id, now)))?
+}
+
+/// Reset a meeting's pipeline state and queue a fresh run.
+///
+/// Old segments, clusters (including superseded rows) and jobs are removed in
+/// the same transaction as the new job. People and voice profiles are left
+/// untouched; the caller checks that the normalized audio still exists.
+pub fn reprocess(db: &Database, meeting_id: &str, now: &str) -> QueueResult<Job> {
+    validate_now(now)?;
+    db.with_conn(|conn| Ok(reprocess_in(conn, meeting_id, now)))?
 }
 
 /// Take the next pending or retry-ready job and mark it running.
@@ -115,6 +127,37 @@ fn enqueue_in(conn: &Connection, meeting_id: &str, now: &str) -> QueueResult<Job
             created_at: now.to_string(),
         },
     )?)
+}
+
+fn reprocess_in(conn: &mut Connection, meeting_id: &str, now: &str) -> QueueResult<Job> {
+    let tx = conn.transaction()?;
+    if MeetingsRepo::get(&tx, meeting_id)?.is_none() {
+        return Err(QueueError::MeetingNotFound(meeting_id.to_string()));
+    }
+    if JobsRepo::active_for_meeting(&tx, meeting_id)?.is_some() {
+        return Err(QueueError::JobAlreadyActive(meeting_id.to_string()));
+    }
+
+    SegmentsRepo::delete_by_meeting(&tx, meeting_id)?;
+    MeetingSpeakersRepo::delete_by_meeting(&tx, meeting_id)?;
+    JobsRepo::delete_by_meeting(&tx, meeting_id)?;
+    MeetingsRepo::update_status(&tx, meeting_id, MeetingStatus::Imported)?;
+
+    let job = JobsRepo::create(
+        &tx,
+        &NewJob {
+            meeting_id: Some(meeting_id.to_string()),
+            job_type: JOB_TYPE_PIPELINE.to_string(),
+            status: JobStatus::Pending,
+            progress: 0.0,
+            error: None,
+            attempts: 0,
+            next_retry_at: None,
+            created_at: now.to_string(),
+        },
+    )?;
+    tx.commit()?;
+    Ok(job)
 }
 
 fn claim_in(conn: &Connection, now: &str) -> QueueResult<Option<Job>> {

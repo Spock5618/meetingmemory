@@ -216,6 +216,50 @@ impl VoiceProfilesRepo {
         )?)
     }
 
+    /// Distinct people whose profiles were created from one meeting.
+    pub fn distinct_person_ids_by_source(
+        conn: &Connection,
+        meeting_id: &str,
+    ) -> DbResult<Vec<String>> {
+        let mut statement = conn.prepare(
+            "SELECT DISTINCT person_id FROM voice_profiles
+             WHERE source_meeting_id = ?1 ORDER BY person_id",
+        )?;
+        let rows = statement.query_map([meeting_id], |row| row.get(0))?;
+        let mut ids = Vec::new();
+        for row in rows {
+            ids.push(row?);
+        }
+        Ok(ids)
+    }
+
+    /// Whether a person has a profile sourced from a different meeting.
+    pub fn has_source_outside_meeting(
+        conn: &Connection,
+        person_id: &str,
+        meeting_id: &str,
+    ) -> DbResult<bool> {
+        Ok(conn.query_row(
+            "SELECT EXISTS(
+                SELECT 1 FROM voice_profiles
+                WHERE person_id = ?1
+                  AND source_meeting_id IS NOT NULL
+                  AND source_meeting_id <> ?2
+             )",
+            rusqlite::params![person_id, meeting_id],
+            |row| row.get(0),
+        )?)
+    }
+
+    /// Physically delete the given profiles (privacy deletion).
+    pub fn delete_many(conn: &Connection, ids: &[String]) -> DbResult<usize> {
+        let mut deleted = 0;
+        for id in ids {
+            deleted += conn.execute("DELETE FROM voice_profiles WHERE id = ?1", [id])?;
+        }
+        Ok(deleted)
+    }
+
     /// Physically delete every profile of a person (privacy deletion).
     pub fn delete_by_person(conn: &Connection, person_id: &str) -> DbResult<usize> {
         Ok(conn.execute(

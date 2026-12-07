@@ -16,7 +16,8 @@ mod tests;
 
 pub use error::{PipelineError, QueueError, QueueResult};
 pub use lifecycle::{
-    FailureOutcome, cancel, claim_next, complete, enqueue, fail, recover_interrupted, stage,
+    FailureOutcome, cancel, claim_next, complete, enqueue, fail, recover_interrupted, reprocess,
+    stage,
 };
 pub use pipeline::{LocalPipeline, PipelineExecutor, PipelineOutput};
 pub use runner::{RunOutcome, run_next};

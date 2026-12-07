@@ -12,12 +12,17 @@ const statusClasses: Record<MeetingListItem["status"], string> = {
   failed: "bg-rose-100 text-rose-800",
 };
 
-export function MeetingList() {
+interface MeetingListProps {
+  onToggleSelected: (meetingId: string) => void;
+}
+
+export function MeetingList({ onToggleSelected }: MeetingListProps) {
   const { t, i18n } = useTranslation();
   const language = i18n.language === "ru" ? "ru" : "en";
   const meetings = useMeetingsStore((state) => state.meetings);
   const selectedId = useMeetingsStore((state) => state.selectedId);
   const listLoading = useMeetingsStore((state) => state.listLoading);
+  const detailCollapsed = useMeetingsStore((state) => state.detailCollapsed);
   const selectMeeting = useMeetingsStore((state) => state.selectMeeting);
 
   if (listLoading && meetings.length === 0) {
@@ -50,7 +55,15 @@ export function MeetingList() {
             <button
               type="button"
               aria-pressed={selected}
-              onClick={() => void selectMeeting(meeting.id)}
+              aria-expanded={selected ? !detailCollapsed : undefined}
+              data-meeting-card={meeting.id}
+              onClick={() => {
+                if (selected) {
+                  onToggleSelected(meeting.id);
+                } else {
+                  void selectMeeting(meeting.id);
+                }
+              }}
               className={[
                 "flex w-full flex-col gap-2 rounded-lg border p-3 text-left transition-colors",
                 selected

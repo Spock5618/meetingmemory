@@ -2217,3 +2217,404 @@ fn manual_small_download_activation_and_transcription() {
     assert!(!transcript.words.is_empty());
     let _ = db;
 }
+
+// ---------------------------------------------------------------------------
+// Reprocess and delete meeting (UX-009)
+// ---------------------------------------------------------------------------
+
+fn runtime_state(app_data: &Path) -> Runtime {
+    let secrets = MemorySecretStore::new();
+    let env = EnvSettings::default();
+    let models = model_catalog::resolve(None, &env, app_data, None);
+    Runtime::build(&AppSettings::fallback(), &models, &secrets, &env, app_data)
+}
+
+fn write_audio(importer: &AudioImporter, meeting_id: &str) {
+    fs::create_dir_all(importer.audio_dir()).expect("audio dir");
+    fs::write(
+        importer.audio_dir().join(format!("{meeting_id}.wav")),
+        b"synthetic",
+    )
+    .expect("write audio");
+}
+
+fn meeting_cluster(meeting_id: &str, label: &str) -> NewMeetingSpeaker {
+    NewMeetingSpeaker {
+        meeting_id: meeting_id.to_string(),
+        local_label: label.to_string(),
+        turns: vec![TimeRange {
+            start_ms: 0,
+            end_ms: 1_000,
+        }],
+        speech_ms: 60_000,
+        samples: 4,
+        embedding: vec![1.0, 0.0],
+        model: "synthetic".to_string(),
+        model_version: "1".to_string(),
+        quality: 0.9,
+        created_at: AT.to_string(),
+    }
+}
+
+fn create_person_with_profile(
+    conn: &mut rusqlite::Connection,
+    name: &str,
+    source_meeting: &str,
+) -> (String, String) {
+    let person = PeopleRepo::create(
+        conn,
+        &NewPerson {
+            display_name: Some(name.to_string()),
+            aliases: Vec::new(),
+            notes: None,
+            color: None,
+            created_at: AT.to_string(),
+        },
+    )
+    .expect("person");
+    let profile = VoiceProfilesRepo::create(
+        conn,
+        &NewVoiceProfile {
+            person_id: person.id.clone(),
+            embedding: vec![1.0, 0.0],
+            model: "synthetic".to_string(),
+            model_version: "1".to_string(),
+            source_meeting_id: Some(source_meeting.to_string()),
+            speech_ms: 60_000,
+            samples: 4,
+            quality: 0.9,
+            status: ProfileStatus::Active,
+            created_at: AT.to_string(),
+            rejected_at: None,
+        },
+    )
+    .expect("profile");
+    (person.id, profile.id)
+}
+
+#[test]
+fn reprocess_resets_transcript_state_and_keeps_identity_data() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let app_data = directory.path().join("appdata");
+    let importer = AudioImporter::new(&app_data);
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(
+        &db,
+        new_meeting(MEETING, AT, MeetingStatus::Ready, Some("ignored.wav")),
+    );
+    write_audio(&importer, MEETING);
+    create_job(&db, MEETING, JobStatus::Done, 1, None);
+
+    let person_id = db
+        .with_conn(|conn| {
+            let (person_id, profile_id) = create_person_with_profile(conn, "Person A", MEETING);
+            let cluster = MeetingSpeakersRepo::create(conn, &meeting_cluster(MEETING, "SPK_00"))?;
+            confirm_cluster(conn, &cluster.id, &person_id, Some(&profile_id));
+            SegmentsRepo::replace_for_meeting(
+                conn,
+                MEETING,
+                &[segment("SPK_00", "Synthetic text")],
+            )?;
+            Ok(person_id)
+        })
+        .expect("fixture");
+
+    let pipeline = runtime_state(&app_data);
+    let result = service::reprocess_meeting(
+        &db,
+        &importer,
+        &pipeline,
+        MEETING,
+        LATER,
+        runtime(true, true),
+    )
+    .expect("reprocess");
+
+    assert!(result.job_id > 0);
+    assert_eq!(result.detail.meeting.status, MeetingStatus::Imported);
+    assert!(result.detail.speakers.is_empty());
+    assert!(result.detail.segments.is_empty());
+    assert_eq!(result.detail.job.expect("job").status, JobStatus::Pending);
+
+    let jobs = db
+        .with_conn(|conn| JobsRepo::list_by_meeting(conn, MEETING))
+        .expect("jobs");
+    assert_eq!(jobs.len(), 1);
+    assert_eq!(jobs[0].status, JobStatus::Pending);
+
+    assert!(
+        db.with_conn(|conn| PeopleRepo::get(conn, &person_id))
+            .expect("person")
+            .is_some()
+    );
+    assert_eq!(
+        db.with_conn(|conn| VoiceProfilesRepo::list_by_person(conn, &person_id))
+            .expect("profiles")
+            .len(),
+        1
+    );
+
+    let error = service::reprocess_meeting(
+        &db,
+        &importer,
+        &pipeline,
+        MEETING,
+        LATER,
+        runtime(true, true),
+    )
+    .expect_err("active job");
+    assert_eq!(error.code, UiErrorCode::JobInProgress);
+
+    fs::remove_file(importer.audio_dir().join(format!("{MEETING}.wav"))).expect("remove audio");
+    let error = service::reprocess_meeting(
+        &db,
+        &importer,
+        &pipeline,
+        MEETING,
+        LATER,
+        runtime(true, true),
+    )
+    .expect_err("missing audio");
+    assert_eq!(error.code, UiErrorCode::MeetingAudioMissing);
+
+    let error = service::reprocess_meeting(
+        &db,
+        &importer,
+        &pipeline,
+        "bad id",
+        LATER,
+        runtime(true, true),
+    )
+    .expect_err("invalid id");
+    assert_eq!(error.code, UiErrorCode::InvalidMeetingId);
+}
+
+#[test]
+fn delete_meeting_offers_profiles_only_for_people_seen_only_here() {
+    const MEETING_B: &str = "meeting_02";
+    let directory = tempfile::tempdir().expect("tempdir");
+    let app_data = directory.path().join("appdata");
+    let importer = AudioImporter::new(&app_data);
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(
+        &db,
+        new_meeting(MEETING, AT, MeetingStatus::Ready, Some("ignored.wav")),
+    );
+    create_meeting(
+        &db,
+        new_meeting(MEETING_B, AT, MeetingStatus::Ready, Some("ignored.wav")),
+    );
+    write_audio(&importer, MEETING);
+    write_audio(&importer, MEETING_B);
+    create_job(&db, MEETING, JobStatus::Done, 1, None);
+
+    let (person_a, profile_a, person_b, profile_b) = db
+        .with_conn(|conn| {
+            let (person_a, profile_a) = create_person_with_profile(conn, "Person A", MEETING);
+            let (person_b, profile_b) = create_person_with_profile(conn, "Person B", MEETING);
+            let cluster_a = MeetingSpeakersRepo::create(conn, &meeting_cluster(MEETING, "SPK_00"))?;
+            confirm_cluster(conn, &cluster_a.id, &person_a, Some(&profile_a));
+            let cluster_b = MeetingSpeakersRepo::create(conn, &meeting_cluster(MEETING, "SPK_01"))?;
+            confirm_cluster(conn, &cluster_b.id, &person_b, Some(&profile_b));
+            let cluster_b2 =
+                MeetingSpeakersRepo::create(conn, &meeting_cluster(MEETING_B, "SPK_00"))?;
+            confirm_cluster(conn, &cluster_b2.id, &person_b, Some(&profile_b));
+            SegmentsRepo::replace_for_meeting(conn, MEETING, &[segment("SPK_00", "Synthetic")])?;
+            Ok((person_a, profile_a, person_b, profile_b))
+        })
+        .expect("fixture");
+
+    let info = service::meeting_deletion_info(&db, MEETING).expect("info");
+    assert_eq!(info.profiles_deletable, 1);
+    assert_eq!(info.profiles_kept_shared, 1);
+    assert_eq!(info.people_deletable.len(), 1);
+    assert_eq!(info.people_deletable[0].person_id, person_a);
+    assert_eq!(info.people_shared.len(), 1);
+    assert_eq!(info.people_shared[0].person_id, person_b);
+
+    let pipeline = runtime_state(&app_data);
+    let result = service::delete_meeting(&db, &importer, &pipeline, MEETING, true).expect("delete");
+    assert_eq!(result.profiles_deleted, 1);
+    assert_eq!(result.profiles_kept_shared, 1);
+    assert_eq!(result.profiles_kept_by_choice, 0);
+    assert!(result.audio_removed);
+
+    assert!(
+        db.with_conn(|conn| MeetingsRepo::get(conn, MEETING))
+            .expect("meeting")
+            .is_none()
+    );
+    assert!(
+        db.with_conn(|conn| MeetingsRepo::get(conn, MEETING_B))
+            .expect("meeting b")
+            .is_some()
+    );
+    assert!(
+        db.with_conn(|conn| MeetingSpeakersRepo::list_by_meeting(conn, MEETING))
+            .expect("clusters")
+            .is_empty()
+    );
+    assert!(
+        db.with_conn(|conn| SegmentsRepo::list_by_meeting(conn, MEETING))
+            .expect("segments")
+            .is_empty()
+    );
+    assert!(
+        db.with_conn(|conn| JobsRepo::list_by_meeting(conn, MEETING))
+            .expect("jobs")
+            .is_empty()
+    );
+    assert!(!importer.audio_dir().join(format!("{MEETING}.wav")).exists());
+    assert!(
+        importer
+            .audio_dir()
+            .join(format!("{MEETING_B}.wav"))
+            .exists()
+    );
+
+    assert!(
+        db.with_conn(|conn| PeopleRepo::get(conn, &person_a))
+            .expect("person a")
+            .is_some()
+    );
+    assert!(
+        db.with_conn(|conn| PeopleRepo::get(conn, &person_b))
+            .expect("person b")
+            .is_some()
+    );
+    assert!(
+        db.with_conn(|conn| VoiceProfilesRepo::get(conn, &profile_a))
+            .expect("profile a")
+            .is_none()
+    );
+    assert!(
+        db.with_conn(|conn| VoiceProfilesRepo::get(conn, &profile_b))
+            .expect("profile b")
+            .is_some()
+    );
+
+    let error = service::meeting_deletion_info(&db, MEETING).expect_err("deleted");
+    assert_eq!(error.code, UiErrorCode::MeetingNotFound);
+}
+
+#[test]
+fn delete_meeting_keeps_profiles_when_the_user_declines() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let app_data = directory.path().join("appdata");
+    let importer = AudioImporter::new(&app_data);
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(
+        &db,
+        new_meeting(MEETING, AT, MeetingStatus::Ready, Some("ignored.wav")),
+    );
+    write_audio(&importer, MEETING);
+
+    let (person_id, profile_id) = db
+        .with_conn(|conn| {
+            let (person_id, profile_id) = create_person_with_profile(conn, "Person A", MEETING);
+            let cluster = MeetingSpeakersRepo::create(conn, &meeting_cluster(MEETING, "SPK_00"))?;
+            confirm_cluster(conn, &cluster.id, &person_id, Some(&profile_id));
+            Ok((person_id, profile_id))
+        })
+        .expect("fixture");
+
+    let pipeline = runtime_state(&app_data);
+    let result =
+        service::delete_meeting(&db, &importer, &pipeline, MEETING, false).expect("delete");
+    assert_eq!(result.profiles_deleted, 0);
+    assert_eq!(result.profiles_kept_shared, 0);
+    assert_eq!(result.profiles_kept_by_choice, 1);
+    assert!(result.audio_removed);
+    assert!(
+        db.with_conn(|conn| VoiceProfilesRepo::get(conn, &profile_id))
+            .expect("profile")
+            .is_some()
+    );
+    assert!(
+        db.with_conn(|conn| PeopleRepo::get(conn, &person_id))
+            .expect("person")
+            .is_some()
+    );
+}
+
+#[test]
+fn delete_meeting_rejects_active_jobs_and_ignores_missing_audio() {
+    const MEETING_B: &str = "meeting_02";
+    let directory = tempfile::tempdir().expect("tempdir");
+    let app_data = directory.path().join("appdata");
+    let importer = AudioImporter::new(&app_data);
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(
+        &db,
+        new_meeting(MEETING, AT, MeetingStatus::Processing, Some("ignored.wav")),
+    );
+    create_job(&db, MEETING, JobStatus::Pending, 0, None);
+    create_meeting(
+        &db,
+        new_meeting(MEETING_B, AT, MeetingStatus::Ready, Some("ignored.wav")),
+    );
+
+    let pipeline = runtime_state(&app_data);
+    let error =
+        service::delete_meeting(&db, &importer, &pipeline, MEETING, false).expect_err("active job");
+    assert_eq!(error.code, UiErrorCode::JobInProgress);
+    assert!(
+        db.with_conn(|conn| MeetingsRepo::get(conn, MEETING))
+            .expect("meeting")
+            .is_some()
+    );
+
+    let result =
+        service::delete_meeting(&db, &importer, &pipeline, MEETING_B, false).expect("delete");
+    assert!(!result.audio_removed);
+
+    let error = service::delete_meeting(&db, &importer, &pipeline, "bad id", false)
+        .expect_err("invalid id");
+    assert_eq!(error.code, UiErrorCode::InvalidMeetingId);
+    let error = service::delete_meeting(&db, &importer, &pipeline, "meeting_missing", false)
+        .expect_err("missing");
+    assert_eq!(error.code, UiErrorCode::MeetingNotFound);
+}
+
+#[test]
+fn reprocess_and_delete_report_busy_while_another_pipeline_runs() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let app_data = directory.path().join("appdata");
+    let importer = AudioImporter::new(&app_data);
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(
+        &db,
+        new_meeting(MEETING, AT, MeetingStatus::Ready, Some("ignored.wav")),
+    );
+    write_audio(&importer, MEETING);
+    let pipeline = runtime_state(&app_data);
+
+    let error = pipeline
+        .with_pipeline(|| service::delete_meeting(&db, &importer, &pipeline, MEETING, false))
+        .expect_err("busy delete");
+    assert_eq!(error.code, UiErrorCode::JobInProgress);
+    assert!(
+        db.with_conn(|conn| MeetingsRepo::get(conn, MEETING))
+            .expect("meeting")
+            .is_some()
+    );
+
+    let error = pipeline
+        .with_pipeline(|| {
+            service::reprocess_meeting(
+                &db,
+                &importer,
+                &pipeline,
+                MEETING,
+                LATER,
+                runtime(true, true),
+            )
+        })
+        .expect_err("busy reprocess");
+    assert_eq!(error.code, UiErrorCode::JobInProgress);
+    assert!(
+        db.with_conn(|conn| JobsRepo::list_by_meeting(conn, MEETING))
+            .expect("jobs")
+            .is_empty()
+    );
+}

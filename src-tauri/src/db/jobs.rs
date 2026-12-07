@@ -199,6 +199,12 @@ impl JobsRepo {
         Ok(jobs)
     }
 
+    /// Remove every job of a meeting, including done, cancelled and failed
+    /// rows. Used by reprocessing and meeting deletion.
+    pub fn delete_by_meeting(conn: &Connection, meeting_id: &str) -> DbResult<usize> {
+        Ok(conn.execute("DELETE FROM jobs WHERE meeting_id = ?1", [meeting_id])?)
+    }
+
     pub fn update(conn: &Connection, id: i64, update: &JobUpdate) -> DbResult<Job> {
         validate_job_update(update)?;
         let changed = conn.execute(

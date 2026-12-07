@@ -7,14 +7,17 @@ import {
   assignSpeaker as assignSpeakerApi,
   cancelMeeting,
   createSpeakerPerson as createSpeakerPersonApi,
+  deleteMeeting as deleteMeetingApi,
   exportMeeting as exportMeetingApi,
   getMeeting,
+  getMeetingDeletionInfo,
   importMeeting,
   listMeetings,
   markSpeakerUnknown as markSpeakerUnknownApi,
   meetingAudioSource,
   mergeSpeakers as mergeSpeakersApi,
   renameSpeakerPerson as renameSpeakerPersonApi,
+  reprocessMeeting as reprocessMeetingApi,
   runtimeStatus,
   splitSpeaker as splitSpeakerApi,
   startMeeting,
@@ -24,17 +27,25 @@ import {
 import {
   errorCodeFrom,
   type AddSpeakerProfileResult,
+  type DeleteMeetingResult,
   type ErrorCode,
+  type MeetingDeletionInfo,
   type MeetingDetail,
   type MeetingListItem,
   type RuntimeStatus,
   type TimeRangeInput,
 } from "./types";
 
+interface DeleteNotice {
+  title: string | null;
+  result: DeleteMeetingResult;
+}
+
 interface MeetingsState {
   meetings: MeetingListItem[];
   selectedId: string | null;
   detail: MeetingDetail | null;
+  detailCollapsed: boolean;
   audioUrl: string | null;
   runtime: RuntimeStatus | null;
   listLoading: boolean;
@@ -42,6 +53,9 @@ interface MeetingsState {
   importing: boolean;
   speakerBusy: string | null;
   exporting: boolean;
+  reprocessing: boolean;
+  deleting: boolean;
+  deleteNotice: DeleteNotice | null;
   exportResult: {
     meetingId: string;
     jsonFile: string;
@@ -51,11 +65,20 @@ interface MeetingsState {
   loadRuntime: () => Promise<void>;
   loadMeetings: () => Promise<void>;
   selectMeeting: (meetingId: string) => Promise<void>;
+  setDetailCollapsed: (collapsed: boolean) => void;
   refreshSelected: () => Promise<void>;
   refresh: () => Promise<void>;
   importFromPath: (path: string) => Promise<void>;
   startSelected: () => Promise<void>;
   cancelSelected: () => Promise<void>;
+  reprocessSelected: () => Promise<boolean>;
+  deleteSelected: (
+    deleteProfiles: boolean,
+  ) => Promise<DeleteMeetingResult | null>;
+  clearDeleteNotice: () => void;
+  loadDeletionInfo: (
+    meetingId: string,
+  ) => Promise<MeetingDeletionInfo | null>;
   assignSpeaker: (localLabel: string, personId: string) => Promise<void>;
   createSpeakerPerson: (
     localLabel: string,
@@ -136,6 +159,7 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
     meetings: [],
     selectedId: null,
     detail: null,
+    detailCollapsed: false,
     audioUrl: null,
     runtime: null,
     listLoading: false,
@@ -143,6 +167,9 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
     importing: false,
     speakerBusy: null,
     exporting: false,
+    reprocessing: false,
+    deleting: false,
+    deleteNotice: null,
     exportResult: null,
     error: null,
 
@@ -170,6 +197,7 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
     set({
       selectedId: meetingId,
       detail: null,
+      detailCollapsed: false,
       audioUrl: null,
       detailLoading: true,
       error: null,
@@ -194,6 +222,13 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
       }
       set({ detailLoading: false, error: errorCodeFrom(error) });
     }
+  },
+
+  setDetailCollapsed: (collapsed) => {
+    if (!get().selectedId) {
+      return;
+    }
+    set({ detailCollapsed: collapsed });
   },
 
   refreshSelected: async () => {
@@ -273,6 +308,80 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
       await get().loadMeetings();
     } catch (error) {
       set({ error: errorCodeFrom(error) });
+    }
+  },
+
+  reprocessSelected: async () => {
+    const meetingId = get().selectedId;
+    if (!meetingId) {
+      return false;
+    }
+    set({ reprocessing: true, error: null });
+    try {
+      const result = await reprocessMeetingApi(meetingId);
+      if (get().selectedId === meetingId) {
+        set({ detail: result.detail, exportResult: null });
+      }
+      await get().loadMeetings();
+      await refreshPeopleIfLoaded();
+      return true;
+    } catch (error) {
+      if (get().selectedId === meetingId) {
+        set({ error: errorCodeFrom(error) });
+      }
+      return false;
+    } finally {
+      set({ reprocessing: false });
+    }
+  },
+
+  deleteSelected: async (deleteProfiles) => {
+    const meetingId = get().selectedId;
+    if (!meetingId) {
+      return null;
+    }
+    const title = get().meetings.find((item) => item.id === meetingId)?.title ?? null;
+    set({ deleting: true, error: null, deleteNotice: null });
+    try {
+      const result = await deleteMeetingApi(meetingId, deleteProfiles);
+      set({ deleteNotice: { title, result } });
+      // Reload first and drop the deleted row even if the reload failed, so the
+      // auto-select effect never picks the meeting that no longer exists.
+      await get().loadMeetings();
+      ++detailRequest;
+      const remaining = get().meetings.filter((item) => item.id !== meetingId);
+      set({
+        meetings: remaining,
+        detail: null,
+        detailCollapsed: false,
+        audioUrl: null,
+        exportResult: null,
+        detailLoading: false,
+      });
+      const next = remaining[0]?.id ?? null;
+      if (next) {
+        await get().selectMeeting(next);
+      } else {
+        set({ selectedId: null });
+      }
+      await refreshPeopleIfLoaded();
+      return result;
+    } catch (error) {
+      set({ error: errorCodeFrom(error) });
+      return null;
+    } finally {
+      set({ deleting: false });
+    }
+  },
+
+  clearDeleteNotice: () => set({ deleteNotice: null }),
+
+  loadDeletionInfo: async (meetingId) => {
+    try {
+      return await getMeetingDeletionInfo(meetingId);
+    } catch {
+      // The dialog explains the fallback; do not duplicate it in the banner.
+      return null;
     }
   },
 
