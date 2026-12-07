@@ -627,6 +627,58 @@ fn run_next_completes_the_pipeline_and_persists_segments() {
 }
 
 #[test]
+fn reprocess_clears_previous_clusters_and_applies_the_current_gate() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let audio = audio_file(&directory);
+    let db = setup_db(Some(&audio));
+
+    set_min_speech_match(&db, 0);
+    enqueue(&db, MEETING, AT).expect("enqueue");
+    run_next(&db, &FakeExecutor::new(), AT, RetryPolicy::default()).expect("first run");
+    let before = db
+        .with_conn(|conn| MeetingSpeakersRepo::list_by_meeting(conn, MEETING))
+        .expect("clusters");
+    assert_eq!(before.len(), 2);
+    assert_eq!(meeting(&db).status, MeetingStatus::Ready);
+
+    set_min_speech_match(&db, 10_000);
+    let job = reprocess(&db, MEETING, AT).expect("reprocess");
+    assert_eq!(job.status, JobStatus::Pending);
+    assert!(
+        db.with_conn(|conn| MeetingSpeakersRepo::list_by_meeting(conn, MEETING))
+            .expect("clusters")
+            .is_empty(),
+        "reprocess must clear even old clusters"
+    );
+
+    let mut custom = diarization();
+    custom.clusters[0].speech_ms = 12_000;
+    custom.clusters[1].speech_ms = 9_999;
+    let outcome = run_next(
+        &db,
+        &FakeExecutor::new().with_diarization(custom),
+        AT,
+        RetryPolicy::default(),
+    )
+    .expect("second run");
+    match outcome {
+        RunOutcome::Completed { .. } => {}
+        other => panic!("unexpected outcome: {other:?}"),
+    }
+
+    let clusters = db
+        .with_conn(|conn| MeetingSpeakersRepo::list_by_meeting(conn, MEETING))
+        .expect("clusters");
+    assert_eq!(clusters.len(), 2);
+    assert!(
+        clusters
+            .iter()
+            .any(|cluster| cluster.local_label == UNKNOWN_LABEL),
+        "the current UX-001 gate must fold the short cluster"
+    );
+}
+
+#[test]
 fn run_next_folds_short_clusters_before_registration() {
     let directory = tempfile::tempdir().expect("tempdir");
     let audio = audio_file(&directory);

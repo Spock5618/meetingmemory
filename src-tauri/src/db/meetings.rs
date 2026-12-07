@@ -243,6 +243,17 @@ impl MeetingsRepo {
         Ok(references)
     }
 
+    /// Remove a meeting row. `segments`, `jobs` and `meeting_speakers` are
+    /// removed by foreign-key cascades; voice profiles survive with a `NULL`
+    /// `source_meeting_id`.
+    pub fn delete(conn: &Connection, id: &str) -> DbResult<()> {
+        let changed = conn.execute("DELETE FROM meetings WHERE id = ?1", [id])?;
+        if changed == 0 {
+            return Err(DbError::not_found("meeting", id));
+        }
+        Ok(())
+    }
+
     /// Persist which ASR provider and model produced the transcript. A `None`
     /// language keeps the existing value.
     pub fn update_asr_metadata(

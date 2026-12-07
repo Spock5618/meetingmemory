@@ -158,6 +158,48 @@ pub struct ClusterEditResult {
     pub local_labels: Vec<String>,
 }
 
+/// A person who can lose or keep their voice profiles when a meeting is
+/// deleted. Only the display name is exposed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletionPersonView {
+    pub person_id: String,
+    pub name: Option<String>,
+}
+
+/// What the delete-meeting dialog needs to know before asking about voice
+/// embeddings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MeetingDeletionInfo {
+    /// Profiles of people who appear only in this meeting.
+    pub profiles_deletable: i64,
+    /// Profiles kept because their person appears in another meeting.
+    pub profiles_kept_shared: i64,
+    pub people_deletable: Vec<DeletionPersonView>,
+    pub people_shared: Vec<DeletionPersonView>,
+}
+
+/// Result of resetting and re-queueing a meeting.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReprocessResult {
+    pub job_id: i64,
+    pub detail: MeetingDetail,
+}
+
+/// Summary shown after a meeting is deleted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteMeetingResult {
+    pub profiles_deleted: i64,
+    /// Profiles kept because the person appears in another meeting.
+    pub profiles_kept_shared: i64,
+    /// Profiles kept because the user declined to delete embeddings.
+    pub profiles_kept_by_choice: i64,
+    pub audio_removed: bool,
+}
+
 /// Configuration summary for the UI banner. No URLs, keys, or model paths.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]

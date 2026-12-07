@@ -5,10 +5,13 @@ import { open } from "@tauri-apps/plugin-dialog";
 import type {
   AddSpeakerProfileResult,
   ClusterEditResult,
+  DeleteMeetingResult,
   ExportResult,
+  MeetingDeletionInfo,
   MeetingDetail,
   MeetingListItem,
   PersonMatchView,
+  ReprocessResult,
   RuntimeStatus,
   TimeRangeInput,
 } from "./types";
@@ -46,6 +49,28 @@ export function cancelMeeting(meetingId: string): Promise<MeetingDetail> {
 
 export function meetingAudioSource(meetingId: string): Promise<string | null> {
   return invoke<string | null>("meeting_audio_source", { meetingId });
+}
+
+export function reprocessMeeting(meetingId: string): Promise<ReprocessResult> {
+  return invoke<ReprocessResult>("reprocess_meeting", { meetingId });
+}
+
+export function getMeetingDeletionInfo(
+  meetingId: string,
+): Promise<MeetingDeletionInfo> {
+  return invoke<MeetingDeletionInfo>("get_meeting_deletion_info", {
+    meetingId,
+  });
+}
+
+export function deleteMeeting(
+  meetingId: string,
+  deleteProfiles: boolean,
+): Promise<DeleteMeetingResult> {
+  return invoke<DeleteMeetingResult>("delete_meeting", {
+    meetingId,
+    deleteProfiles,
+  });
 }
 
 export function assignSpeaker(

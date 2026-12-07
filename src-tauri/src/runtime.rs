@@ -323,6 +323,14 @@ impl Runtime {
             .unwrap_or_else(|error| error.into_inner());
         work()
     }
+
+    /// Try to take the exclusive pipeline lock without waiting for a running
+    /// pipeline. Returns `None` when another meeting is being processed or a
+    /// migration holds the lock.
+    pub fn try_with_pipeline_write<T>(&self, work: impl FnOnce() -> T) -> Option<T> {
+        let _guard = self.pipeline.try_write().ok()?;
+        Some(work())
+    }
 }
 
 impl std::fmt::Debug for Runtime {

@@ -26,10 +26,11 @@ use crate::worker::Worker;
 
 pub use dto::{
     AddSpeakerProfileResult, AsrProbeInput, CandidateView, CleanupView, ClusterEditResult,
-    ExcerptView, ExportResult, JobView, MeetingDetail, MeetingListItem, MeetingView,
-    MergePeopleResult, ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView,
-    PersonClusterView, PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView,
-    PersonUpdateInput, PersonView, ProfileAddStatus, ProfileEligibility, RetentionApplyReport,
+    DeleteMeetingResult, DeletionPersonView, ExcerptView, ExportResult, JobView,
+    MeetingDeletionInfo, MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult,
+    ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView,
+    PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
+    PersonView, ProfileAddStatus, ProfileEligibility, ReprocessResult, RetentionApplyReport,
     RetentionPreview, RuntimeStatus, SegmentView, SettingsView, SpeakerView, TimeRangeInput,
     TurnView, VoiceProfileView,
 };
@@ -91,6 +92,67 @@ pub fn cancel_meeting(
     runtime.cancel_local_asr();
     worker.notify();
     Ok(detail)
+}
+
+/// Reset transcript state and queue the same meeting for processing again.
+///
+/// Moved off the UI thread: the pipeline lock is tried without waiting, but
+/// the database reset and job creation should not run on the WebView thread.
+#[tauri::command]
+pub async fn reprocess_meeting(
+    app: tauri::AppHandle,
+    meeting_id: String,
+) -> Result<ReprocessResult, UiError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Database>();
+        let audio = app.state::<AudioImporter>();
+        let runtime = app.state::<Runtime>();
+        let secrets = app.state::<Arc<dyn SecretStore>>();
+        let paths = app.state::<AppPaths>();
+        let worker = app.state::<Worker>();
+        let env = EnvSettings::from_process();
+        let status =
+            service::runtime_status(&db, &runtime, secrets.inner().as_ref(), &paths, &env)?;
+        let result = service::reprocess_meeting(
+            &db,
+            &audio,
+            &runtime,
+            &meeting_id,
+            &queue::now_rfc3339(),
+            status,
+        )?;
+        worker.notify();
+        Ok(result)
+    })
+    .await
+    .map_err(|_| UiError::internal())?
+}
+
+/// Delete a meeting; voice profiles are removed only when the flag is set and
+/// the person appears exclusively in this meeting.
+#[tauri::command]
+pub async fn delete_meeting(
+    app: tauri::AppHandle,
+    meeting_id: String,
+    delete_profiles: bool,
+) -> Result<DeleteMeetingResult, UiError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Database>();
+        let audio = app.state::<AudioImporter>();
+        let runtime = app.state::<Runtime>();
+        service::delete_meeting(&db, &audio, &runtime, &meeting_id, delete_profiles)
+    })
+    .await
+    .map_err(|_| UiError::internal())?
+}
+
+/// Profiles that the delete dialog may offer to remove.
+#[tauri::command]
+pub fn get_meeting_deletion_info(
+    meeting_id: String,
+    db: tauri::State<'_, Database>,
+) -> Result<MeetingDeletionInfo, UiError> {
+    service::meeting_deletion_info(&db, &meeting_id)
 }
 
 #[tauri::command]

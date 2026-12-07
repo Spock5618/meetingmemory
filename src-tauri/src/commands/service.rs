@@ -13,7 +13,6 @@ use std::sync::Arc;
 use crate::AppPaths;
 use crate::asr::{AsrProbe, catalog as asr_catalog, local as local_asr};
 use crate::audio::AudioImporter;
-use crate::db::Database;
 use crate::db::codec::validate_meeting_id;
 use crate::db::history::HistoryRepo;
 use crate::db::jobs::JobsRepo;
@@ -27,6 +26,7 @@ use crate::db::people::PeopleRepo;
 use crate::db::profiles::VoiceProfilesRepo;
 use crate::db::segments::SegmentsRepo;
 use crate::db::settings::SettingsRepo;
+use crate::db::{Database, DbResult};
 use crate::diarize::{DiarizeError, Diarizer};
 use crate::export::{self, ExportLocale};
 use crate::identity::clusters;
@@ -44,11 +44,12 @@ use crate::settings::{
 
 use super::dto::{
     AddSpeakerProfileResult, AsrModelOptionView, AsrModelsView, AsrProbeInput, AsrSettingsView,
-    CandidateView, CleanupView, ClusterEditResult, DiagnosticsView, ExcerptView, ExportResult,
-    IdentitySettingsView, JobView, MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult,
-    ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView,
-    PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
-    PersonView, ProfileAddStatus, ProfileEligibility, RetentionApplyReport, RetentionPreview,
+    CandidateView, CleanupView, ClusterEditResult, DeleteMeetingResult, DeletionPersonView,
+    DiagnosticsView, ExcerptView, ExportResult, IdentitySettingsView, JobView, MeetingDeletionInfo,
+    MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult, ModelMigrationPreview,
+    ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView, PersonDetail,
+    PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput, PersonView,
+    ProfileAddStatus, ProfileEligibility, ReprocessResult, RetentionApplyReport, RetentionPreview,
     RetentionSettingsView, RuntimeStatus, SegmentView, SettingsView, SpeakerView, TimeRangeInput,
     TurnView, VoiceProfileView,
 };
@@ -691,6 +692,14 @@ pub fn start_meeting(
     runtime: RuntimeStatus,
 ) -> Result<MeetingDetail, UiError> {
     ensure_valid_id(meeting_id)?;
+    ensure_runtime_ready(&runtime)?;
+
+    queue::enqueue(db, meeting_id, now)?;
+    meeting_detail(db, meeting_id)
+}
+
+/// Check that the configured ASR and diarizer can run a pipeline.
+fn ensure_runtime_ready(runtime: &RuntimeStatus) -> Result<(), UiError> {
     if !runtime.asr_configured {
         return Err(match runtime.asr_error.as_deref() {
             Some("asr_model_missing") => UiError::new(UiErrorCode::AsrModelMissing),
@@ -708,9 +717,16 @@ pub fn start_meeting(
     if runtime.migrating {
         return Err(UiError::new(UiErrorCode::MeetingBusy));
     }
+    Ok(())
+}
 
-    queue::enqueue(db, meeting_id, now)?;
-    meeting_detail(db, meeting_id)
+/// Error when the pipeline lock is held by another meeting or a migration.
+fn pipeline_busy(runtime: &Runtime) -> UiError {
+    if runtime.is_migrating() {
+        UiError::new(UiErrorCode::MeetingBusy)
+    } else {
+        UiError::new(UiErrorCode::JobInProgress)
+    }
 }
 
 /// Cancel the active job of a meeting and return the refreshed card.
@@ -726,6 +742,191 @@ pub fn cancel_meeting(
     };
     queue::cancel(db, job.id, now)?;
     meeting_detail(db, meeting_id)
+}
+
+/// Reset a meeting's transcript, speaker clusters and jobs, then queue it
+/// again with the current ASR, diarization and identity settings.
+///
+/// People and voice profiles are intentionally left alone: deleting them is a
+/// separate decision in [`delete_meeting`].
+pub fn reprocess_meeting(
+    db: &Database,
+    audio: &AudioImporter,
+    runtime: &Runtime,
+    meeting_id: &str,
+    now: &str,
+    status: RuntimeStatus,
+) -> Result<ReprocessResult, UiError> {
+    ensure_valid_id(meeting_id)?;
+    let meeting = db.with_conn(|conn| MeetingsRepo::get(conn, meeting_id))?;
+    if meeting.is_none() {
+        return Err(UiError::new(UiErrorCode::MeetingNotFound));
+    }
+    if audio_source(db, audio, meeting_id)?.is_none() {
+        return Err(UiError::new(UiErrorCode::MeetingAudioMissing));
+    }
+    ensure_runtime_ready(&status)?;
+
+    let result = runtime
+        .try_with_pipeline_write(|| {
+            queue::reprocess(db, meeting_id, now).map_err(|error| match error {
+                queue::QueueError::JobAlreadyActive(_) => UiError::new(UiErrorCode::JobInProgress),
+                other => UiError::from_queue(other),
+            })
+        })
+        .ok_or_else(|| pipeline_busy(runtime))?;
+    let job = result?;
+    let detail = meeting_detail(db, meeting_id)?;
+    Ok(ReprocessResult {
+        job_id: job.id,
+        detail,
+    })
+}
+
+/// Voice profiles the delete dialog may offer to remove.
+///
+/// Only people who appear exclusively in this meeting are eligible. A person
+/// linked to another meeting, or holding a profile sourced from another
+/// meeting, keeps every profile.
+pub fn meeting_deletion_info(
+    db: &Database,
+    meeting_id: &str,
+) -> Result<MeetingDeletionInfo, UiError> {
+    ensure_valid_id(meeting_id)?;
+    let meeting = db.with_conn(|conn| MeetingsRepo::get(conn, meeting_id))?;
+    if meeting.is_none() {
+        return Err(UiError::new(UiErrorCode::MeetingNotFound));
+    }
+    let plan = db.with_conn(|conn| deletion_plan(conn, meeting_id))?;
+    Ok(MeetingDeletionInfo {
+        profiles_deletable: plan.profiles_deletable,
+        profiles_kept_shared: plan.profiles_kept_shared,
+        people_deletable: plan.people_deletable,
+        people_shared: plan.people_shared,
+    })
+}
+
+/// Delete a meeting and, optionally, the voice profiles of speakers who
+/// appear only in this meeting.
+///
+/// The audio file is removed after the database transaction commits. A failed
+/// file removal never blocks the deletion: the orphan scan in retention will
+/// pick the WAV up later.
+///
+/// `speaker_link_history` is append-only by schema, so its audit rows stay
+/// even after the meeting disappears.
+pub fn delete_meeting(
+    db: &Database,
+    audio: &AudioImporter,
+    runtime: &Runtime,
+    meeting_id: &str,
+    delete_profiles: bool,
+) -> Result<DeleteMeetingResult, UiError> {
+    ensure_valid_id(meeting_id)?;
+    if runtime.is_migrating() {
+        return Err(UiError::new(UiErrorCode::MeetingBusy));
+    }
+
+    let result = runtime
+        .try_with_pipeline_write(|| -> Result<DeleteMeetingResult, UiError> {
+            let meeting = db.with_conn(|conn| MeetingsRepo::get(conn, meeting_id))?;
+            if meeting.is_none() {
+                return Err(UiError::new(UiErrorCode::MeetingNotFound));
+            }
+            let active = db.with_conn(|conn| JobsRepo::active_for_meeting(conn, meeting_id))?;
+            if active.is_some() {
+                return Err(UiError::new(UiErrorCode::JobInProgress));
+            }
+
+            let summary = db.with_conn(|conn| {
+                let tx = conn.transaction()?;
+                let plan = deletion_plan(&tx, meeting_id)?;
+                MeetingSpeakersRepo::delete_by_meeting(&tx, meeting_id)?;
+                SegmentsRepo::delete_by_meeting(&tx, meeting_id)?;
+                JobsRepo::delete_by_meeting(&tx, meeting_id)?;
+                let profiles_deleted = if delete_profiles {
+                    VoiceProfilesRepo::delete_many(&tx, &plan.profile_ids)?
+                } else {
+                    0
+                };
+                let profiles_kept_by_choice = if delete_profiles {
+                    0
+                } else {
+                    plan.profiles_deletable
+                };
+                MeetingsRepo::delete(&tx, meeting_id)?;
+                tx.commit()?;
+                Ok(DeleteMeetingResult {
+                    profiles_deleted: i64::try_from(profiles_deleted).unwrap_or(i64::MAX),
+                    profiles_kept_shared: plan.profiles_kept_shared,
+                    profiles_kept_by_choice,
+                    audio_removed: false,
+                })
+            })?;
+            Ok(summary)
+        })
+        .ok_or_else(|| pipeline_busy(runtime))?;
+    let summary = result?;
+
+    let audio_removed = matches!(
+        retention::remove_audio_file(&audio.audio_dir(), meeting_id),
+        Ok(retention::Removal::Deleted)
+    );
+    Ok(DeleteMeetingResult {
+        audio_removed,
+        ..summary
+    })
+}
+
+#[derive(Debug, Default)]
+struct DeletionPlan {
+    profile_ids: Vec<String>,
+    profiles_deletable: i64,
+    profiles_kept_shared: i64,
+    people_deletable: Vec<DeletionPersonView>,
+    people_shared: Vec<DeletionPersonView>,
+}
+
+fn deletion_plan(conn: &rusqlite::Connection, meeting_id: &str) -> DbResult<DeletionPlan> {
+    let mut person_ids: BTreeSet<String> = BTreeSet::new();
+    person_ids.extend(MeetingSpeakersRepo::distinct_person_ids(conn, meeting_id)?);
+    person_ids.extend(VoiceProfilesRepo::distinct_person_ids_by_source(
+        conn, meeting_id,
+    )?);
+
+    let mut plan = DeletionPlan::default();
+    for person_id in person_ids {
+        let profiles = VoiceProfilesRepo::list_by_person(conn, &person_id)?;
+        if profiles.is_empty() {
+            continue;
+        }
+        let name = PeopleRepo::get(conn, &person_id)?.and_then(|person| person.display_name);
+        let mut referenced_elsewhere = false;
+        for profile in &profiles {
+            if MeetingSpeakersRepo::profile_referenced_outside_meeting(
+                conn,
+                &profile.id,
+                meeting_id,
+            )? {
+                referenced_elsewhere = true;
+                break;
+            }
+        }
+        let shared = MeetingSpeakersRepo::appears_in_other_meeting(conn, &person_id, meeting_id)?
+            || VoiceProfilesRepo::has_source_outside_meeting(conn, &person_id, meeting_id)?
+            || referenced_elsewhere;
+        let view = DeletionPersonView { person_id, name };
+        if shared {
+            plan.profiles_kept_shared += i64::try_from(profiles.len()).unwrap_or(i64::MAX);
+            plan.people_shared.push(view);
+        } else {
+            plan.profiles_deletable += i64::try_from(profiles.len()).unwrap_or(i64::MAX);
+            plan.profile_ids
+                .extend(profiles.into_iter().map(|profile| profile.id));
+            plan.people_deletable.push(view);
+        }
+    }
+    Ok(plan)
 }
 
 /// Export one ready meeting as `transcript.json` and `transcript.md`.

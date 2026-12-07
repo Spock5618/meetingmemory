@@ -48,6 +48,11 @@ impl SegmentsRepo {
         Ok(())
     }
 
+    /// Remove every transcript segment of a meeting.
+    pub fn delete_by_meeting(conn: &Connection, meeting_id: &str) -> DbResult<usize> {
+        Ok(conn.execute("DELETE FROM segments WHERE meeting_id = ?1", [meeting_id])?)
+    }
+
     /// Insert one segment inside the caller's transaction.
     pub fn insert_in(conn: &Connection, meeting_id: &str, segment: &NewSegment) -> DbResult<()> {
         validate_segment(segment)?;

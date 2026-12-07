@@ -1703,4 +1703,218 @@ describe("cluster edits", () => {
       ).not.toBeInTheDocument(),
     );
   });
+
+});
+
+describe("reprocess, delete and collapse", () => {
+  it("collapses and expands the detail card when the selected recording is clicked again", async () => {
+    const user = userEvent.setup();
+    const item = meetingItem();
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detailFor(item),
+      meeting_audio_source: () => null,
+    });
+
+    render(<MeetingsScreen />);
+    const card = await screen.findByRole("button", { name: /Synthetic sync/ });
+    await waitFor(() => expect(card).toHaveAttribute("aria-expanded", "true"));
+
+    await user.click(card);
+    expect(card).toHaveAttribute("aria-expanded", "false");
+    expect(useMeetingsStore.getState().detailCollapsed).toBe(true);
+    expect(
+      screen.getByText(
+        "Карточка свёрнута. Нажмите на запись слева ещё раз, чтобы развернуть её.",
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Статус").closest("[aria-hidden]"),
+    ).toHaveAttribute("aria-hidden", "true");
+
+    await user.click(card);
+    expect(card).toHaveAttribute("aria-expanded", "true");
+    expect(useMeetingsStore.getState().detailCollapsed).toBe(false);
+    expect(
+      screen.queryByText(
+        "Карточка свёрнута. Нажмите на запись слева ещё раз, чтобы развернуть её.",
+      ),
+    ).not.toBeInTheDocument();
+  });
+
+  it("still allows deletion without embeddings when profile info fails", async () => {
+    const user = userEvent.setup();
+    const ready = meetingItem();
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [ready],
+      get_meeting: () => detailFor(ready),
+      meeting_audio_source: () => null,
+      get_meeting_deletion_info: () => {
+        throw { code: "database_error" };
+      },
+      delete_meeting: () => ({
+        profilesDeleted: 0,
+        profilesKeptShared: 0,
+        profilesKeptByChoice: 0,
+        audioRemoved: true,
+      }),
+    });
+
+    render(<MeetingsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Удалить" }));
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByText(
+        "Не удалось проверить голосовые профили. Встреча будет удалена, а эмбеддинги сохранены.",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Удалить встречу" }),
+    );
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("delete_meeting", {
+        meetingId: "mtg_1",
+        deleteProfiles: false,
+      }),
+    );
+  });
+
+  it("reprocesses a ready meeting after confirmation", async () => {
+    const user = userEvent.setup();
+    const ready = meetingItem();
+    const processing = meetingItem({
+      status: "processing",
+      job: job({ status: "pending", progress: 0, attempts: 0 }),
+    });
+    let current: MeetingListItem = ready;
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [current],
+      get_meeting: () => detailFor(current),
+      meeting_audio_source: () => null,
+      reprocess_meeting: () => {
+        current = processing;
+        return { jobId: 7, detail: detailFor(processing) };
+      },
+    });
+
+    render(<MeetingsScreen />);
+    await user.click(
+      await screen.findByRole("button", { name: "Переобработать" }),
+    );
+
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Переобработать" }),
+    );
+
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("reprocess_meeting", {
+        meetingId: "mtg_1",
+      }),
+    );
+    expect(
+      await screen.findByRole("button", { name: "Отменить обработку" }),
+    ).toBeInTheDocument();
+  });
+
+  it("offers to delete voice profiles only for people seen only here", async () => {
+    const user = userEvent.setup();
+    const ready = meetingItem();
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [ready],
+      get_meeting: () => detailFor(ready),
+      meeting_audio_source: () => null,
+      get_meeting_deletion_info: () => ({
+        profilesDeletable: 1,
+        profilesKeptShared: 1,
+        peopleDeletable: [{ personId: "spk_0001", name: "Person A" }],
+        peopleShared: [{ personId: "spk_0002", name: "Person B" }],
+      }),
+      delete_meeting: () => ({
+        profilesDeleted: 0,
+        profilesKeptShared: 1,
+        profilesKeptByChoice: 0,
+        audioRemoved: true,
+      }),
+    });
+
+    render(<MeetingsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Удалить" }));
+
+    const dialog = await screen.findByRole("dialog");
+    const checkbox = await within(dialog).findByRole("checkbox");
+    expect(checkbox).not.toBeChecked();
+    expect(within(dialog).getByText(/Person A/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Person B/)).toBeInTheDocument();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Удалить встречу" }),
+    );
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("delete_meeting", {
+        meetingId: "mtg_1",
+        deleteProfiles: false,
+      }),
+    );
+  });
+
+  it("does not offer voice embeddings when every speaker appears elsewhere", async () => {
+    const user = userEvent.setup();
+    const ready = meetingItem();
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [ready],
+      get_meeting: () => detailFor(ready),
+      meeting_audio_source: () => null,
+      get_meeting_deletion_info: () => ({
+        profilesDeletable: 0,
+        profilesKeptShared: 2,
+        peopleDeletable: [],
+        peopleShared: [
+          { personId: "spk_0001", name: "Person A" },
+          { personId: "spk_0002", name: "Person B" },
+        ],
+      }),
+      delete_meeting: () => ({
+        profilesDeleted: 0,
+        profilesKeptShared: 2,
+        profilesKeptByChoice: 0,
+        audioRemoved: true,
+      }),
+    });
+
+    render(<MeetingsScreen />);
+    await user.click(await screen.findByRole("button", { name: "Удалить" }));
+
+    const dialog = await screen.findByRole("dialog");
+    await waitFor(() =>
+      expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument(),
+    );
+    expect(
+      within(dialog).getByText(
+        "Все спикеры этой встречи участвовали и в других встречах. Их голосовые эмбеддинги будут сохранены.",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Удалить встречу" }),
+    );
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith("delete_meeting", {
+        meetingId: "mtg_1",
+        deleteProfiles: false,
+      }),
+    );
+  });
 });

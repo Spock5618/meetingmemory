@@ -1,15 +1,21 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 
 import { AudioPlayer } from "./AudioPlayer";
+import { DeleteMeetingDialog } from "./DeleteMeetingDialog";
+import { ReprocessMeetingDialog } from "./ReprocessMeetingDialog";
 import { SpeakerReview } from "./SpeakerReview";
 import { TranscriptList } from "./TranscriptList";
 import { chooseExportDirectory } from "./api";
 import { formatDate, formatDuration } from "./format";
 import { meetingStatusKey, progressPercent, progressStageKey } from "./status";
-import { errorCodeFrom, isUiErrorCode } from "./types";
+import {
+  errorCodeFrom,
+  isUiErrorCode,
+  type MeetingDeletionInfo,
+} from "./types";
 import { useMeetingsStore } from "./useMeetingsStore";
 
 export function MeetingDetail() {
@@ -23,6 +29,12 @@ export function MeetingDetail() {
   const exporting = useMeetingsStore((state) => state.exporting);
   const exportResult = useMeetingsStore((state) => state.exportResult);
   const exportSelected = useMeetingsStore((state) => state.exportSelected);
+  const reprocessing = useMeetingsStore((state) => state.reprocessing);
+  const deleting = useMeetingsStore((state) => state.deleting);
+  const reprocessSelected = useMeetingsStore((state) => state.reprocessSelected);
+  const deleteSelected = useMeetingsStore((state) => state.deleteSelected);
+  const loadDeletionInfo = useMeetingsStore((state) => state.loadDeletionInfo);
+  const detailCollapsed = useMeetingsStore((state) => state.detailCollapsed);
   const setError = useMeetingsStore((state) => state.setError);
   const speakerBusy = useMeetingsStore((state) => state.speakerBusy);
   const assignSpeaker = useMeetingsStore((state) => state.assignSpeaker);
@@ -57,12 +69,22 @@ export function MeetingDetail() {
     key: string | null;
     endMs: number | null;
   }>({ key: null, endMs: null });
+  const [reprocessFor, setReprocessFor] = useState<string | null>(null);
+  const [deleteFor, setDeleteFor] = useState<string | null>(null);
+  const [deleteInfo, setDeleteInfo] = useState<MeetingDeletionInfo | null>(null);
+  const [deleteInfoLoading, setDeleteInfoLoading] = useState(false);
 
   const meetingId = detail?.meeting.id;
   const clipKey = `${meetingId ?? ""}:${audioUrl ?? ""}`;
   const clipEndMs = clip.key === clipKey ? clip.endMs : null;
   const currentMs = position.meetingId === meetingId ? position.ms : -1;
   const setCurrentMs = (ms: number) => setPosition({ meetingId, ms });
+
+  useEffect(() => {
+    if (detailCollapsed) {
+      audioRef.current?.pause();
+    }
+  }, [detailCollapsed]);
 
   if (detailLoading && !detail) {
     return (
@@ -87,6 +109,9 @@ export function MeetingDetail() {
   const canCancel = Boolean(job?.active);
   const exportReady = meeting.status === "ready" && !job?.active;
   const canExport = exportReady && !exporting;
+  const canReprocess =
+    !job?.active && (meeting.status === "ready" || meeting.status === "failed");
+  const deleteBusy = Boolean(job?.active) || meeting.status === "processing";
   const exportHintId = "meeting-export-hint";
   const percent = job ? progressPercent(job.progress) : 0;
   const activeIndex = segments.findIndex(
@@ -139,6 +164,30 @@ export function MeetingDetail() {
     }
   };
 
+  const handleReprocess = async () => {
+    setReprocessFor(null);
+    await reprocessSelected();
+  };
+
+  const handleOpenDelete = () => {
+    setDeleteFor(meeting.id);
+    setDeleteInfo(null);
+    setDeleteInfoLoading(true);
+    const requested = meeting.id;
+    void loadDeletionInfo(requested).then((info) => {
+      if (useMeetingsStore.getState().detail?.meeting.id !== requested) {
+        return;
+      }
+      setDeleteInfo(info);
+      setDeleteInfoLoading(false);
+    });
+  };
+
+  const handleDelete = async (deleteProfiles: boolean) => {
+    setDeleteFor(null);
+    await deleteSelected(deleteProfiles);
+  };
+
   const handleExport = async () => {
     try {
       const directory = await chooseExportDirectory();
@@ -180,6 +229,27 @@ export function MeetingDetail() {
                 {t("actions.cancel")}
               </Button>
             ) : null}
+            {canReprocess ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={reprocessing}
+                onClick={() => setReprocessFor(meeting.id)}
+              >
+                {reprocessing
+                  ? t("meetings.reprocessing")
+                  : t("actions.reprocess")}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              onClick={handleOpenDelete}
+              disabled={deleteBusy || deleting}
+              title={deleteBusy ? t("meetings.deleteBusy") : undefined}
+            >
+              {deleting ? t("meetings.deleting") : t("actions.delete")}
+            </Button>
             <Button
               type="button"
               variant="outline"
@@ -343,6 +413,25 @@ export function MeetingDetail() {
           />
         )}
       </section>
+
+      {reprocessFor === meeting.id ? (
+        <ReprocessMeetingDialog
+          busy={reprocessing}
+          onConfirm={() => void handleReprocess()}
+          onCancel={() => setReprocessFor(null)}
+        />
+      ) : null}
+
+      {deleteFor === meeting.id ? (
+        <DeleteMeetingDialog
+          meetingTitle={meeting.title ?? t("format.untitled")}
+          info={deleteInfo}
+          infoLoading={deleteInfoLoading}
+          busy={deleting}
+          onConfirm={(deleteProfiles) => void handleDelete(deleteProfiles)}
+          onCancel={() => setDeleteFor(null)}
+        />
+      ) : null}
     </article>
   );
 }
