@@ -23,9 +23,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Collapse the meeting card by clicking the selected recording again
   (UX-013): the detail card grows out of the right side of the selected
   recording at its size, moving right and up to its final place; collapsing
-  plays the reverse.
-  A placeholder is shown while the card is collapsed. Reduced-motion users get
-  an immediate toggle.
+  plays the reverse. The card is transparent for the first ~12% of the
+  expansion and fades in quickly, and fades out at the end of the collapse, so
+  the full-size layout frame is not visible. A placeholder is shown while the
+  card is collapsed. Reduced-motion users get an immediate toggle.
 
 - Local offline ASR (TASK-022c): a bundled static whisper.cpp 1.9.6 CLI
   (`meetingmemory-whisper`, built from a pinned source with

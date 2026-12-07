@@ -69,17 +69,21 @@ export function MeetingsScreen() {
     }
     pendingExpandRef.current = null;
     const panel = detailPanelRef.current;
+    if (!panel) {
+      return;
+    }
     const card = meetingCardRect(meetingId);
     if (
-      !panel ||
       !card ||
       typeof panel.animate !== "function" ||
       reducedMotion()
     ) {
+      panel.style.opacity = "";
       return;
     }
     const target = panel.getBoundingClientRect();
     if (target.width === 0 || target.height === 0) {
+      panel.style.opacity = "";
       return;
     }
     // Start to the right of the selected recording, not on top of it.
@@ -88,21 +92,28 @@ export function MeetingsScreen() {
     const scaleX = card.width / target.width;
     const scaleY = card.height / target.height;
     animationRef.current?.cancel();
+    // The section is inserted at full size before its height is measured.
+    // Keep it transparent for the first 12% and fade in quickly so the
+    // first-frame layout is not visible.
     const animation = panel.animate(
       [
         {
+          offset: 0,
           transformOrigin: "top left",
           transform: `translate(${dx}px, ${dy}px) scale(${scaleX}, ${scaleY})`,
-          opacity: 0.35,
+          opacity: 0,
         },
+        { offset: 0.12, opacity: 0 },
+        { offset: 0.3, opacity: 1 },
         {
+          offset: 1,
           transformOrigin: "top left",
           transform: "translate(0px, 0px) scale(1, 1)",
           opacity: 1,
         },
       ],
       {
-        duration: 380,
+        duration: 420,
         easing: "cubic-bezier(0.22, 1, 0.36, 1)",
         fill: "both",
       },
@@ -111,21 +122,27 @@ export function MeetingsScreen() {
     animation.onfinish = () => {
       if (animationRef.current === animation) {
         animationRef.current = null;
+        panel.style.opacity = "";
         animation.cancel();
       }
     };
   }, [detailCollapsed]);
 
   const expandDetail = (meetingId: string) => {
-    stopPanelAnimations(detailPanelRef.current);
+    const panel = detailPanelRef.current;
+    stopPanelAnimations(panel);
     animationRef.current = null;
     collapsingRef.current = false;
-    if (
-      reducedMotion() ||
-      typeof detailPanelRef.current?.animate !== "function"
-    ) {
+    if (reducedMotion() || typeof panel?.animate !== "function") {
+      if (panel) {
+        panel.style.opacity = "";
+      }
       setDetailCollapsed(false);
       return;
+    }
+    // Hide the full-size section until the FLIP animation starts.
+    if (panel) {
+      panel.style.opacity = "0";
     }
     pendingExpandRef.current = meetingId;
     setDetailCollapsed(false);
@@ -161,18 +178,21 @@ export function MeetingsScreen() {
     const animation = panel.animate(
       [
         {
+          offset: 0,
           transformOrigin: "top left",
           transform: "translate(0px, 0px) scale(1, 1)",
           opacity: 1,
         },
+        { offset: 0.7, opacity: 1 },
         {
+          offset: 1,
           transformOrigin: "top left",
           transform: `translate(${dx}px, ${dy}px) scale(${scaleX}, ${scaleY})`,
-          opacity: 0.25,
+          opacity: 0,
         },
       ],
       {
-        duration: 340,
+        duration: 380,
         easing: "cubic-bezier(0.4, 0, 0.2, 1)",
         fill: "forwards",
       },
@@ -187,7 +207,8 @@ export function MeetingsScreen() {
       if (useMeetingsStore.getState().selectedId === meetingId) {
         setDetailCollapsed(true);
       }
-      animation.cancel();
+      // Keep `fill: forwards` until the panel is hidden: canceling here would
+      // flash the full-size section for a frame before React commits.
     };
   };
 
@@ -408,12 +429,15 @@ function meetingCardRect(meetingId: string): DOMRect | null {
 }
 
 function stopPanelAnimations(panel: HTMLElement | null) {
-  if (!panel || typeof panel.getAnimations !== "function") {
+  if (!panel) {
     return;
   }
-  for (const animation of panel.getAnimations()) {
-    animation.cancel();
+  if (typeof panel.getAnimations === "function") {
+    for (const animation of panel.getAnimations()) {
+      animation.cancel();
+    }
   }
+  panel.style.opacity = "";
 }
 
 function reducedMotion(): boolean {
