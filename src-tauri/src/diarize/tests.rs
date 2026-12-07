@@ -715,6 +715,173 @@ fn ux001_diagnostics() {
     assert!(dim > 0);
 }
 
+/// UX-010 calibration (ignored, no product behaviour): runs the real ONNX
+/// diarizer, applies the speech gate with the default post-processing
+/// thresholds and emits aggregate counters only — no paths, file names, text
+/// or embeddings.
+///
+/// Environment: `ORT_DYLIB_PATH`, the two
+/// `MEETINGMEMORY_DIARIZATION_*_MODEL` paths, `MEETINGMEMORY_DIARIZATION_WAV`;
+/// optional `MEETINGMEMORY_DIARIZATION_OUT` (JSON destination).
+#[test]
+#[ignore = "UX-010 calibration: requires ORT_DYLIB_PATH, local models and MEETINGMEMORY_DIARIZATION_WAV"]
+fn ux010_calibration() {
+    use std::path::Path;
+
+    fn coverage(turns: &[Turn]) -> i64 {
+        let mut ranges: Vec<(i64, i64)> = turns
+            .iter()
+            .map(|turn| (turn.start_ms, turn.end_ms))
+            .collect();
+        ranges.sort_by_key(|range| *range);
+        let mut total = 0_i64;
+        let mut current: Option<(i64, i64)> = None;
+        for (start, end) in ranges {
+            match current {
+                Some((lo, hi)) if start <= hi => current = Some((lo, hi.max(end))),
+                Some((lo, hi)) => {
+                    total += hi - lo;
+                    current = Some((start, end));
+                }
+                None => current = Some((start, end)),
+            }
+        }
+        if let Some((lo, hi)) = current {
+            total += hi - lo;
+        }
+        total
+    }
+
+    fn rounded(value: f32) -> f64 {
+        (f64::from(value) * 10_000.0).round() / 10_000.0
+    }
+
+    let config = DiarizeConfig::from_env()
+        .expect("configuration")
+        .expect("MEETINGMEMORY_DIARIZATION_* variables must be set");
+    let wav = std::env::var("MEETINGMEMORY_DIARIZATION_WAV")
+        .expect("MEETINGMEMORY_DIARIZATION_WAV must be set");
+    let min_speech_ms = crate::db::models::IdentitySettings::default().min_speech_match_ms;
+
+    let diarizer = Diarizer::new(config).expect("diarizer");
+    let result = diarizer.diarize(Path::new(&wav)).expect("diarize");
+
+    let short_before = result
+        .clusters
+        .iter()
+        .filter(|cluster| cluster.local_label != UNKNOWN_LABEL && cluster.speech_ms < min_speech_ms)
+        .count();
+    let main_before = result
+        .clusters
+        .iter()
+        .filter(|cluster| {
+            cluster.local_label != UNKNOWN_LABEL && cluster.speech_ms >= min_speech_ms
+        })
+        .count();
+    let speech_before: i64 = result
+        .clusters
+        .iter()
+        .map(|cluster| cluster.speech_ms)
+        .sum();
+    let coverage_before = coverage(&result.turns);
+    let turns_before = result.turns.len();
+    let duration_ms = result.duration_ms;
+    let dim = result.model.dim;
+
+    let (gated, report) = super::gate::apply_speech_gate_report(
+        result,
+        min_speech_ms,
+        &super::gate::PostProcessConfig::default(),
+    );
+    let again = super::apply_speech_gate(gated.clone(), min_speech_ms);
+    let idempotent = again == gated;
+
+    let speech_after: i64 = gated.clusters.iter().map(|cluster| cluster.speech_ms).sum();
+    let coverage_after = coverage(&gated.turns);
+    let rows: Vec<serde_json::Value> = gated
+        .clusters
+        .iter()
+        .map(|cluster| {
+            serde_json::json!({
+                "label": cluster.local_label,
+                "speech_ms": cluster.speech_ms,
+                "samples": cluster.samples,
+                "turns": cluster.turns.len(),
+            })
+        })
+        .collect();
+
+    // Pairwise similarity of the surviving main clusters: aggregates only
+    // (canonical local labels and cosines, no embeddings).
+    let main: Vec<&Cluster> = gated
+        .clusters
+        .iter()
+        .filter(|cluster| cluster.local_label != UNKNOWN_LABEL)
+        .collect();
+    let mut main_pairs = Vec::new();
+    for left in 0..main.len() {
+        for right in left + 1..main.len() {
+            main_pairs.push(serde_json::json!({
+                "left": main[left].local_label,
+                "right": main[right].local_label,
+                "cosine": rounded(super::cluster::cosine(
+                    &main[left].embedding,
+                    &main[right].embedding,
+                )),
+            }));
+        }
+    }
+
+    let document = serde_json::json!({
+        "duration_ms": duration_ms,
+        "dim": dim,
+        "min_speech_ms": min_speech_ms,
+        "before": {
+            "clusters": report.clusters_before,
+            "main_clusters": main_before,
+            "short_clusters": short_before,
+            "turns": turns_before,
+            "coverage_ms": coverage_before,
+            "speech_ms": speech_before,
+        },
+        "after": {
+            "clusters": gated.clusters.len(),
+            "ui_rows": gated.clusters.len(),
+            "turns": gated.turns.len(),
+            "coverage_ms": coverage_after,
+            "speech_ms": speech_after,
+            "attached_clusters": report.attached_clusters,
+            "attached_speech_ms": report.attached_speech_ms,
+            "unknown_clusters": report.unknown_clusters,
+            "merged_pairs": report.merged_pairs,
+            "merged_similarities": report.merged_similarities.iter().copied().map(rounded).collect::<Vec<_>>(),
+        },
+        "idempotent": idempotent,
+        "clusters": rows,
+        "main_pairs": main_pairs,
+        "stats_clusters": gated.stats.clusters,
+        "timing": {
+            "segmentation_ms": gated.stats.segmentation_ms,
+            "clustering_ms": gated.stats.clustering_ms,
+            "total_ms": gated.stats.total_ms,
+        },
+    });
+
+    let text = serde_json::to_string_pretty(&document).expect("json");
+    if let Ok(output) = std::env::var("MEETINGMEMORY_DIARIZATION_OUT") {
+        std::fs::write(output, text.as_bytes()).expect("write calibration output");
+    }
+    println!("{text}");
+
+    assert!(idempotent, "post-processing must be idempotent");
+    assert_eq!(gated.stats.clusters, gated.clusters.len());
+    assert_eq!(
+        coverage_before, coverage_after,
+        "turn coverage must not change"
+    );
+    assert_eq!(turns_before, gated.turns.len(), "no turn is lost");
+}
+
 #[test]
 fn turn_windows_cover_the_turn_without_overlap() {
     use crate::db::models::TimeRange;
