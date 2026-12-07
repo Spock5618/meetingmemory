@@ -8,6 +8,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import i18n from "@/i18n";
+import * as meetingsApi from "@/features/meetings/api";
 import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
 import { useAppStore } from "@/stores/useAppStore";
 
@@ -28,6 +29,19 @@ vi.mock("./api", () => ({
   deletePerson: vi.fn(),
 }));
 
+vi.mock("@/features/meetings/api", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("@/features/meetings/api")>();
+  return {
+    ...actual,
+    meetingAudioSource: vi.fn(),
+    toAudioUrl: (path: string) => `asset://${path}`,
+  };
+});
+
+const meetingAudioSourceMock = meetingsApi.meetingAudioSource as unknown as ReturnType<
+  typeof vi.fn
+>;
 const listPeopleMock = api.listPeople as unknown as ReturnType<typeof vi.fn>;
 const getPersonMock = api.getPerson as unknown as ReturnType<typeof vi.fn>;
 const updatePersonMock = api.updatePerson as unknown as ReturnType<typeof vi.fn>;
@@ -89,16 +103,26 @@ function detailFor(
         meetingId: "mtg_1",
         title: "Synthetic sync",
         startedAt: "2026-12-05T10:00:00Z",
+        nameHidden: false,
+        audioAvailable: true,
         clusters: [
           {
             localLabel: "SPK_00",
             status: "confirmed",
             speechMs: 60_000,
             confidence: 0.9,
+            clips: [
+              {
+                startMs: 1_000,
+                endMs: 5_000,
+                text: "Synthetic excerpt",
+              },
+            ],
           },
         ],
       },
     ],
+    hiddenMeetings: 0,
     ...overrides,
   };
 }
@@ -121,6 +145,7 @@ beforeEach(async () => {
   updatePersonMock.mockReset();
   mergePeopleMock.mockReset();
   deletePersonMock.mockReset();
+  meetingAudioSourceMock.mockReset();
 });
 
 describe("PeopleScreen", () => {
@@ -169,7 +194,7 @@ describe("PeopleScreen", () => {
     render(<PeopleScreen />);
 
     await user.click(
-      await screen.findByRole("button", { name: /Synthetic sync/ }),
+      await screen.findByRole("button", { name: "Открыть встречу" }),
     );
 
     expect(useAppStore.getState().view).toBe("meetings");
@@ -195,6 +220,7 @@ describe("PeopleScreen", () => {
           aliases: ["Alpha", "Beta"],
           notes: null,
           color: "#112233",
+          nameScope: "all",
         });
         return detailFor(updated, {
           person: personView({
@@ -220,12 +246,20 @@ describe("PeopleScreen", () => {
     await user.clear(notes);
     await user.click(screen.getByRole("button", { name: "Сохранить" }));
 
+    const dialog = await screen.findByRole("dialog", {
+      name: "Применить имя к записям",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: /Ко всем записям/ }),
+    );
+
     await waitFor(() =>
       expect(updatePersonMock).toHaveBeenCalledWith("spk_0001", {
         name: "Person B",
         aliases: ["Alpha", "Beta"],
         notes: null,
         color: "#112233",
+        nameScope: "all",
       }),
     );
     expect(await screen.findByText("Изменения сохранены.")).toBeInTheDocument();
@@ -307,6 +341,186 @@ describe("PeopleScreen", () => {
     expect(await screen.findByText("Человек удалён.")).toBeInTheDocument();
     await waitFor(() =>
       expect(usePeopleStore.getState().selectedId).toBe("spk_0002"),
+    );
+  });
+
+  it("cancels the apply-name dialog without saving", async () => {
+    const user = userEvent.setup();
+    const alpha = personItem();
+    listPeopleMock.mockResolvedValue([alpha]);
+    getPersonMock.mockResolvedValue(detailFor(alpha));
+
+    render(<PeopleScreen />);
+
+    await user.click(await screen.findByRole("button", { name: "Изменить" }));
+    const nameInput = screen.getByLabelText("Имя");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Person B");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Применить имя к записям",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
+
+    expect(updatePersonMock).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Имя")).toHaveValue("Person B");
+  });
+
+  it("applies the name only to new recordings", async () => {
+    const user = userEvent.setup();
+    const alpha = personItem();
+    listPeopleMock.mockResolvedValue([alpha]);
+    getPersonMock.mockResolvedValue(detailFor(alpha));
+    updatePersonMock.mockResolvedValue(
+      detailFor(alpha, {
+        person: personView({ name: "Person B", aliases: ["Alpha"] }),
+      }),
+    );
+
+    render(<PeopleScreen />);
+
+    await user.click(await screen.findByRole("button", { name: "Изменить" }));
+    const nameInput = screen.getByLabelText("Имя");
+    await user.clear(nameInput);
+    await user.type(nameInput, "Person B");
+    await user.click(screen.getByRole("button", { name: "Сохранить" }));
+
+    const dialog = await screen.findByRole("dialog", {
+      name: "Применить имя к записям",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Только к новым записям" }),
+    );
+
+    await waitFor(() =>
+      expect(updatePersonMock).toHaveBeenCalledWith(
+        "spk_0001",
+        expect.objectContaining({ name: "Person B", nameScope: "future" }),
+      ),
+    );
+  });
+
+  it("plays a person excerpt through the meeting audio source", async () => {
+    const user = userEvent.setup();
+    const alpha = personItem();
+    listPeopleMock.mockResolvedValue([alpha]);
+    getPersonMock.mockResolvedValue(detailFor(alpha));
+    meetingAudioSourceMock.mockResolvedValue("/tmp/synthetic.wav");
+
+    render(<PeopleScreen />);
+
+    expect(await screen.findByText("Synthetic excerpt")).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: /Прослушать реплику/ }),
+    );
+
+    await waitFor(() =>
+      expect(meetingAudioSourceMock).toHaveBeenCalledWith("mtg_1"),
+    );
+  });
+
+  it("keeps clip text and marks deleted audio", async () => {
+    const alpha = personItem();
+    listPeopleMock.mockResolvedValue([alpha]);
+    getPersonMock.mockResolvedValue(
+      detailFor(alpha, {
+        meetings: [
+          {
+            meetingId: "mtg_1",
+            title: "Synthetic sync",
+            startedAt: "2026-12-05T10:00:00Z",
+            nameHidden: false,
+            audioAvailable: false,
+            clusters: [
+              {
+                localLabel: "SPK_00",
+                status: "confirmed",
+                speechMs: 60_000,
+                confidence: 0.9,
+                clips: [
+                  { startMs: 1_000, endMs: 5_000, text: "Synthetic excerpt" },
+                ],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    render(<PeopleScreen />);
+
+    expect(await screen.findByText("Synthetic excerpt")).toBeInTheDocument();
+    expect(screen.getByText("Аудио удалено")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Прослушать реплику/ }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows hidden names and restores them everywhere", async () => {
+    const user = userEvent.setup();
+    const alpha = personItem();
+    const hidden = detailFor(alpha, {
+      hiddenMeetings: 2,
+      meetings: [
+        {
+          meetingId: "mtg_1",
+          title: "Synthetic sync",
+          startedAt: "2026-12-05T10:00:00Z",
+          nameHidden: true,
+          audioAvailable: true,
+          clusters: [
+            {
+              localLabel: "SPK_00",
+              status: "confirmed",
+              speechMs: 60_000,
+              confidence: 0.9,
+              clips: [],
+            },
+          ],
+        },
+      ],
+    });
+    listPeopleMock.mockResolvedValue([alpha]);
+    getPersonMock.mockResolvedValue(hidden);
+    updatePersonMock.mockResolvedValue(
+      detailFor(alpha, {
+        meetings: [
+          {
+            meetingId: "mtg_1",
+            title: "Synthetic sync",
+            startedAt: "2026-12-05T10:00:00Z",
+            nameHidden: false,
+            audioAvailable: true,
+            clusters: [
+              {
+                localLabel: "SPK_00",
+                status: "confirmed",
+                speechMs: 60_000,
+                confidence: 0.9,
+                clips: [],
+              },
+            ],
+          },
+        ],
+      }),
+    );
+
+    render(<PeopleScreen />);
+
+    expect(await screen.findByText(/Имя скрыто/)).toBeInTheDocument();
+    await user.click(
+      screen.getByRole("button", { name: "Показать имя во всех записях" }),
+    );
+
+    await waitFor(() =>
+      expect(updatePersonMock).toHaveBeenCalledWith("spk_0001", {
+        name: "Person A",
+        aliases: ["Alpha"],
+        notes: "Synthetic note",
+        color: "#112233",
+        nameScope: "all",
+      }),
     );
   });
 });

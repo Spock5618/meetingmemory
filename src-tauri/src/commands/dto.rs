@@ -104,6 +104,9 @@ pub struct SpeakerView {
     pub person_id: Option<String>,
     pub profile_id: Option<String>,
     pub name: Option<String>,
+    /// The person's directory name is hidden in this meeting; the UI shows the
+    /// stable `spk_XXXX` from `person_id` instead.
+    pub name_hidden: bool,
     pub status: SpeakerStatus,
     pub confidence: Option<f64>,
     pub margin: Option<f64>,
@@ -445,6 +448,18 @@ pub struct PersonClusterView {
     pub status: SpeakerStatus,
     pub speech_ms: i64,
     pub confidence: Option<f64>,
+    /// Up to three playable segments of this cluster, longest first.
+    pub clips: Vec<ClipView>,
+}
+
+/// A transcript segment the person card can play. `text` is `None` when the
+/// cluster has no transcribed segments and the fallback turn is used.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClipView {
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub text: Option<String>,
 }
 
 /// One meeting where the person spoke.
@@ -454,6 +469,11 @@ pub struct PersonMeetingView {
     pub meeting_id: String,
     pub title: Option<String>,
     pub started_at: String,
+    /// The person's name is hidden in this meeting.
+    pub name_hidden: bool,
+    /// The meeting still references an audio file (existence is checked when
+    /// the user presses play).
+    pub audio_available: bool,
     pub clusters: Vec<PersonClusterView>,
 }
 
@@ -464,6 +484,8 @@ pub struct PersonDetail {
     pub person: PersonView,
     pub profiles: Vec<VoiceProfileView>,
     pub meetings: Vec<PersonMeetingView>,
+    /// Meetings where the name is currently hidden.
+    pub hidden_meetings: i64,
 }
 
 /// Write-only input for the metadata-only model-list probe.
@@ -478,6 +500,14 @@ pub struct AsrProbeInput {
     pub api_key: Option<String>,
 }
 
+/// How a directory name applies to meetings that already exist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NameScopeInput {
+    All,
+    Future,
+}
+
 /// Editable input from the people form.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -486,6 +516,9 @@ pub struct PersonUpdateInput {
     pub aliases: Vec<String>,
     pub notes: Option<String>,
     pub color: Option<String>,
+    /// Omitted when only aliases, notes or color change.
+    #[serde(default)]
+    pub name_scope: Option<NameScopeInput>,
 }
 
 /// Result of merging two people.

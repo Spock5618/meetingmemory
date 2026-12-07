@@ -34,17 +34,26 @@ export interface VoiceProfileView {
   createdAt: string;
 }
 
+export interface ClipView {
+  startMs: number;
+  endMs: number;
+  text: string | null;
+}
+
 export interface PersonClusterView {
   localLabel: string;
   status: SpeakerStatus;
   speechMs: number;
   confidence: number | null;
+  clips: ClipView[];
 }
 
 export interface PersonMeetingView {
   meetingId: string;
   title: string | null;
   startedAt: string;
+  nameHidden: boolean;
+  audioAvailable: boolean;
   clusters: PersonClusterView[];
 }
 
@@ -52,13 +61,17 @@ export interface PersonDetail {
   person: PersonView;
   profiles: VoiceProfileView[];
   meetings: PersonMeetingView[];
+  hiddenMeetings: number;
 }
+
+export type NameScope = "all" | "future";
 
 export interface PersonUpdateInput {
   name: string | null;
   aliases: string[];
   notes: string | null;
   color: string | null;
+  nameScope?: NameScope;
 }
 
 export interface MergePeopleResult {

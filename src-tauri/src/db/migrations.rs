@@ -6,6 +6,7 @@ use super::error::DbResult;
 const INIT_SQL: &str = include_str!("../../migrations/0001_init.sql");
 const SAMPLES_SQL: &str = include_str!("../../migrations/0002_speaker_samples.sql");
 const PROVENANCE_SQL: &str = include_str!("../../migrations/0003_meeting_provenance.sql");
+const NAME_HIDDEN_SQL: &str = include_str!("../../migrations/0004_meeting_person_name_hidden.sql");
 
 /// All schema migrations, embedded in the binary. Never edit an applied
 /// migration; append a new one instead.
@@ -14,6 +15,7 @@ fn migrations() -> Migrations<'static> {
         M::up(INIT_SQL),
         M::up(SAMPLES_SQL),
         M::up(PROVENANCE_SQL),
+        M::up(NAME_HIDDEN_SQL),
     ])
 }
 
@@ -36,9 +38,9 @@ mod tests {
     fn migration_is_idempotent() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply(&mut conn).expect("first apply");
-        assert_eq!(schema_version(&conn).expect("version"), 3);
+        assert_eq!(schema_version(&conn).expect("version"), 4);
         apply(&mut conn).expect("second apply");
-        assert_eq!(schema_version(&conn).expect("version"), 3);
+        assert_eq!(schema_version(&conn).expect("version"), 4);
     }
 
     #[test]
@@ -67,7 +69,7 @@ mod tests {
         .expect("v1 cluster");
 
         apply(&mut conn).expect("upgrade");
-        assert_eq!(schema_version(&conn).expect("version"), 3);
+        assert_eq!(schema_version(&conn).expect("version"), 4);
         let samples: i64 = conn
             .query_row(
                 "SELECT samples FROM meeting_speakers WHERE id = 'ms_0001'",
@@ -94,7 +96,7 @@ mod tests {
         .expect("meeting");
 
         apply(&mut conn).expect("upgrade");
-        assert_eq!(schema_version(&conn).expect("version"), 3);
+        assert_eq!(schema_version(&conn).expect("version"), 4);
         let (model, version): (Option<String>, Option<String>) = conn
             .query_row(
                 "SELECT diarization_model, diarization_version
@@ -105,5 +107,61 @@ mod tests {
             .expect("provenance");
         assert!(model.is_none());
         assert!(version.is_none());
+    }
+
+    #[test]
+    fn upgrade_from_v3_adds_empty_name_visibility_table() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        Migrations::new(vec![
+            M::up(INIT_SQL),
+            M::up(SAMPLES_SQL),
+            M::up(PROVENANCE_SQL),
+        ])
+        .to_latest(&mut conn)
+        .expect("v3");
+        assert_eq!(schema_version(&conn).expect("version"), 3);
+
+        conn.execute(
+            "INSERT INTO meetings (id, started_at, duration_ms, status)
+             VALUES ('meeting_01', '2026-12-04T00:00:00Z', 1000, 'ready')",
+            [],
+        )
+        .expect("meeting");
+        conn.execute(
+            "INSERT INTO people (id, display_name, aliases_json, created_at)
+             VALUES ('spk_0001', 'Person A', '[]', '2026-12-04T00:00:00Z')",
+            [],
+        )
+        .expect("person");
+        conn.execute(
+            "INSERT INTO meeting_speakers
+                (id, meeting_id, local_label, turns_json, speech_ms, embedding, dim, model,
+                 model_version, quality, status, created_at)
+             VALUES ('ms_0001', 'meeting_01', 'SPK_00', '[{\"start_ms\":0,\"end_ms\":1000}]',
+                     1000, x'0000803f00000000', 2, 'synthetic', '1', 0.9, 'unknown',
+                     '2026-12-04T00:00:00Z')",
+            [],
+        )
+        .expect("cluster");
+
+        apply(&mut conn).expect("upgrade");
+        assert_eq!(schema_version(&conn).expect("version"), 4);
+
+        let hidden: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM meeting_person_name_hidden",
+                [],
+                |row| row.get(0),
+            )
+            .expect("visibility rows");
+        assert_eq!(hidden, 0);
+        let person: String = conn
+            .query_row(
+                "SELECT display_name FROM people WHERE id = 'spk_0001'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("person");
+        assert_eq!(person, "Person A");
     }
 }

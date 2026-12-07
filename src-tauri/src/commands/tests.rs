@@ -1256,6 +1256,7 @@ fn people_directory_commands_return_safe_dtos() {
             aliases: vec!["Beta".to_string()],
             notes: None,
             color: Some("#abcdef".to_string()),
+            name_scope: None,
         },
         LATER,
     )
@@ -1279,6 +1280,7 @@ fn people_directory_commands_return_safe_dtos() {
             aliases: vec!["".to_string()],
             notes: None,
             color: None,
+            name_scope: None,
         },
         LATER,
     )
@@ -2617,4 +2619,267 @@ fn reprocess_and_delete_report_busy_while_another_pipeline_runs() {
             .expect("jobs")
             .is_empty()
     );
+}
+
+// ---------------------------------------------------------------------------
+// UX-002: per-meeting name visibility, clips and audio flags
+// ---------------------------------------------------------------------------
+
+#[test]
+fn hidden_name_hides_segment_speaker_and_marks_the_cluster() {
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(&db, new_meeting(MEETING, AT, MeetingStatus::Ready, None));
+    let person_id = db
+        .with_conn(|conn| {
+            let person = PeopleRepo::create(
+                conn,
+                &NewPerson {
+                    display_name: Some("Person A".to_string()),
+                    aliases: Vec::new(),
+                    notes: None,
+                    color: None,
+                    created_at: AT.to_string(),
+                },
+            )?;
+            let cluster = MeetingSpeakersRepo::create(
+                conn,
+                &cluster_with_turns(
+                    "SPK_00",
+                    vec![TimeRange {
+                        start_ms: 0,
+                        end_ms: 5_000,
+                    }],
+                    5_000,
+                    0.9,
+                ),
+            )?;
+            confirm_cluster(conn, &cluster.id, &person.id, None);
+            SegmentsRepo::replace_for_meeting(
+                conn,
+                MEETING,
+                &[NewSegment {
+                    start_ms: 0,
+                    end_ms: 5_000,
+                    local_label: "SPK_00".to_string(),
+                    text: "Synthetic text".to_string(),
+                    words: Vec::new(),
+                }],
+            )?;
+            Ok(person.id)
+        })
+        .expect("fixture");
+
+    let detail = service::meeting_detail(&db, MEETING).expect("detail");
+    assert!(!detail.speakers[0].name_hidden);
+    assert_eq!(detail.speakers[0].name.as_deref(), Some("Person A"));
+    assert_eq!(detail.segments[0].speaker_name.as_deref(), Some("Person A"));
+
+    db.with_conn(|conn| {
+        crate::db::name_visibility::NameVisibilityRepo::hide_in_all_meetings(conn, &person_id, AT)
+    })
+    .expect("hide");
+
+    let detail = service::meeting_detail(&db, MEETING).expect("hidden detail");
+    assert!(detail.speakers[0].name_hidden);
+    // The editable name stays available for the review form.
+    assert_eq!(detail.speakers[0].name.as_deref(), Some("Person A"));
+    assert_eq!(
+        detail.speakers[0].person_id.as_deref(),
+        Some(person_id.as_str())
+    );
+    assert!(detail.segments[0].speaker_name.is_none());
+    assert_eq!(
+        detail.segments[0].speaker_id.as_deref(),
+        Some(person_id.as_str())
+    );
+}
+
+#[test]
+fn person_card_lists_playable_clips_and_audio_availability() {
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(
+        &db,
+        new_meeting(MEETING, AT, MeetingStatus::Ready, Some("synthetic.wav")),
+    );
+    let person_id = db
+        .with_conn(|conn| {
+            let person = PeopleRepo::create(
+                conn,
+                &NewPerson {
+                    display_name: Some("Person A".to_string()),
+                    aliases: Vec::new(),
+                    notes: None,
+                    color: None,
+                    created_at: AT.to_string(),
+                },
+            )?;
+            let first = MeetingSpeakersRepo::create(
+                conn,
+                &cluster_with_turns(
+                    "SPK_00",
+                    vec![TimeRange {
+                        start_ms: 0,
+                        end_ms: 20_000,
+                    }],
+                    20_000,
+                    0.9,
+                ),
+            )?;
+            confirm_cluster(conn, &first.id, &person.id, None);
+            let second = MeetingSpeakersRepo::create(
+                conn,
+                &cluster_with_turns(
+                    "SPK_01",
+                    vec![
+                        TimeRange {
+                            start_ms: 30_000,
+                            end_ms: 40_000,
+                        },
+                        TimeRange {
+                            start_ms: 45_000,
+                            end_ms: 70_000,
+                        },
+                    ],
+                    35_000,
+                    0.9,
+                ),
+            )?;
+            confirm_cluster(conn, &second.id, &person.id, None);
+            SegmentsRepo::replace_for_meeting(
+                conn,
+                MEETING,
+                &[
+                    NewSegment {
+                        start_ms: 1_000,
+                        end_ms: 2_000,
+                        local_label: "SPK_00".to_string(),
+                        text: "Short".to_string(),
+                        words: Vec::new(),
+                    },
+                    NewSegment {
+                        start_ms: 3_000,
+                        end_ms: 15_000,
+                        local_label: "SPK_00".to_string(),
+                        text: "A longer synthetic sentence".to_string(),
+                        words: Vec::new(),
+                    },
+                    NewSegment {
+                        start_ms: 16_000,
+                        end_ms: 17_000,
+                        local_label: "SPK_00".to_string(),
+                        text: "Another".to_string(),
+                        words: Vec::new(),
+                    },
+                    NewSegment {
+                        start_ms: 18_000,
+                        end_ms: 19_000,
+                        local_label: "SPK_00".to_string(),
+                        text: "   ".to_string(),
+                        words: Vec::new(),
+                    },
+                ],
+            )?;
+            Ok(person.id)
+        })
+        .expect("fixture");
+
+    let detail = service::get_person(&db, &person_id).expect("detail");
+    assert_eq!(detail.hidden_meetings, 0);
+    assert_eq!(detail.meetings.len(), 1);
+    let meeting = &detail.meetings[0];
+    assert!(meeting.audio_available);
+    assert!(!meeting.name_hidden);
+    assert_eq!(meeting.clusters.len(), 2);
+
+    let first = &meeting.clusters[0];
+    assert_eq!(first.local_label, "SPK_00");
+    assert_eq!(first.clips.len(), 3);
+    // Sorted by start, empty text dropped, long window capped at 8 s.
+    assert_eq!(first.clips[0].start_ms, 1_000);
+    assert_eq!(first.clips[0].text.as_deref(), Some("Short"));
+    assert_eq!(first.clips[1].start_ms, 3_000);
+    assert_eq!(first.clips[1].end_ms, 11_000);
+    assert_eq!(first.clips[2].start_ms, 16_000);
+
+    let second = &meeting.clusters[1];
+    assert_eq!(second.local_label, "SPK_01");
+    assert_eq!(second.clips.len(), 1);
+    assert_eq!(second.clips[0].start_ms, 45_000);
+    assert_eq!(second.clips[0].end_ms, 53_000);
+    assert!(second.clips[0].text.is_none());
+
+    db.with_conn(|conn| {
+        crate::db::name_visibility::NameVisibilityRepo::hide_in_all_meetings(conn, &person_id, AT)
+    })
+    .expect("hide");
+    let detail = service::get_person(&db, &person_id).expect("hidden detail");
+    assert_eq!(detail.hidden_meetings, 1);
+    assert!(detail.meetings[0].name_hidden);
+}
+
+#[test]
+fn update_person_service_applies_name_scope() {
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(&db, new_meeting(MEETING, AT, MeetingStatus::Ready, None));
+    let person_id = db
+        .with_conn(|conn| {
+            let person = PeopleRepo::create(
+                conn,
+                &NewPerson {
+                    display_name: Some("Person A".to_string()),
+                    aliases: Vec::new(),
+                    notes: None,
+                    color: None,
+                    created_at: AT.to_string(),
+                },
+            )?;
+            let cluster = MeetingSpeakersRepo::create(
+                conn,
+                &cluster_with_turns(
+                    "SPK_00",
+                    vec![TimeRange {
+                        start_ms: 0,
+                        end_ms: 1_000,
+                    }],
+                    1_000,
+                    0.9,
+                ),
+            )?;
+            confirm_cluster(conn, &cluster.id, &person.id, None);
+            Ok(person.id)
+        })
+        .expect("fixture");
+
+    let updated = service::update_person(
+        &db,
+        &person_id,
+        super::dto::PersonUpdateInput {
+            name: Some("Person B".to_string()),
+            aliases: Vec::new(),
+            notes: None,
+            color: None,
+            name_scope: Some(super::dto::NameScopeInput::Future),
+        },
+        LATER,
+    )
+    .expect("future scope");
+    assert_eq!(updated.person.name.as_deref(), Some("Person B"));
+    assert_eq!(updated.hidden_meetings, 1);
+    assert!(updated.meetings[0].name_hidden);
+
+    let updated = service::update_person(
+        &db,
+        &person_id,
+        super::dto::PersonUpdateInput {
+            name: Some("Person B".to_string()),
+            aliases: Vec::new(),
+            notes: None,
+            color: None,
+            name_scope: Some(super::dto::NameScopeInput::All),
+        },
+        LATER,
+    )
+    .expect("all scope");
+    assert_eq!(updated.hidden_meetings, 0);
+    assert!(!updated.meetings[0].name_hidden);
 }

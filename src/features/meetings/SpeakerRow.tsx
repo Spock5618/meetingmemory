@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 
 import { NewPersonForm } from "./NewPersonForm";
 import { SpeakerSearch } from "./SpeakerSearch";
+import { speakerDisplayName } from "./display";
 import { formatDuration, formatTimestamp } from "./format";
 import type { SpeakerView } from "./types";
 
@@ -56,7 +57,7 @@ export function SpeakerRow({
   const [skipped, setSkipped] = useState(false);
 
   const disabled = blocked || busy;
-  const displayName = speaker.name ?? speaker.localLabel;
+  const displayName = speakerDisplayName(speaker);
   const confidence = percent(speaker.confidence);
   const canRename =
     speaker.status === "auto" ||

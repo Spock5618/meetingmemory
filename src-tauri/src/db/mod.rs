@@ -7,6 +7,7 @@ pub mod meeting_speakers;
 pub mod meetings;
 pub mod migrations;
 pub mod models;
+pub mod name_visibility;
 pub mod people;
 pub mod profiles;
 pub mod segments;
@@ -188,7 +189,7 @@ mod tests {
     #[test]
     fn schema_has_all_tables_and_version() {
         let db = Database::open_in_memory().expect("open");
-        assert_eq!(db.schema_version().expect("version"), 3);
+        assert_eq!(db.schema_version().expect("version"), 4);
         db.with_conn(|conn| {
             let foreign_keys: i64 = conn.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
             assert_eq!(foreign_keys, 1);
@@ -201,6 +202,7 @@ mod tests {
             for expected in [
                 "id_sequences",
                 "jobs",
+                "meeting_person_name_hidden",
                 "meeting_speakers",
                 "meetings",
                 "people",
@@ -596,7 +598,7 @@ mod tests {
         }
         {
             let db = Database::open(&path).expect("reopen");
-            assert_eq!(db.schema_version().expect("version"), 3);
+            assert_eq!(db.schema_version().expect("version"), 4);
             db.with_conn(|conn| {
                 let people = PeopleRepo::list(conn, false)?;
                 assert_eq!(people.len(), 1);

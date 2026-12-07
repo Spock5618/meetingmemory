@@ -11,6 +11,7 @@ use crate::db::meetings::{MeetingsRepo, NewMeeting};
 use crate::db::models::{
     IdentitySettings, Job, JobStatus, Meeting, MeetingStatus, SpeakerStatus, TimeRange, Word,
 };
+use crate::db::name_visibility::NameVisibilityRepo;
 use crate::db::people::PeopleRepo;
 use crate::db::profiles::VoiceProfilesRepo;
 use crate::db::segments::SegmentsRepo;
@@ -676,6 +677,34 @@ fn reprocess_clears_previous_clusters_and_applies_the_current_gate() {
             .any(|cluster| cluster.local_label == UNKNOWN_LABEL),
         "the current UX-001 gate must fold the short cluster"
     );
+}
+
+#[test]
+fn reprocess_keeps_hidden_name_rows() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let audio = audio_file(&directory);
+    let db = setup_db(Some(&audio));
+    db.with_conn(|conn| {
+        conn.execute(
+            "INSERT INTO people (id, display_name, aliases_json, created_at)
+             VALUES ('spk_0001', 'Person A', '[]', ?1)",
+            [AT],
+        )?;
+        conn.execute(
+            "INSERT INTO meeting_person_name_hidden (meeting_id, person_id, hidden_at)
+             VALUES (?1, 'spk_0001', ?2)",
+            rusqlite::params![MEETING, AT],
+        )?;
+        Ok(())
+    })
+    .expect("fixture");
+
+    reprocess(&db, MEETING, AT).expect("reprocess");
+
+    let rows = db
+        .with_conn(|conn| NameVisibilityRepo::count(conn, "spk_0001"))
+        .expect("visibility");
+    assert_eq!(rows, 1, "reprocessing must keep the hiding decision");
 }
 
 #[test]

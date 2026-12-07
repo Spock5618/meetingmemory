@@ -18,6 +18,7 @@ use crate::db::models::{
     EmbeddingModel, HistoryAction, HistoryActor, Meeting, MeetingSpeaker, Person, ProfileStatus,
     SpeakerLinkEventDraft, SpeakerStatus, VoiceProfile,
 };
+use crate::db::name_visibility::NameVisibilityRepo;
 use crate::db::people::PeopleRepo;
 use crate::db::profiles::{NewVoiceProfile, VoiceProfilesRepo};
 use crate::db::settings::SettingsRepo;
@@ -58,6 +59,24 @@ pub struct PersonDetailData {
     pub appearances: Vec<PersonAppearance>,
 }
 
+/// How a new directory name applies to meetings that already exist.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameScope {
+    /// Show the name in every meeting.
+    All,
+    /// Keep the stable `spk_XXXX` in current meetings; new meetings show the name.
+    Future,
+}
+
+impl NameScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::All => "all",
+            Self::Future => "future",
+        }
+    }
+}
+
 /// Editable fields of a person. `None` clears name/notes/color.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PersonUpdate {
@@ -65,6 +84,8 @@ pub struct PersonUpdate {
     pub aliases: Vec<String>,
     pub notes: Option<String>,
     pub color: Option<String>,
+    /// Visibility of the name in meetings where the person already appears.
+    pub name_scope: Option<NameScope>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -252,7 +273,28 @@ fn update_in(
     let notes = clean_notes(update.notes.as_deref())?;
     let color = clean_color(update.color.as_deref())?;
 
-    if person.display_name != display_name {
+    let renamed = person.display_name != display_name;
+    // "Show everywhere" reports how many meetings it changed; "only new"
+    // reports how many meetings now hide the name.
+    let hidden_meetings = match update.name_scope {
+        Some(NameScope::Future) => {
+            NameVisibilityRepo::hide_in_all_meetings(&tx, person_id, at)?;
+            NameVisibilityRepo::count(&tx, person_id)?
+        }
+        Some(NameScope::All) => NameVisibilityRepo::show_in_all_meetings(&tx, person_id)? as i64,
+        None => 0,
+    };
+
+    if renamed || update.name_scope == Some(NameScope::All) {
+        let mut payload = json!({
+            "person_id": person_id,
+            "old_name": person.display_name,
+            "new_name": display_name,
+        });
+        if let Some(scope) = update.name_scope {
+            payload["name_scope"] = json!(scope.as_str());
+            payload["hidden_meetings"] = json!(hidden_meetings);
+        }
         HistoryRepo::append(
             &tx,
             &SpeakerLinkEventDraft {
@@ -261,11 +303,7 @@ fn update_in(
                 actor: HistoryActor::User,
                 meeting_speaker_id: None,
                 person_id: Some(person_id.to_string()),
-                payload: json!({
-                    "person_id": person_id,
-                    "old_name": person.display_name,
-                    "new_name": display_name,
-                }),
+                payload,
             },
         )?;
     }
@@ -301,6 +339,7 @@ fn merge_in(
 
     VoiceProfilesRepo::reassign_person(&tx, source_id, target_id)?;
     let moved_clusters = MeetingSpeakersRepo::reassign_person(&tx, source_id, target_id, at)?;
+    NameVisibilityRepo::move_person(&tx, source_id, target_id)?;
 
     let mut target_name = target.display_name.clone();
     let mut aliases = target.aliases.clone();
@@ -372,6 +411,7 @@ fn delete_in(conn: &mut Connection, person_id: &str, at: &str) -> IdentityResult
 
     let profiles_deleted = VoiceProfilesRepo::delete_by_person(&tx, person_id)?;
     let clusters_depersonalized = MeetingSpeakersRepo::depersonalize_by_person(&tx, person_id, at)?;
+    NameVisibilityRepo::delete_by_person(&tx, person_id)?;
     PeopleRepo::soft_delete(&tx, person_id, at)?;
 
     HistoryRepo::append(
@@ -951,6 +991,7 @@ mod tests {
                 aliases: vec!["  Beta  ".to_string()],
                 notes: Some(" line 1\nline 2\tend ".to_string()),
                 color: Some("#a1b2c3".to_string()),
+                name_scope: None,
             },
             AT,
         )
@@ -986,6 +1027,7 @@ mod tests {
                 aliases: vec!["Gamma".to_string()],
                 notes: None,
                 color: None,
+                name_scope: None,
             },
             AT,
         )
@@ -1004,6 +1046,7 @@ mod tests {
                 aliases: vec!["".to_string()],
                 notes: None,
                 color: None,
+                name_scope: None,
             },
             AT,
         )
@@ -1018,6 +1061,7 @@ mod tests {
                     aliases: vec![],
                     notes: None,
                     color: Some("red".to_string()),
+                    name_scope: None,
                 },
                 AT,
             )
@@ -1033,6 +1077,7 @@ mod tests {
                     aliases: vec![],
                     notes: Some("x".repeat(4_001)),
                     color: None,
+                    name_scope: None,
                 },
                 AT,
             )
@@ -1048,12 +1093,123 @@ mod tests {
                 aliases: vec![],
                 notes: None,
                 color: None,
+                name_scope: None,
             },
             AT,
         )
         .expect("clear");
         let detail = get_person(&db, &person.id).expect("detail");
         assert!(detail.person.display_name.is_none());
+    }
+
+    #[test]
+    fn name_scope_hides_current_meetings_and_show_all_restores_them() {
+        let db = database();
+        add_meeting(&db, MEETING_A, "2026-12-05T10:00:00Z");
+        add_meeting(&db, MEETING_B, "2026-12-05T09:00:00Z");
+        let person = add_person(&db, Some("Person A"), &[]);
+        let first = add_cluster(&db, MEETING_A, "SPK_00", 0.9, 60_000, 0.9);
+        let second = add_cluster(&db, MEETING_B, "SPK_00", 0.9, 60_000, 0.9);
+        link_cluster(&db, &first.id, &person.id, SpeakerStatus::Confirmed, None);
+        link_cluster(&db, &second.id, &person.id, SpeakerStatus::Confirmed, None);
+
+        update_person(
+            &db,
+            &person.id,
+            &PersonUpdate {
+                display_name: Some("Person B".to_string()),
+                aliases: Vec::new(),
+                notes: None,
+                color: None,
+                name_scope: Some(NameScope::Future),
+            },
+            AT,
+        )
+        .expect("rename for future meetings");
+
+        let hidden: Vec<String> = db
+            .with_conn(|conn| NameVisibilityRepo::hidden_meeting_ids(conn, &person.id))
+            .expect("hidden");
+        assert_eq!(hidden, vec![MEETING_A.to_string(), MEETING_B.to_string()]);
+
+        // A meeting added later has no hidden row and shows the name.
+        add_meeting(&db, "meeting_03", "2026-12-05T08:00:00Z");
+        let visible = db
+            .with_conn(|conn| NameVisibilityRepo::is_hidden(conn, "meeting_03", &person.id))
+            .expect("visibility");
+        assert!(!visible);
+
+        let history = db
+            .with_conn(|conn| HistoryRepo::list_recent(conn, 10))
+            .expect("history");
+        let rename = history
+            .iter()
+            .find(|event| event.action == HistoryAction::Rename)
+            .expect("rename event");
+        assert_eq!(rename.payload["name_scope"], json!("future"));
+        assert_eq!(rename.payload["hidden_meetings"], json!(2));
+
+        // "Show everywhere" without changing the name still writes audit.
+        update_person(
+            &db,
+            &person.id,
+            &PersonUpdate {
+                display_name: Some("Person B".to_string()),
+                aliases: Vec::new(),
+                notes: None,
+                color: None,
+                name_scope: Some(NameScope::All),
+            },
+            AT,
+        )
+        .expect("show everywhere");
+        let hidden: Vec<String> = db
+            .with_conn(|conn| NameVisibilityRepo::hidden_meeting_ids(conn, &person.id))
+            .expect("hidden");
+        assert!(hidden.is_empty());
+
+        let history = db
+            .with_conn(|conn| HistoryRepo::list_recent(conn, 10))
+            .expect("history");
+        let show = history
+            .iter()
+            .find(|event| {
+                event.action == HistoryAction::Rename && event.payload["name_scope"] == json!("all")
+            })
+            .expect("show event");
+        assert_eq!(show.payload["old_name"], json!("Person B"));
+        assert_eq!(show.payload["new_name"], json!("Person B"));
+        assert_eq!(show.payload["hidden_meetings"], json!(2));
+    }
+
+    #[test]
+    fn merge_moves_visibility_and_delete_removes_it() {
+        let db = database();
+        add_meeting(&db, MEETING_A, "2026-12-05T10:00:00Z");
+        let source = add_person(&db, Some("Person A"), &[]);
+        let target = add_person(&db, Some("Person B"), &[]);
+        let cluster = add_cluster(&db, MEETING_A, "SPK_00", 0.9, 60_000, 0.9);
+        link_cluster(&db, &cluster.id, &source.id, SpeakerStatus::Confirmed, None);
+        db.with_conn(|conn| NameVisibilityRepo::hide_in_all_meetings(conn, &source.id, AT))
+            .expect("hide");
+
+        merge_people(&db, &source.id, &target.id, AT).expect("merge");
+        let hidden = db
+            .with_conn(|conn| NameVisibilityRepo::is_hidden(conn, MEETING_A, &target.id))
+            .expect("moved");
+        assert!(hidden);
+        assert_eq!(
+            db.with_conn(|conn| NameVisibilityRepo::count(conn, &source.id))
+                .expect("source rows"),
+            0
+        );
+
+        delete_person(&db, &target.id, AT).expect("delete");
+        assert_eq!(
+            db.with_conn(|conn| NameVisibilityRepo::count(conn, &target.id))
+                .expect("target rows"),
+            0
+        );
     }
 
     #[test]
