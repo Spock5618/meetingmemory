@@ -327,6 +327,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The diarization algorithm, AHC threshold, database schema and export format
   are unchanged. The gate applies on a new pipeline run; an already registered
   meeting is not recalculated without re-importing it.
+- Short diarization fragments are attached to the nearest speaker (UX-010).
+  After the speech gate, a cluster shorter than `min_speech_match_ms` is
+  relabelled to the gated cluster whose centroid is at cosine ≥ 0.60 and at
+  least 0.10 closer than the runner-up; the rest still fold into
+  `SPK_UNKNOWN`. Gated clusters whose centroids reach cosine ≥ 0.80 with a
+  0.10 margin to the next competing pair are merged first. Turns, `speech_ms`
+  and `samples` are summed, but the target centroid, quality and voice profile
+  are not recomputed, so profiles stay clean. Labels are renumbered
+  deterministically with `SPK_UNKNOWN` last, no turn is lost, and a second run
+  is a no-op. Thresholds are Rust constants with no settings key; the AHC
+  threshold, database schema and export format are unchanged.
 
 - Repository documentation now links the product plan, identity design, JSON
   Schemas, contribution rules, security policy, and third-party attribution.

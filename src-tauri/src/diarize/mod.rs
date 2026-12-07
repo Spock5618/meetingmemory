@@ -50,7 +50,9 @@ pub struct Cluster {
     pub dim: usize,
     /// Mean cosine between exclusive segment embeddings and the centroid.
     pub quality: f64,
-    /// Number of exclusive segments that entered the centroid. For
+    /// Number of exclusive segments that entered the centroid. After UX-010
+    /// this is the sum over clusters merged into or attached to this one, while
+    /// the centroid itself is not recomputed from those extra segments. For
     /// `SPK_UNKNOWN` this is the number of fallback segments, which is not the
     /// same as the number of turns.
     pub samples: i64,

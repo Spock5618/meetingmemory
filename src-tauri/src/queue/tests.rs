@@ -725,6 +725,16 @@ fn run_next_never_matches_aggregated_unknown() {
         speaker_cluster("SPK_03", 9_000, 4_000, 5_000, 0.9, 1),
         speaker_cluster("SPK_04", 9_000, 5_000, 6_000, 0.9, 1),
     ];
+    // The short clusters are unrelated voices: with a centroid far from the
+    // only main cluster they must fold into SPK_UNKNOWN instead of being
+    // attached to it.
+    for cluster in custom
+        .clusters
+        .iter_mut()
+        .filter(|cluster| cluster.speech_ms < 10_000)
+    {
+        cluster.embedding = vec![0.0, 1.0];
+    }
     custom.turns = vec![
         Turn {
             start_ms: 0,
