@@ -345,19 +345,24 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
     try {
       const result = await deleteMeetingApi(meetingId, deleteProfiles);
       set({ deleteNotice: { title, result } });
+      // Reload first and drop the deleted row even if the reload failed, so the
+      // auto-select effect never picks the meeting that no longer exists.
+      await get().loadMeetings();
       ++detailRequest;
+      const remaining = get().meetings.filter((item) => item.id !== meetingId);
       set({
-        selectedId: null,
+        meetings: remaining,
         detail: null,
         detailCollapsed: false,
         audioUrl: null,
         exportResult: null,
         detailLoading: false,
       });
-      await get().loadMeetings();
-      const next = get().meetings[0]?.id ?? null;
+      const next = remaining[0]?.id ?? null;
       if (next) {
         await get().selectMeeting(next);
+      } else {
+        set({ selectedId: null });
       }
       await refreshPeopleIfLoaded();
       return result;
@@ -374,8 +379,8 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
   loadDeletionInfo: async (meetingId) => {
     try {
       return await getMeetingDeletionInfo(meetingId);
-    } catch (error) {
-      set({ error: errorCodeFrom(error) });
+    } catch {
+      // The dialog explains the fallback; do not duplicate it in the banner.
       return null;
     }
   },

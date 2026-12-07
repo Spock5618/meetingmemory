@@ -144,6 +144,9 @@ export function MeetingsScreen() {
       setDetailCollapsed(true);
       return;
     }
+    // Cancel a running expand before measuring, so the reverse animation
+    // starts from the panel's untransformed rectangle.
+    stopPanelAnimations(panel);
     const start = panel.getBoundingClientRect();
     if (start.width === 0 || start.height === 0) {
       collapsingRef.current = false;
@@ -155,7 +158,6 @@ export function MeetingsScreen() {
     const dy = card.top - start.top;
     const scaleX = card.width / start.width;
     const scaleY = card.height / start.height;
-    stopPanelAnimations(panel);
     const animation = panel.animate(
       [
         {
