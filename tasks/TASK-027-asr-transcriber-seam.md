@@ -1,6 +1,6 @@
 # TASK-027 — IMPL: один `Transcriber` для Распознавания речи
 
-Status: REVIEW
+Status: DONE
 Type: IMPL (рефакторинг interface без изменения поведения, схемы и экспорта)
 Оценка: 2–3 дня
 Зависимости: TASK-026 (отчёт `docs/architecture-review-2026-12-08.md`),
@@ -84,8 +84,8 @@ ADR 0004, 0011, 0013
   `cargo check --all-targets`, `cargo test --all-targets` зелёные.
 - [x] `npm run ci` зелёный.
 - [x] Схема БД, `docs/schemas/` и формат экспорта не изменены.
-- [ ] Ручная проверка локального Whisper (по желанию): `dev:local`
-  распознаёт запись; smoke `real_engine_smoke` — ждёт ручной проверки.
+- [x] Ручная проверка локального Whisper: пользователь импортировал запись
+  через `dev:local`, распознавание сработало.
 - [x] DCO-коммит (`git commit -s`), ветка `task/027`.
 
 ## Проверка
