@@ -144,10 +144,12 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib real_engine_smoke -- --ign
 | ID | Статус | Тема | Файл |
 |---|---|---|---|
 | TASK-025 | REVIEW | Разгрузка `AGENTS.md`: правила и указатели вместо статуса и дублей | `tasks/TASK-025-docs-agent-context-pruning.md` |
+| TASK-025b | REVIEW | Английский `AGENTS.md` и правило русского языка для ответов и документов | `tasks/TASK-025b-agents-md-english.md` |
 | TASK-026 | TODO | Обзор архитектуры под deep modules и скил `codebase-design` | `tasks/TASK-026-architecture-survey.md` |
 
-Порядок: 025 → 026. Обе задачи не блокируют UX-очередь и релиз, берутся по
-запросу. После 026 задача на первый батч рефакторинга создаётся отдельно.
+Порядок: 025 → 025b → 026. Обе задачи не блокируют UX-очередь и релиз,
+берутся по запросу. После 026 задача на первый батч рефакторинга создаётся
+отдельно.
 
 ## Статусы
 
@@ -179,7 +181,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib real_engine_smoke -- --ign
 | 2026-12-06 | TASK-022c | Ручная проверка провалена: `asr_engine_missing` (движок не staged в dev) и `asr_model_missing` при скачанной модели — `save_asr` строит клиент до записи настроек и падает без движка | — |
 | 2026-12-06 | TASK-022c | Баг исправлен в `0f868f7`: настройки пишутся до сборки клиента, ошибка движка идёт в runtime, UI обновляет runtime, `dev:local` подхватывает staged-движок; автопроверки и ревью зелёные | `0f868f7` |
 | 2026-12-06 | TASK-022g | Создана задача: встроенный ORT 1.22 не грузится крейтом `ort 2.0.0-rc.15` (`graph_optimization_level is not valid`); решение — ORT 1.23.2 + `api-23` | `tasks/TASK-022g-ort-1.23.md` |
-| 2026-12-08 | TASK-025 | REVIEW: `AGENTS.md` 17 446 → 9 491 байт (−45,6 %); статус — в `ROADMAP-STATE.md`, команды — `package.json`/`docs/commands.md`, карта — `docs/project-map.md`; таблица переноса — в задаче | `docs/agent-context-pruning` |
+| 2026-12-08 | TASK-025 | REVIEW: `AGENTS.md` 17 446 → 9 555 байт (−45 %); статус — в `ROADMAP-STATE.md`, команды — `package.json`/`docs/commands.md`, карта — `docs/project-map.md`; таблица переноса — в задаче | `docs/agent-context-pruning` |
+| 2026-12-08 | TASK-025b | REVIEW: корневой `AGENTS.md` переведён на английский, 9 555 → 6 486 байт (−32 %); раздел `Language` — ответы пользователю и документы по-русски; ветка поверх 025 | `docs/agents-md-english` |
 
 ## TASK-022g — почему диаризация не работала со встроенным ORT
 
