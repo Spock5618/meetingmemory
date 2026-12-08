@@ -147,10 +147,11 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib real_engine_smoke -- --ign
 | TASK-025 | DONE | Разгрузка `AGENTS.md`: правила и указатели вместо статуса и дублей | `tasks/TASK-025-docs-agent-context-pruning.md` |
 | TASK-025b | DONE | Английский `AGENTS.md` и правило русского языка для ответов и документов | `tasks/TASK-025b-agents-md-english.md` |
 | TASK-026 | DONE | Обзор архитектуры под deep modules и скил `codebase-design`; первый кандидат — ASR; merge `f53f620` | `tasks/TASK-026-architecture-survey.md` |
+| TASK-027 | REVIEW | Один `Transcriber` для Распознавания речи: `LocalPipeline` и `Runtime` без конкретных ASR-клиентов | `tasks/TASK-027-asr-transcriber-seam.md` |
 
-Порядок: 025 → 025b → 026. Обе задачи не блокируют UX-очередь и релиз,
-берутся по запросу. После 026 задача на первый батч рефакторинга создаётся
-отдельно.
+Порядок: 025 → 025b → 026 → 027. Задачи не блокируют UX-очередь и релиз,
+берутся по запросу. После 026 первый батч рефакторинга оформлен отдельной
+задачей 027.
 
 ## Статусы
 
@@ -188,6 +189,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib real_engine_smoke -- --ign
 | 2026-12-08 | TASK-025b | DONE: влито в `main` поверх 025, CI на `main` зелёный | merge `70853e6` |
 | 2026-12-08 | TASK-026 | REVIEW: скил `codebase-design`, команда `/architecture-review`, отчёт `docs/architecture-review-2026-12-08.md`; 7 кандидатов, пользователь выбрал первым ASR; `npm run ci` зелёный | `docs/architecture-survey` |
 | 2026-12-08 | TASK-026 | DONE: влито в `main`; `npm run ci` на ветке зелёный (143 frontend-теста), продуктовый код не менялся | merge `f53f620` |
+| 2026-12-08 | TASK-027 | REVIEW: `Transcriber` + `LocalWhisperTranscriber`/`RemoteAsrTranscriber`; `LocalPipeline` и `Runtime` используют trait; cargo fmt/clippy/check/test и `npm run ci` зелёные (445 Rust-тестов); ждём ручную проверку Whisper | `bf6a273` |
 
 ## TASK-022g — почему диаризация не работала со встроенным ORT
 

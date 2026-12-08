@@ -4,6 +4,7 @@ mod config;
 mod error;
 pub mod local;
 mod probe;
+mod transcriber;
 mod wire;
 
 #[cfg(test)]
@@ -18,6 +19,9 @@ pub use config::{
 pub use error::{AsrError, AsrResult};
 pub use local::{CancelFlag, ENV_WHISPER, LocalAsrClient, LocalAsrConfig, LocalAsrError};
 pub use probe::{AsrProbe, ProbeModels};
+pub use transcriber::{
+    LocalWhisperTranscriber, RemoteAsrTranscriber, TranscribeError, Transcriber, from_clients,
+};
 
 use serde::{Deserialize, Serialize};
 
