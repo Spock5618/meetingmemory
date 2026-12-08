@@ -11,7 +11,7 @@ ADR фиксирует одно значимое техническое реше
 - устаревший ADR не удаляется и не переписывается задним числом: он остаётся
   историей, а актуальное решение — в новом документе или addendum'е.
 
-Файлы лежат в `docs/adr/` и нумеруются `NNNN-краткое-имя.md` (0001…0013).
+Файлы лежат в `docs/adr/` и нумеруются `NNNN-краткое-имя.md` (0001…0014).
 Номер не переиспользуется. Ссылки из кода, задач и других документов идут по
 номеру и имени файла, например `docs/adr/0002-identity-in-rust.md`.
 
@@ -21,7 +21,7 @@ ADR фиксирует одно значимое техническое реше
 
 Эпохи: 0001 — spike и выбор стека; 0002–0010 — перенос пайплайна и UI в Rust
 (TASK-011…TASK-019); 0011–0013 — настройки, поставка и локальный ASR
-(TASK-020…TASK-022c).
+(TASK-020…TASK-022c); 0014 — видимость новых голосов в «Людях» (UX-017).
 
 ## Индекс
 
@@ -40,8 +40,9 @@ ADR фиксирует одно значимое техническое реше
 | [0011](0011-settings-and-models.md) | Настройки, runtime и миграция моделей | Принято | TASK-020, TASK-020b | `settings` — источник истины, env — fallback; API-ключ только в OS keychain; `Runtime` в `RwLock`; consent для удалённого ASR; смена `active_model` — явная миграция с пересчётом профилей; ASR-модели через `GET /models` (metadata-only). | `src-tauri/src/settings/` (`input.rs`, `secret.rs`, `models.rs`), `runtime.rs`, `asr/probe.rs`, `identity/migration.rs` |
 | [0012](0012-packaging-runtime-assets.md) | Упаковка runtime-ресурсов, моделей и ffmpeg | Принято | TASK-022; TASK-022g (addendum) | Манифест `packaging/runtime-assets.json` с URL/размером/SHA-256; LGPL ffmpeg без GPL; бандл pyannote и WeSpeaker, альтернативные модели — по действию пользователя; пять платформ. Addendum заменил ORT 1.22/`api-22` на 1.23.2/`api-23`. | `runtime.rs`, `packaging/runtime-assets.json`, `scripts/` (`fetch-runtime-assets.mjs`, `build-ffmpeg.mjs`, `verify-runtime-assets.mjs`), `tauri.release.conf.json` |
 | [0013](0013-local-asr-engine.md) | Движок локального ASR (whisper.cpp) | Принято | TASK-022c | Выбран `externalBin` статического `whisper-cli` 1.9.6, а не FFI: корректные word timestamps есть только с 1.9.6; ведущая тишина компенсируется до выравнивания; модели Whisper — по явному действию; провенанс `asr_provider = "local-whisper"`. | `src-tauri/src/asr/` (`local.rs`, `catalog.rs`), `settings/models_download.rs`, `queue/pipeline.rs` |
+| [0014](0014-unmatched-cluster-gets-a-person.md) | Кластер без кандидата получает нового Человека | Принято | UX-017 | `needs_review` без кандидата при 30–120 с или низком качестве становится `new` без профиля; голос сразу виден в «Людях»; `needs_review` — только при кандидате, stale или чужой модели. | `src-tauri/src/identity/matching.rs`, `docs/core-identity.md` |
 
-Все 13 ADR в шапке явно фиксируют статус «принято»; других статусов
+Все 14 ADR в шапке явно фиксируют статус «принято»; других статусов
 («реализовано», «пересмотрено») в текстах нет. Наличие модуля в
 `src-tauri/src/` подтверждает реализацию, но не заменяет статус ADR.
 
@@ -58,7 +59,8 @@ Addendum'ы не переписывают исходный текст, поэт�
 
 - **Диаризация, эмбеддинги, пороги кластеров** — 0001, затем 0011 (каталог
   моделей и миграция `active_model`).
-- **Идентичность, матчинг, регистрация `spk_`** — 0002; контракт решений —
+- **Идентичность, матчинг, регистрация `spk_`** — 0002; кластер без
+  кандидата и видимость новых голосов — 0014; контракт решений —
   `docs/core-identity.md` §3.
 - **Выравнивание слов по репликам** — 0003; про word timestamps локального
   ASR и компенсацию тишины — 0013.
