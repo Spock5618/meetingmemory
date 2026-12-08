@@ -114,6 +114,19 @@ dev-dependency for the async ASR tests and is already part of the Tauri
 runtime. Their license metadata is recorded in `package-lock.json` and
 `src-tauri/Cargo.lock`.
 
+## Development-time agent skills
+
+`.opencode/skills/` contains agent skills adapted from
+[`mattpocock/skills`](https://github.com/mattpocock/skills) by Matt Pocock
+(MIT). They are development tooling and are not shipped in the application
+bundle. The required copyright and permission notice is reproduced in
+`.opencode/skills/legal/NOTICE.md`; adaptations are limited to file paths,
+repository conventions and trigger wording.
+
+| Component | Version / source | License | How it is used | Upstream / license link |
+|---|---|---|---|---|
+| Matt Pocock agent skills | `main` snapshot on 2026-12-08 | MIT | Grilling, domain modeling and agent-documentation skills for OpenCode | <https://github.com/mattpocock/skills> |
+
 ## Bundled runtime tools
 
 Release builds include an LGPL ffmpeg/ffprobe pair built from the pinned source

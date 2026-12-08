@@ -1,13 +1,18 @@
-# `core/identity`
+# `src/core/identity` — зарезервировано, кода нет
 
-Будущее место для чистых функций идентичности спикеров:
+Изначально здесь планировались чистые функции идентичности (`matchCluster`,
+`mergeClusters`/`splitCluster`, `unmatch`, `mergePeople`, `cosine`,
+`l2Normalize`, `weightedCentroid`, `assignWordsToTurns`).
 
-- `matchCluster`;
-- `mergeClusters` / `splitCluster`;
-- `unmatch`;
-- `mergePeople`;
-- вспомогательные `cosine`, `l2Normalize`, `weightedCentroid`,
-  `assignWordsToTurns`.
+По **ADR 0002** вся идентичность реализована в Rust:
 
-Контракт, типы, инварианты и коды ошибок — `docs/core-identity.md`.
-Реализация появится в TASK-011; в TASK-004 каталог остаётся заглушкой.
+- матчинг — `src-tauri/src/identity/matching.rs`;
+- реестр и применение диаризации — `src-tauri/src/identity/registry.rs`,
+  `apply.rs`;
+- ручные решения и люди — `src-tauri/src/identity/manual.rs`, `people.rs`;
+- merge/split/unmatch кластеров — `src-tauri/src/identity/clusters.rs`;
+- выравнивание слов — `src-tauri/src/align/`.
+
+Контракт, типы, инварианты и коды ошибок — `docs/core-identity.md` и
+`docs/speaker-identity.md`. Реализацию в TS не добавлять: это раздвоит
+правила идентичности.
