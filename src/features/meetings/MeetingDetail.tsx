@@ -2,11 +2,12 @@ import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { useAppStore } from "@/stores/useAppStore";
 
 import { AudioPlayer } from "./AudioPlayer";
 import { DeleteMeetingDialog } from "./DeleteMeetingDialog";
 import { ReprocessMeetingDialog } from "./ReprocessMeetingDialog";
-import { SpeakerReview } from "./SpeakerReview";
+import { SpeakerSummary } from "./SpeakerSummary";
 import { TranscriptList } from "./TranscriptList";
 import { chooseExportDirectory } from "./api";
 import { formatDate, formatDuration } from "./format";
@@ -36,47 +37,18 @@ export function MeetingDetail() {
   const loadDeletionInfo = useMeetingsStore((state) => state.loadDeletionInfo);
   const detailCollapsed = useMeetingsStore((state) => state.detailCollapsed);
   const setError = useMeetingsStore((state) => state.setError);
-  const speakerBusy = useMeetingsStore((state) => state.speakerBusy);
-  const assignSpeaker = useMeetingsStore((state) => state.assignSpeaker);
-  const createSpeakerPerson = useMeetingsStore(
-    (state) => state.createSpeakerPerson,
-  );
-  const renameSpeakerPerson = useMeetingsStore(
-    (state) => state.renameSpeakerPerson,
-  );
-  const markSpeakerUnknown = useMeetingsStore(
-    (state) => state.markSpeakerUnknown,
-  );
-  const addSpeakerProfile = useMeetingsStore(
-    (state) => state.addSpeakerProfile,
-  );
-  const mergeSpeakers = useMeetingsStore((state) => state.mergeSpeakers);
-  const splitSpeaker = useMeetingsStore((state) => state.splitSpeaker);
-  const unmatchSpeaker = useMeetingsStore((state) => state.unmatchSpeaker);
-  const diarizerConfigured = useMeetingsStore(
-    (state) => state.runtime?.diarizerConfigured ?? false,
-  );
+  const setView = useAppStore((state) => state.setView);
   const audioRef = useRef<HTMLAudioElement>(null);
-  const [profileNotice, setProfileNotice] = useState<{
-    meetingId: string;
-    archived: boolean;
-  } | null>(null);
   const [position, setPosition] = useState<{
     meetingId: string | undefined;
     ms: number;
   }>({ meetingId: undefined, ms: -1 });
-  const [clip, setClip] = useState<{
-    key: string | null;
-    endMs: number | null;
-  }>({ key: null, endMs: null });
   const [reprocessFor, setReprocessFor] = useState<string | null>(null);
   const [deleteFor, setDeleteFor] = useState<string | null>(null);
   const [deleteInfo, setDeleteInfo] = useState<MeetingDeletionInfo | null>(null);
   const [deleteInfoLoading, setDeleteInfoLoading] = useState(false);
 
   const meetingId = detail?.meeting.id;
-  const clipKey = `${meetingId ?? ""}:${audioUrl ?? ""}`;
-  const clipEndMs = clip.key === clipKey ? clip.endMs : null;
   const currentMs = position.meetingId === meetingId ? position.ms : -1;
   const setCurrentMs = (ms: number) => setPosition({ meetingId, ms });
 
@@ -112,6 +84,7 @@ export function MeetingDetail() {
   const canReprocess =
     !job?.active && (meeting.status === "ready" || meeting.status === "failed");
   const deleteBusy = Boolean(job?.active) || meeting.status === "processing";
+  const summaryReady = meeting.status === "ready" && !job?.active;
   const exportHintId = "meeting-export-hint";
   const percent = job ? progressPercent(job.progress) : 0;
   const activeIndex = segments.findIndex(
@@ -119,7 +92,6 @@ export function MeetingDetail() {
   );
 
   const playFrom = (positionMs: number) => {
-    setClip({ key: clipKey, endMs: null });
     setCurrentMs(positionMs);
     const audio = audioRef.current;
     if (!audio) {
@@ -132,36 +104,8 @@ export function MeetingDetail() {
     }
   };
 
-  const playExcerpt = (startMs: number, endMs: number) => {
-    setClip({ key: clipKey, endMs });
-    setCurrentMs(startMs);
-    const audio = audioRef.current;
-    if (!audio) {
-      return;
-    }
-    audio.currentTime = startMs / 1000;
-    const result = audio.play();
-    if (result) {
-      void result.catch(() => undefined);
-    }
-  };
-
   const handleTimeUpdate = (positionMs: number) => {
     setCurrentMs(positionMs);
-    if (clipEndMs !== null && positionMs >= clipEndMs) {
-      audioRef.current?.pause();
-      setClip({ key: clipKey, endMs: null });
-    }
-  };
-
-  const handleAddProfile = async (localLabel: string) => {
-    const result = await addSpeakerProfile(localLabel);
-    if (result) {
-      setProfileNotice({
-        meetingId: result.detail.meeting.id,
-        archived: result.archivedProfileId !== null,
-      });
-    }
   };
 
   const handleReprocess = async () => {
@@ -344,42 +288,11 @@ export function MeetingDetail() {
         </details>
       ) : null}
 
-      <SpeakerReview
-        key={meeting.id}
-        meetingId={meeting.id}
-        speakers={speakers}
-        audioAvailable={Boolean(audioUrl)}
-        diarizerConfigured={diarizerConfigured}
-        busyLabel={speakerBusy}
-        blocked={
-          job?.status === "pending" ||
-          job?.status === "running" ||
-          speakerBusy !== null
-        }
-        onAssign={(localLabel, personId) =>
-          void assignSpeaker(localLabel, personId)
-        }
-        onCreate={(localLabel, name) =>
-          void createSpeakerPerson(localLabel, name)
-        }
-        onRename={(localLabel, name) =>
-          void renameSpeakerPerson(localLabel, name)
-        }
-        onUnknown={(localLabel) => void markSpeakerUnknown(localLabel)}
-        onAddProfile={(localLabel) => void handleAddProfile(localLabel)}
-        onPlayExcerpt={playExcerpt}
-        onMerge={(localLabels) => mergeSpeakers(localLabels)}
-        onSplit={(localLabel, ranges) => splitSpeaker(localLabel, ranges)}
-        onUnmatch={(localLabel) => unmatchSpeaker(localLabel)}
-      />
-
-      {profileNotice && profileNotice.meetingId === meeting.id ? (
-        <p className="text-sm" role="status">
-          {t("speakerReview.addProfileSuccess")}
-          {profileNotice.archived
-            ? ` ${t("speakerReview.addProfileArchived")}`
-            : ""}
-        </p>
+      {summaryReady ? (
+        <SpeakerSummary
+          speakers={speakers}
+          onOpenPeople={() => setView("people")}
+        />
       ) : null}
 
       <section className="flex flex-col gap-3">
