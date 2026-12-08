@@ -1,8 +1,22 @@
 # AGENTS.md — MeetingMemory
 
+## Навигация
+
+Полная карта проекта — `docs/project-map.md`: структура репозитория, модули
+frontend и Rust, поток обработки записи, схема БД, команды, подводные камни и
+чеклист «с чего начать». Читай её перед первой задачей в новом чате, чтобы не
+исследовать проект заново.
+
+Дополнительно: `GLOSSARY.md` — язык предметной области (канонические
+термины), `docs/agents/domain.md` — как читать глоссарий и ADR;
+`docs/commands.md` — Tauri-команды, DTO и коды ошибок; `docs/adr/README.md` —
+индекс архитектурных решений; `tasks/TEMPLATE.md` — шаблон файла задачи;
+`src/AGENTS.md` и `src-tauri/AGENTS.md` — правила для соответствующей части
+кода.
+
 ## Что это
 
-Десктоп-приложение: запись созвона → структурированный транскрипт с
+Десктоп-приложение: импорт записи созвона → структурированный транскрипт с
 устойчивыми личностями спикеров. Полный план — `PROJECT.md`.
 
 ## Главный принцип
@@ -12,7 +26,8 @@
 
 Поэтому:
 - диаризация и эмбеддинги — локальные и наши;
-- ASR — заменяемый чёрный ящик (OpenAI-совместимый API);
+- ASR — заменяемый чёрный ящик: по умолчанию локальный Whisper
+  (`whisper-cli`), альтернатива — OpenAI-совместимый API;
 - анализ (саммари, решения) — не в MVP, данные отдаются агентам.
 
 ## Стек
@@ -71,6 +86,19 @@ primary-агент `roadmap-orchestrator` ведёт задачи по одно�
 запускает CI и коммитит. `DONE` ставится только после ручной проверки
 пользователем. Агенты лежат в `.opencode/agents/`.
 
+## Скилы агента
+
+Скилы — `.opencode/skills/`; происхождение и лицензия —
+`.opencode/skills/legal/NOTICE.md`. Входные точки:
+
+- `/grill` — интервью по плану или решению, без документов.
+- `/grill-with-docs` — интервью, которое по ходу пишет `GLOSSARY.md` и ADR.
+- `/handoff` — сжатый handoff для следующего чата.
+- «не понял», «wait what» — скил `wait-what` переобъясняет по глоссарию.
+
+`grilling` — движок интервью; `domain-modeling` и `writing-for-agents`
+подхватываются при правке глоссария, ADR, `AGENTS.md` или скилов.
+
 ## Безопасность и утечки
 
 В git **не попадают**:
@@ -116,7 +144,7 @@ npm run assets:verify   # манифест runtime-ресурсов, staged-фа
 npm run assets:fetch -- --target <triple>  # скачать/собрать runtime-ресурсы
 npm run assets:clean    # удалить staging-ресурсы и кэши
 npm run version:check   # SemVer в package.json/Cargo.toml/tauri.conf.json и тег
-npm run ci              # lint + typecheck + test + i18n + version + build
+npm run ci              # lint + typecheck + test + i18n + version + assets + build
 npm run tauri dev       # запуск окна MeetingMemory
 cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
 cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
@@ -130,7 +158,8 @@ CI — `.github/workflows/ci.yml` (GitHub Actions): запускается на 
 (fmt/clippy/check/test, Linux CI ставит `ffmpeg`), `tauri-build` (Linux,
 `--no-bundle`) и `platform-check` (Windows/macOS, `cargo check`). Права
 workflow — только `contents: read`, секретов нет.
-Локальный frontend-набор совпадает с CI: `npm run ci`.
+Job `frontend` в CI повторяет шаги `npm run ci`, но без `version:check`;
+поэтому перед коммитом запускай локально `npm run ci` целиком.
 
 Релиз — `.github/workflows/release.yml`: только тег `v*` или ручной запуск,
 job `verify` (полный CI) и job `publish` (Windows x64, Linux x64, macOS
@@ -144,6 +173,10 @@ arm64/x64). `tauri-action` создаёт draft-релиз с подписанн
 `ffprobe` для импорта/тестов audio. Тесты frontend работают без Tauri.
 
 ## Текущая задача
+
+Инженерные доработки вне UX-очереди (по запросу, не блокируют UX):
+`tasks/TASK-025-docs-agent-context-pruning.md` — разгрузка `AGENTS.md`;
+`tasks/TASK-026-architecture-survey.md` — обзор архитектуры под deep modules.
 
 TASK-012 — IMPL: выравнивание слов по turn'ам — DONE. Задание —
 `tasks/TASK-012-word-alignment.md`.

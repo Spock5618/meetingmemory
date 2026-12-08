@@ -5,7 +5,7 @@
 | Файл | Что описывает | Кто использует |
 |---|---|---|
 | `transcript.schema.json` | экспорт одной встречи (`transcript.json`) | агенты пользователя, внешние инструменты, Markdown-рендер |
-| `registry.schema.json` | локальный реестр: люди, профили, кластеры встреч, история связей | `core/identity`, SQLite-репозитории, backup/export, UI |
+| `registry.schema.json` | локальный реестр: люди, профили, кластеры встреч, история связей | Rust-модуль `src-tauri/src/identity/`, SQLite-репозитории, backup/export, UI |
 
 `meeting.schema.json` в v1 **не нужен**: отдельного артефакта встречи нет.
 Метаданные встречи живут в `registry.meetings` и в `transcript.meeting`, а
@@ -44,8 +44,8 @@ python3 -m jsonschema \
   docs/schemas/registry.schema.json
 ```
 
-`python3 -m jsonschema` выводит deprecation warning; в CI (TASK-005) лучше
-поставить `check-jsonschema`:
+`python3 -m jsonschema` выводит deprecation warning; вместо него удобнее
+`check-jsonschema`. CI сейчас схемы не валидирует — это ручная проверка:
 
 ```bash
 pip install check-jsonschema
@@ -58,8 +58,9 @@ check-jsonschema --schemafile docs/schemas/registry.schema.json \
 ## Инварианты вне JSON Schema
 
 JSON Schema не умеет сравнивать поля между собой и проверять ссылочную
-целостность. Эти правила обязательны и проверяются в `core/identity` и
-репозиториях (а для `transcript.json` — в тестах экспорта):
+целостность. Эти правила обязательны и проверяются в Rust-модуле
+`src-tauri/src/identity/` и репозиториях `src-tauri/src/db/` (а для
+`transcript.json` — в тестах экспорта):
 
 1. `transcript.speakers[].person_id` равен `transcript.speakers[].id`
    (устаревший псевдоним; в v2 удаляется).
@@ -97,10 +98,15 @@ JSON Schema не умеет сравнивать поля между собой 
 слов и отсутствие `superseded`. Схема проверяет форму; ссылочная целостность —
 эти тесты.
 
-## Генерация zod-схем
+## Генерация zod-схем — не реализована
 
-В TASK-004 схемы переносятся в `src/core/schemas/` через
-`json-schema-to-zod` (или `json-schema-to-typescript` для типов). После
-генерации вручную добавляются `superRefine` для пунктов 1–15 выше. Схемы
-намеренно не используют внешние `$ref`, чтобы генератор не тянул сеть и
-дополнительные файлы.
+Исходный план TASK-004 предполагал перенести схемы в `src/core/schemas/`
+через `json-schema-to-zod` (или `json-schema-to-typescript` для типов) и
+добавить `superRefine` для пунктов 1–15. По ADR 0002 идентичность живёт в
+Rust, поэтому `src/core/` остаётся зарезервированным каталогом без кода:
+источник истины — JSON Schema здесь и Rust-типы/тесты, а не zod.
+
+Если генерация понадобится (например, для внешних TypeScript-потребителей
+экспорта), её нужно оформить отдельной задачей и не превращать `src/core` во
+вторую реализацию инвариантов. Схемы намеренно не используют внешние `$ref`,
+чтобы генератор не тянул сеть и дополнительные файлы.
