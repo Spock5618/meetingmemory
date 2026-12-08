@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 
+import { speakerDisplayName } from "./display";
 import type { SpeakerView } from "./types";
 
 interface MergeSpeakersDialogProps {
@@ -59,7 +60,7 @@ export function MergeSpeakersDialog({
         <ul className="flex flex-col gap-1 text-sm">
           {chosen.map((speaker) => (
             <li key={speaker.localLabel}>
-              {speaker.name ?? speaker.localLabel} · {speaker.localLabel}
+              {speakerDisplayName(speaker)} · {speaker.localLabel}
             </li>
           ))}
         </ul>

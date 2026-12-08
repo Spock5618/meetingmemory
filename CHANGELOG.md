@@ -9,6 +9,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Naming through the People directory (UX-002): a person's name is edited in
+  the directory card, not in a meeting review. When the person already appears
+  in recordings, the save asks whether to show the new name everywhere, only in
+  new recordings, or cancel. The additive
+  `meeting_person_name_hidden(meeting_id, person_id, hidden_at)` table stores
+  per-meeting visibility, so split/merge and reprocessing keep it; merging
+  people moves the rows, deleting a person removes them, and deleting a meeting
+  cascades. Hidden names show the stable `spk_XXXX` in the meeting card,
+  transcript and export (`name: null` in JSON, `spk_XXXX` in Markdown) without
+  changing the export schema. The person card now lists up to three playable
+  excerpts per cluster from every recording, keeps the text when audio is gone,
+  and offers "Show the name in all recordings" to undo an earlier refusal.
+
 - Reprocess and delete meeting (UX-009): a meeting can be queued again with
   the current ASR, diarization and identity settings; old segments, speaker
   clusters (including superseded rows) and jobs are reset in one transaction,

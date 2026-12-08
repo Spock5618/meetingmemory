@@ -91,6 +91,8 @@ export interface SpeakerView {
   personId: string | null;
   profileId: string | null;
   name: string | null;
+  /** The directory name is hidden in this meeting; show `personId` instead. */
+  nameHidden: boolean;
   status: SpeakerStatus;
   confidence: number | null;
   margin: number | null;

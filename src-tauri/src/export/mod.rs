@@ -25,6 +25,7 @@ use crate::db::meetings::MeetingsRepo;
 use crate::db::models::{
     Candidate, EmbeddingModel, Meeting, MeetingSpeaker, MeetingStatus, Person, SpeakerStatus,
 };
+use crate::db::name_visibility::NameVisibilityRepo;
 use crate::db::people::PeopleRepo;
 use crate::db::segments::SegmentsRepo;
 use crate::db::settings::SettingsRepo;
@@ -110,7 +111,8 @@ fn build_export_with_conn(
     });
 
     let generator = build_generator(conn, &meeting, &clusters)?;
-    let speakers = build_speakers(conn, &clusters)?;
+    let hidden_people = NameVisibilityRepo::hidden_person_ids_for_meeting(conn, meeting_id)?;
+    let speakers = build_speakers(conn, &clusters, &hidden_people)?;
     let segments = build_segments(conn, meeting_id, &speakers)?;
 
     Ok(TranscriptExport {
@@ -215,6 +217,7 @@ fn build_meeting(meeting: &Meeting) -> MeetingExport {
 fn build_speakers(
     conn: &Connection,
     clusters: &[MeetingSpeaker],
+    hidden_people: &std::collections::BTreeSet<String>,
 ) -> ExportResult<Vec<SpeakerExport>> {
     if clusters.len() > MAX_SPEAKERS {
         return Err(ExportError::Inconsistent("too many speakers"));
@@ -232,12 +235,22 @@ fn build_speakers(
             Some(person_id) => Some(load_person(conn, person_id)?),
             None => None,
         };
-        speakers.push(build_speaker(cluster, person.as_ref())?);
+        // A hidden name is exported as `name: null`; the stable person and
+        // cluster IDs keep the contract usable for agents.
+        let hide_name = cluster
+            .person_id
+            .as_deref()
+            .is_some_and(|person_id| hidden_people.contains(person_id));
+        speakers.push(build_speaker(cluster, person.as_ref(), hide_name)?);
     }
     Ok(speakers)
 }
 
-fn build_speaker(cluster: &MeetingSpeaker, person: Option<&Person>) -> ExportResult<SpeakerExport> {
+fn build_speaker(
+    cluster: &MeetingSpeaker,
+    person: Option<&Person>,
+    hide_name: bool,
+) -> ExportResult<SpeakerExport> {
     let linked_status = matches!(
         cluster.status,
         SpeakerStatus::Auto | SpeakerStatus::Confirmed | SpeakerStatus::New
@@ -318,7 +331,7 @@ fn build_speaker(cluster: &MeetingSpeaker, person: Option<&Person>) -> ExportRes
         }
     };
 
-    let name = if id.is_some() {
+    let name = if id.is_some() && !hide_name {
         person
             .and_then(|person| person.display_name.as_deref())
             .map(|value| truncate(value.trim(), MAX_NAME_CHARS))

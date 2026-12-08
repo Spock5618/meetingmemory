@@ -22,6 +22,7 @@ use crate::db::models::{
     EmbeddingModel, IdentitySettings, Job, JobStatus, Meeting, MeetingSpeaker, MeetingStatus,
     ProfileStatus, VoiceProfile,
 };
+use crate::db::name_visibility::NameVisibilityRepo;
 use crate::db::people::PeopleRepo;
 use crate::db::profiles::VoiceProfilesRepo;
 use crate::db::segments::SegmentsRepo;
@@ -33,7 +34,7 @@ use crate::identity::clusters;
 use crate::identity::manual;
 use crate::identity::math::cosine;
 use crate::identity::migration;
-use crate::identity::people::{self as people_directory, PersonUpdate};
+use crate::identity::people::{self as people_directory, NameScope, PersonUpdate};
 use crate::queue;
 use crate::retention::{self, RetentionSettings};
 use crate::runtime::Runtime;
@@ -44,14 +45,14 @@ use crate::settings::{
 
 use super::dto::{
     AddSpeakerProfileResult, AsrModelOptionView, AsrModelsView, AsrProbeInput, AsrSettingsView,
-    CandidateView, CleanupView, ClusterEditResult, DeleteMeetingResult, DeletionPersonView,
-    DiagnosticsView, ExcerptView, ExportResult, IdentitySettingsView, JobView, MeetingDeletionInfo,
-    MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult, ModelMigrationPreview,
-    ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView, PersonDetail,
-    PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput, PersonView,
-    ProfileAddStatus, ProfileEligibility, ReprocessResult, RetentionApplyReport, RetentionPreview,
-    RetentionSettingsView, RuntimeStatus, SegmentView, SettingsView, SpeakerView, TimeRangeInput,
-    TurnView, VoiceProfileView,
+    CandidateView, CleanupView, ClipView, ClusterEditResult, DeleteMeetingResult,
+    DeletionPersonView, DiagnosticsView, ExcerptView, ExportResult, IdentitySettingsView, JobView,
+    MeetingDeletionInfo, MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult,
+    ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView,
+    PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
+    PersonView, ProfileAddStatus, ProfileEligibility, ReprocessResult, RetentionApplyReport,
+    RetentionPreview, RetentionSettingsView, RuntimeStatus, SegmentView, SettingsView, SpeakerView,
+    TimeRangeInput, TurnView, VoiceProfileView,
 };
 use super::error::{UiError, UiErrorCode};
 
@@ -290,6 +291,10 @@ pub fn update_person(
         aliases: input.aliases,
         notes: input.notes,
         color: input.color,
+        name_scope: input.name_scope.map(|scope| match scope {
+            super::dto::NameScopeInput::All => NameScope::All,
+            super::dto::NameScopeInput::Future => NameScope::Future,
+        }),
     };
     people_directory::update_person(db, person_id, &update, now).map_err(UiError::from_identity)?;
     get_person(db, person_id)
@@ -349,6 +354,8 @@ fn build_person_detail(
         profiles,
         appearances,
     } = data;
+    let person_id = person.id.clone();
+    let hidden_meetings = NameVisibilityRepo::count(conn, &person_id)?;
 
     let mut profile_views = Vec::with_capacity(profiles.len());
     for profile in profiles {
@@ -372,24 +379,31 @@ fn build_person_detail(
         });
     }
 
-    let meetings = appearances
-        .into_iter()
-        .map(|appearance| PersonMeetingView {
+    let mut meetings = Vec::with_capacity(appearances.len());
+    for appearance in appearances {
+        let name_hidden = NameVisibilityRepo::is_hidden(conn, &appearance.meeting.id, &person_id)?;
+        let audio_available = appearance.meeting.audio_path.is_some();
+        let segments = SegmentsRepo::list_by_meeting(conn, &appearance.meeting.id)?;
+        let clusters = appearance
+            .clusters
+            .into_iter()
+            .map(|cluster| PersonClusterView {
+                local_label: cluster.local_label.clone(),
+                status: cluster.status,
+                speech_ms: cluster.speech_ms,
+                confidence: cluster.confidence,
+                clips: clips_for_cluster(&segments, &cluster),
+            })
+            .collect();
+        meetings.push(PersonMeetingView {
             meeting_id: appearance.meeting.id,
             title: appearance.meeting.title,
             started_at: appearance.meeting.started_at,
-            clusters: appearance
-                .clusters
-                .into_iter()
-                .map(|cluster| PersonClusterView {
-                    local_label: cluster.local_label,
-                    status: cluster.status,
-                    speech_ms: cluster.speech_ms,
-                    confidence: cluster.confidence,
-                })
-                .collect(),
-        })
-        .collect();
+            name_hidden,
+            audio_available,
+            clusters,
+        });
+    }
 
     Ok(PersonDetail {
         person: PersonView {
@@ -402,7 +416,71 @@ fn build_person_detail(
         },
         profiles: profile_views,
         meetings,
+        hidden_meetings,
     })
+}
+
+const CLIP_MAX_MS: i64 = 8_000;
+const CLIPS_PER_CLUSTER: usize = 3;
+
+/// Up to three playable segments of a cluster, longest text first. When the
+/// cluster has no transcribed segments, its longest turn is returned without
+/// text so the user can still listen.
+fn clips_for_cluster(
+    segments: &[crate::db::models::Segment],
+    cluster: &MeetingSpeaker,
+) -> Vec<ClipView> {
+    let mut candidates: Vec<&crate::db::models::Segment> = segments
+        .iter()
+        .filter(|segment| {
+            segment.local_label == cluster.local_label && !segment.text.trim().is_empty()
+        })
+        .collect();
+    candidates.sort_by(|left, right| {
+        right
+            .text
+            .chars()
+            .count()
+            .cmp(&left.text.chars().count())
+            .then_with(|| left.start_ms.cmp(&right.start_ms))
+    });
+
+    let mut clips = Vec::new();
+    let mut ranges = BTreeSet::new();
+    for segment in candidates {
+        if clips.len() >= CLIPS_PER_CLUSTER {
+            break;
+        }
+        let start_ms = segment.start_ms;
+        let end_ms = segment.end_ms.min(start_ms + CLIP_MAX_MS);
+        if !ranges.insert((start_ms, end_ms)) {
+            continue;
+        }
+        clips.push(ClipView {
+            start_ms,
+            end_ms,
+            text: Some(segment.text.clone()),
+        });
+    }
+
+    if clips.is_empty()
+        && let Some(turn) = cluster.turns.iter().max_by(|left, right| {
+            let left_len = left.end_ms - left.start_ms;
+            let right_len = right.end_ms - right.start_ms;
+            left_len
+                .cmp(&right_len)
+                .then_with(|| right.start_ms.cmp(&left.start_ms))
+        })
+    {
+        clips.push(ClipView {
+            start_ms: turn.start_ms,
+            end_ms: turn.end_ms.min(turn.start_ms + CLIP_MAX_MS),
+            text: None,
+        });
+    }
+
+    clips.sort_by_key(|clip| clip.start_ms);
+    clips
 }
 
 fn build_meeting_detail(
@@ -427,6 +505,7 @@ fn build_meeting_detail(
 
     let mut speakers = Vec::new();
     let mut speaker_links: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
+    let hidden_people = NameVisibilityRepo::hidden_person_ids_for_meeting(conn, meeting_id)?;
     for cluster in clusters {
         let person = match cluster.person_id.as_deref() {
             Some(person_id) => PeopleRepo::get(conn, person_id)?,
@@ -435,10 +514,17 @@ fn build_meeting_detail(
         let name = person
             .as_ref()
             .and_then(|person| person.display_name.clone());
+        let name_hidden = cluster
+            .person_id
+            .as_deref()
+            .is_some_and(|person_id| hidden_people.contains(person_id));
         let color = person.as_ref().and_then(|person| person.color.clone());
         speaker_links.insert(
             cluster.local_label.clone(),
-            (cluster.person_id.clone(), name.clone()),
+            (
+                cluster.person_id.clone(),
+                if name_hidden { None } else { name.clone() },
+            ),
         );
 
         let mut candidates = Vec::new();
@@ -469,6 +555,7 @@ fn build_meeting_detail(
             person_id: cluster.person_id,
             profile_id: cluster.profile_id,
             name,
+            name_hidden,
             status: cluster.status,
             confidence: cluster.confidence,
             margin: cluster.margin,

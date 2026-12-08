@@ -12,6 +12,7 @@ use crate::db::models::{
     Candidate, EmbeddingModel, JobStatus, LinkSource, MeetingStatus, ProfileStatus, SpeakerStatus,
     TimeRange, Word,
 };
+use crate::db::name_visibility::NameVisibilityRepo;
 use crate::db::people::{NewPerson, PeopleRepo};
 use crate::db::profiles::{NewVoiceProfile, VoiceProfilesRepo};
 use crate::db::segments::{NewSegment, SegmentsRepo};
@@ -375,6 +376,25 @@ fn json_matches_the_v1_shape_and_has_no_extra_fields() {
     assert!(segments[0]["words"][1]["confidence"].is_null());
     assert_eq!(segments[1]["speaker_id"], Value::Null);
     assert_eq!(segments[1]["words"], serde_json::json!([]));
+}
+
+#[test]
+fn hidden_name_exports_null_and_markdown_uses_the_stable_id() {
+    let fixture = ready_fixture();
+    fixture
+        .db
+        .with_conn(|conn| NameVisibilityRepo::hide_in_all_meetings(conn, &fixture.person_a, AT))
+        .expect("hide name");
+
+    let transcript = export(&fixture);
+    let value = as_value(&transcript);
+    assert_eq!(value["speakers"][0]["id"], fixture.person_a);
+    assert_eq!(value["speakers"][0]["person_id"], fixture.person_a);
+    assert!(value["speakers"][0]["name"].is_null());
+
+    let markdown = render_markdown(&transcript, ExportLocale::En);
+    assert!(markdown.contains(&format!("`{}`", fixture.person_a)));
+    assert!(!markdown.contains("Person A"));
 }
 
 #[test]

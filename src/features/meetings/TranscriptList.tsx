@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 
+import { segmentSpeakerName } from "./display";
 import { formatTimestamp } from "./format";
 import type { SegmentView } from "./types";
 
@@ -20,7 +21,7 @@ export function TranscriptList({
     <ol className="flex flex-col gap-1" aria-label={t("meetings.transcript")}>
       {segments.map((segment, index) => {
         const active = index === activeIndex;
-        const speaker = segment.speakerName ?? segment.localLabel;
+        const speaker = segmentSpeakerName(segment);
         return (
           <li key={`${segment.startMs}-${segment.endMs}-${index}`}>
             <button

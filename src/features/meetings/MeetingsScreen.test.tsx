@@ -101,6 +101,7 @@ function speakerView(overrides: Partial<SpeakerView> = {}): SpeakerView {
     personId: null,
     profileId: null,
     name: null,
+    nameHidden: false,
     status: "needs_review",
     confidence: 0.75,
     margin: 0.15,
@@ -149,6 +150,44 @@ beforeEach(async () => {
 });
 
 describe("MeetingsScreen", () => {
+  it("shows the stable speaker id when the name is hidden", async () => {
+    const item = meetingItem();
+    const detail = detailFor(item, {
+      speakers: [
+        speakerView({
+          personId: "spk_0001",
+          profileId: "vp_0001",
+          name: "Person A",
+          nameHidden: true,
+          status: "confirmed",
+        }),
+      ],
+      segments: [
+        {
+          startMs: 0,
+          endMs: 1_000,
+          localLabel: "SPK_00",
+          speakerId: "spk_0001",
+          speakerName: null,
+          text: "Synthetic line.",
+        },
+      ],
+    });
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [item],
+      get_meeting: () => detail,
+      meeting_audio_source: () => null,
+    });
+
+    render(<MeetingsScreen />);
+
+    expect(await screen.findByText("Synthetic line.")).toBeInTheDocument();
+    expect(screen.getAllByText("spk_0001").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Person A")).not.toBeInTheDocument();
+  });
+
   it("imports a recording, starts processing, and selects it", async () => {
     const user = userEvent.setup();
     const item = meetingItem({ status: "imported" });
@@ -254,6 +293,7 @@ describe("MeetingsScreen", () => {
           personId: "spk_0001",
           profileId: "vp_0001",
           name: "Person A",
+          nameHidden: false,
           status: "confirmed",
           confidence: 0.9,
           margin: null,

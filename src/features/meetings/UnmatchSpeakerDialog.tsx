@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 
+import { speakerDisplayName } from "./display";
 import type { SpeakerView } from "./types";
 
 interface UnmatchSpeakerDialogProps {
@@ -49,7 +50,7 @@ export function UnmatchSpeakerDialog({
       >
         <h2 id="unmatch-speaker-title" className="text-lg font-semibold">
           {t("speakerReview.unmatchTitle", {
-            name: speaker.name ?? speaker.localLabel,
+            name: speakerDisplayName(speaker),
           })}
         </h2>
         <p className="text-sm text-muted-foreground">
