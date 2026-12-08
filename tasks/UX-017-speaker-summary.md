@@ -69,7 +69,7 @@ Type: UX/IMPL — только frontend, Rust и схема БД не меняю
 - [x] RU/EN i18n синхронны, `npm run i18n:check` зелёный.
 - [x] `npm run ci` зелёный.
 - [ ] Ручная проверка в живом приложении.
-- [ ] DCO-коммит (`git commit -s`), ветка `ux/speaker-summary`.
+- [x] DCO-коммит (`git commit -s`), ветка `ux/speaker-summary`: `09450fc`.
 
 ## Проверка
 
@@ -116,7 +116,7 @@ useMeetingsStore.ts, src/features/meetings/MeetingsScreen.test.tsx.
   новые прямые тесты `SpeakerReview.test.tsx`.
 - Автопроверки зелёные: `npm run ci` (142 frontend-теста, lint, typecheck,
   i18n 542 ключа, version, assets, build).
-- Осталось: ручная проверка пользователем и DCO-коммит.
+- Осталось: ручная проверка пользователем.
 - Ограничение: `SpeakerReview` и действия стора оставлены для UX-004, но
   недостижимы из карточки; **Кластеры** `needs_review`, которых нет в
   «Людях», пока назначить негде.
