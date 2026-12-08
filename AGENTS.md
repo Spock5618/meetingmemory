@@ -1,132 +1,139 @@
 # AGENTS.md — MeetingMemory
 
-Единственная точка входа для нового чата: всегда применимые правила и
-указатели. Карта проекта — `docs/project-map.md`, статус задач —
-`tasks/ROADMAP-STATE.md`, язык домена — `GLOSSARY.md`.
+Single entry point for a new chat: always-on rules and pointers. Project map —
+`docs/project-map.md`, task status and queue — `tasks/ROADMAP-STATE.md`, domain
+language — `GLOSSARY.md`.
 
-## Навигация
+## Language
 
-- **Карта проекта** — `docs/project-map.md`: структура, стек, модули,
-  пайплайн, схема БД, подводные камни; перед первой задачей в новом чате.
-- **Статус и очередь** — `tasks/ROADMAP-STATE.md`: что закрыто, что дальше,
-  ветки, коммиты, ручные проверки; единственный источник статуса задач.
-- **Задание** — `tasks/`: свой файл, его DoD и раздел «Проверка»; шаблон —
-  `tasks/TEMPLATE.md`, журнал UX-замечаний — `tasks/UX-000-feedback-log.md`.
-- **План продукта** — `PROJECT.md`: архитектура, данные, roadmap; перед
-  задачей и при проектировании.
-- **Решения** — `docs/adr/README.md`: индекс и карта «какой ADR читать для
-  какой темы».
-- **Язык** — `GLOSSARY.md` и `docs/agents/domain.md`: канонические термины,
-  `_Avoid_`-синонимы, правила работы с глоссарием и ADR.
-- **Команды и IPC** — `docs/commands.md`: Tauri-команды, DTO, коды ошибок;
-  npm-скрипты — `package.json`, Rust-проверки — `src-tauri/AGENTS.md`.
-- **Правила части кода** — `src/AGENTS.md` (frontend) и `src-tauri/AGENTS.md`
-  (Rust): перед правкой этой части.
-- **Вклад** — `CONTRIBUTING.md`: стиль, тесты, DCO; перед коммитом.
+- Reply to the user and write repository documents in Russian; `docs/`,
+  `tasks/`, `GLOSSARY.md` and `PROJECT.md` stay Russian.
+- Canonical domain terms are the Russian ones from `GLOSSARY.md`; use them in
+  tasks, plans, tests and UI strings, and check the `_Avoid_` synonyms.
+- This file is English on purpose: it loads into every chat, and English costs
+  roughly half the tokens of the same Russian text.
 
-## Что это
+## Navigation
 
-Десктоп-приложение: импорт записи созвона → структурированный транскрипт с
-устойчивыми личностями спикеров.
+- **Project map** — `docs/project-map.md`: structure, stack, modules, pipeline,
+  database schema, pitfalls; before the first task in a new chat.
+- **Status and queue** — `tasks/ROADMAP-STATE.md`: what is closed, what is next,
+  branches, commits, manual checks; the only source of task status.
+- **Task** — `tasks/`: its own file, DoD and «Проверка» section; template —
+  `tasks/TEMPLATE.md`, UX log — `tasks/UX-000-feedback-log.md`.
+- **Product plan** — `PROJECT.md`: architecture, data, roadmap; before a task
+  and when designing.
+- **Decisions** — `docs/adr/README.md`: index and map of which ADR to read for
+  which topic.
+- **Language** — `GLOSSARY.md` and `docs/agents/domain.md`: canonical terms,
+  `_Avoid_` synonyms, rules for the glossary and ADRs.
+- **Commands and IPC** — `docs/commands.md`: Tauri commands, DTOs, error codes;
+  npm scripts — `package.json`, Rust checks — `src-tauri/AGENTS.md`.
+- **Code rules** — `src/AGENTS.md` (frontend) and `src-tauri/AGENTS.md` (Rust):
+  before editing that part.
+- **Contribution** — `CONTRIBUTING.md`: style, tests, DCO; before committing.
 
-## Главный принцип
+## What this is
 
-Ценность продукта — не транскрипция, а сквозная идентификация спикеров: один и
-тот же человек получает один `spk_XXXX` во всех записях. Поэтому диаризация и
-эмбеддинги — локальные и наши; ASR — заменяемый чёрный ящик (по умолчанию
-локальный Whisper, альтернатива — OpenAI-совместимый API); анализ (саммари,
-решения) не в MVP — данные отдаются агентам пользователя.
+Desktop app: import a call recording → structured transcript with stable speaker
+identities.
 
-## Правила
+## Core principle
 
-- **Одна задача — один файл** в `tasks/`; не выходить за рамки задачи и не
-  делать попутных рефакторингов.
-- **Задание читается до кода**: DoD и «Проверка» из файла задачи. Нет файла или
-  «Prompt для нового чата» — остановиться и попросить дописать.
-- **Локально, без облака**: в ядре продукта нет облачных зависимостей; ASR —
-  любой локальный или OpenAI-совместимый endpoint, провайдера не выбирать
-  директивно.
-- **Spike-код** — только в `spike/`, в продуктовый код не переносить.
-- **`meeting-worker`** — read-only эталон идей, не трогать вообще.
-- **Лицензия AGPL-3.0**, вклад принимается под DCO (`CONTRIBUTING.md`).
-- **Перед коммитом** — `npm run ci` целиком: CI-джоб `frontend` повторяет его
-  шаги без `version:check`.
+The value is not the transcription but cross-recording speaker identity: the
+same person gets one `spk_XXXX` in every recording. So diarization and
+embeddings are local and ours; ASR is a replaceable black box (local Whisper by
+default, an OpenAI-compatible API as the alternative); analysis (summaries,
+decisions) is not in the MVP — the data goes to the user's agents.
 
-## Нет платных функций
+## Rules
 
-Это постоянное ограничение проекта, а не «пока не сейчас»:
+- **One task, one file** in `tasks/`; stay inside the task and skip unrelated
+  refactors.
+- **Read the task before the code**: its DoD and «Проверка» section. No file or
+  no «Prompt для нового чата» — stop and ask to add one.
+- **Local, no cloud**: the product core has no cloud dependencies; ASR is any
+  local or OpenAI-compatible endpoint, do not pick a provider for the user.
+- **Spike code** — only in `spike/`, never into product code.
+- **`meeting-worker`** — read-only reference, do not touch it at all.
+- **License AGPL-3.0**, contributions under DCO (`CONTRIBUTING.md`).
+- **Before committing** — run `npm run ci` in full: the `frontend` CI job
+  repeats its steps without `version:check`.
 
-- в приложении не будет подписок, тарифов, платных версий, лицензионных
-  ключей, аккаунтов, биллинга, шлюзов оплаты и учёта минут;
-- все функции доступны бесплатно, без платных гейтов;
-- «подписка» в обсуждениях — только внешняя подписка пользователя на
-  Codex/Claude/другого агента. Приложение её не продаёт, не проверяет и не
-  проксирует;
-- пользователь может подключить свой API-ключ или локальную модель — это
-  его прямые отношения с провайдером, в приложении платежей нет.
+## No paid features
 
-## Режим UX-итераций
+A permanent constraint, not a "not yet":
 
-Действует, пока пользователь проверяет живое приложение.
+- no subscriptions, tiers, paid versions, license keys, accounts, billing,
+  payment gateways or minute metering in the app;
+- every feature is free, with no paid gates;
+- "subscription" in discussions means only the user's own subscription to
+  Codex/Claude/another agent. The app does not sell, verify or proxy it;
+- the user may plug in their own API key or local model — that is their direct
+  relationship with the provider; the app has no payments.
 
-- Пользователь не пишет задания: он свободно описывает в чате, что не
-  нравится или не работает. Агент сам ведёт `tasks/UX-000-feedback-log.md`,
-  присваивает ID, приоритет, статус и фиксирует коммит.
-- Мелкие правки делаются в текущем чате. Крупная тема оформляется как
-  `tasks/UX-0NN-краткое-имя.md` и может занимать несколько чатов; при
-  переполнении чата агент оставляет в задаче раздел `Handoff` с готовым
-  промптом.
-- Локальная проверка — `npm run dev:local`: Vite HMR для frontend и
-  инкрементальная пересборка Rust. Релизные бандлы собираются только на
-  контрольных точках, не на каждую правку.
-- Одна партия правок — ветка `ux/<область>`, `npm run ci`, DCO-коммит.
-  `main` остаётся рабочим; UX-партии не смешиваются с release smoke.
+## UX iteration mode
 
-## Оркестрация дорожной карты
+Active while the user is testing the live app.
 
-Запуск — `/roadmap`: primary-агент `roadmap-orchestrator` ведёт задачи по одной,
-делегирует реализацию `task-implementer`, проверяет diff через `task-reviewer`,
-сам запускает CI и коммитит. Задача закрывается только после ручной проверки
-пользователем; статусы — `tasks/ROADMAP-STATE.md`. Агенты —
+- The user does not write task specs: they describe in chat what is wrong or
+  broken. The agent keeps `tasks/UX-000-feedback-log.md`, assigns the ID,
+  priority and status, and records the commit.
+- Small fixes happen in the current chat. A large topic becomes
+  `tasks/UX-0NN-краткое-имя.md` and may span several chats; when the chat fills
+  up, the agent leaves a `Handoff` section with a ready prompt in the task.
+- Local check — `npm run dev:local`: Vite HMR for the frontend and incremental
+  Rust rebuilds. Release bundles are built only at checkpoints, not per fix.
+- One batch of fixes — branch `ux/<area>`, `npm run ci`, DCO commit. `main`
+  stays working; UX batches do not mix with release smoke.
+
+## Roadmap orchestration
+
+Launch — `/roadmap`: the `roadmap-orchestrator` primary agent drives tasks one
+by one, delegates implementation to `task-implementer`, reviews the diff through
+`task-reviewer`, runs CI itself and commits. A task closes only after the user's
+manual check; statuses — `tasks/ROADMAP-STATE.md`. Agents live in
 `.opencode/agents/`.
 
-## Скилы агента
+## Agent skills
 
-Скилы — `.opencode/skills/`; происхождение и лицензия —
-`.opencode/skills/legal/NOTICE.md`. Входные точки:
+Skills — `.opencode/skills/`; origin and license —
+`.opencode/skills/legal/NOTICE.md`. Entry points:
 
-- `/grill` — интервью по плану или решению, без документов.
-- `/grill-with-docs` — интервью, которое по ходу пишет `GLOSSARY.md` и ADR.
-- `/handoff` — сжатый handoff для следующего чата.
-- «не понял», «wait what» — скил `wait-what` переобъясняет по глоссарию.
+- `/grill` — interview about a plan or decision, no documents.
+- `/grill-with-docs` — an interview that writes `GLOSSARY.md` and ADRs as it
+  goes.
+- `/handoff` — a compact handoff for the next chat.
+- «не понял», «wait what» — the `wait-what` skill re-explains through the
+  glossary.
 
-`grilling` — движок интервью; `domain-modeling` и `writing-for-agents`
-подхватываются при правке глоссария, ADR, `AGENTS.md` или скилов.
+`grilling` is the interview engine; `domain-modeling` and `writing-for-agents`
+kick in when editing the glossary, ADRs, `AGENTS.md` or skills.
 
-## Безопасность и утечки
+## Security and leaks
 
-В git **не попадают**:
+Never committed to git:
 
-- ключи, токены, пароли, SSH/TLS-ключи, сертификаты, дампы keychain,
-  `.env` и любые `credentials.*`;
-- реальные аудио/видео, записи созвонов, вырезки и транскрипты;
-- имена, email, телефоны и другие PII спикеров;
-- эмбеддинги, голосовые профили, SQLite-базы, логи с данными;
-- абсолютные пути с именем пользователя и локальные конфиги IDE.
+- keys, tokens, passwords, SSH/TLS keys, certificates, keychain dumps, `.env`
+  and any `credentials.*`;
+- real audio/video, call recordings, clips and transcripts;
+- names, emails, phones and other speaker PII;
+- embeddings, voice profiles, SQLite databases, logs with data;
+- absolute paths with the user name and local IDE configs.
 
-Правила:
+Rules:
 
-- примеры и фикстуры — только синтетические: `Person A/B/C`, вымышленные
-  встречи, без реальных имён и голосов;
-- секреты — только в OS keychain или локальном `.env`; `.env` игнорируется;
-- `git add -f` для игнорируемых данных запрещён;
-- перед коммитом проверять `git status --short` и `git diff --cached --stat`;
-- перед push проверять, что в `git ls-files` нет `data/`, аудио, моделей, БД,
-  `.env` и ключей;
-- при случайной утечке недостаточно удалить файл: ключ нужно отозвать, а
-  данные — удалить из истории; для публичного репозитория это критично.
+- examples and fixtures are synthetic only: `Person A/B/C`, invented meetings,
+  no real names or voices;
+- secrets live only in the OS keychain or a local `.env`; `.env` is ignored;
+- `git add -f` for ignored data is forbidden;
+- before committing check `git status --short` and `git diff --cached --stat`;
+- before pushing check that `git ls-files` has no `data/`, audio, models,
+  databases, `.env` or keys;
+- a leak is not fixed by deleting the file: revoke the key and remove the data
+  from history; for a public repository this is critical.
 
-Минимальный чек перед публикацией:
+Minimal check before publishing:
 
 ```bash
 git grep --cached -nE '(ghp_|github_pat_|sk-|AKIA|BEGIN .*PRIVATE KEY|TAURI_SIGNING_PRIVATE_KEY)'
