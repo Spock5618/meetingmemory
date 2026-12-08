@@ -98,7 +98,7 @@ Type: UX/IMPL — диалог, семантика удаления, DTO и те
 - [x] `docs/commands.md`, RU/EN i18n и тесты обновлены.
 - [x] `npm run ci` зелёный; `cargo fmt/clippy/check/test` зелёные.
 - [ ] Ручная проверка в живом приложении — ждёт пользователя.
-- [ ] DCO-коммит (`git commit -s`), ветка `ux/delete-meeting`.
+- [x] DCO-коммит (`git commit -s`), ветка `ux/delete-meeting`.
 
 ## Проверка
 
