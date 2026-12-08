@@ -1,6 +1,6 @@
 # TASK-025 — DOCS: разгрузка AGENTS.md и разделение всегда загруженного контекста
 
-Status: REVIEW
+Status: DONE
 Type: DOCS (правила агента и указатели; продуктовый код не меняется)
 Оценка: 0.5–1 день
 Зависимости: `docs/agents/domain.md`, `docs/project-map.md`, `PROJECT.md`,

@@ -13,12 +13,13 @@
 
 ## Handoff — с чего продолжить (2026-12-08)
 
-Состояние: `main` — merge `eb52645` (UX-002 влита), CI на `main` зелёный
-(`npm run ci`, 143 frontend-теста, 441 Rust-тест, `assets:verify`). Ветка
-`ux/people-naming` влита; ничего не запушено. Рабочее дерево чистое.
+Состояние: `main` — merge `70853e6` (TASK-025b поверх TASK-025), CI на `main`
+зелёный (`npm run ci`, 143 frontend-теста, 441 Rust-тест, `assets:verify`).
+Ветки `ux/people-naming`, `docs/agent-context-pruning` и
+`docs/agents-md-english` влиты; ничего не запушено. Рабочее дерево чистое.
 
-Закрыто: `TASK-022c`, `TASK-022g`, `UX-001`, `UX-010`, `UX-009`, `UX-013`,
-`UX-002`.
+Закрыто: `TASK-022c`, `TASK-022g`, `TASK-025`, `TASK-025b`, `UX-001`, `UX-010`,
+`UX-009`, `UX-013`, `UX-002`.
 Пользователь проверил вживую переобработку/удаление встречи, удаление
 эмбеддингов только для людей из этой записи и FLIP-анимацию карточки.
 
@@ -143,8 +144,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib real_engine_smoke -- --ign
 
 | ID | Статус | Тема | Файл |
 |---|---|---|---|
-| TASK-025 | REVIEW | Разгрузка `AGENTS.md`: правила и указатели вместо статуса и дублей | `tasks/TASK-025-docs-agent-context-pruning.md` |
-| TASK-025b | REVIEW | Английский `AGENTS.md` и правило русского языка для ответов и документов | `tasks/TASK-025b-agents-md-english.md` |
+| TASK-025 | DONE | Разгрузка `AGENTS.md`: правила и указатели вместо статуса и дублей | `tasks/TASK-025-docs-agent-context-pruning.md` |
+| TASK-025b | DONE | Английский `AGENTS.md` и правило русского языка для ответов и документов | `tasks/TASK-025b-agents-md-english.md` |
 | TASK-026 | TODO | Обзор архитектуры под deep modules и скил `codebase-design` | `tasks/TASK-026-architecture-survey.md` |
 
 Порядок: 025 → 025b → 026. Обе задачи не блокируют UX-очередь и релиз,
@@ -183,6 +184,8 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib real_engine_smoke -- --ign
 | 2026-12-06 | TASK-022g | Создана задача: встроенный ORT 1.22 не грузится крейтом `ort 2.0.0-rc.15` (`graph_optimization_level is not valid`); решение — ORT 1.23.2 + `api-23` | `tasks/TASK-022g-ort-1.23.md` |
 | 2026-12-08 | TASK-025 | REVIEW: `AGENTS.md` 17 446 → 9 555 байт (−45 %); статус — в `ROADMAP-STATE.md`, команды — `package.json`/`docs/commands.md`, карта — `docs/project-map.md`; таблица переноса — в задаче | `docs/agent-context-pruning` |
 | 2026-12-08 | TASK-025b | REVIEW: корневой `AGENTS.md` переведён на английский, 9 555 → 6 486 байт (−32 %); раздел `Language` — ответы пользователю и документы по-русски; ветка поверх 025 | `docs/agents-md-english` |
+| 2026-12-08 | TASK-025 | DONE: влито в `main` по команде пользователя, CI на `main` зелёный | merge `d8e7af9` |
+| 2026-12-08 | TASK-025b | DONE: влито в `main` поверх 025, CI на `main` зелёный | merge `70853e6` |
 
 ## TASK-022g — почему диаризация не работала со встроенным ORT
 
