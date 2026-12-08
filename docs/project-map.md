@@ -106,7 +106,7 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 | `src/` | React/TypeScript frontend; локальные правила — `src/AGENTS.md` | UI-задачи |
 | `src-tauri/` | Rust-ядро, Tauri-конфиги, миграции, capabilities; локальные правила — `src-tauri/AGENTS.md` | Rust-задачи, данные, пайплайн |
 | `.github/workflows/` | CI и release | При изменении проверок/публикации |
-| `.opencode/` | Агенты, команды (`/roadmap`, `/grill`, `/grill-with-docs`, `/handoff`) и скилы в `skills/` | При оркестрации и работе с доменными документами |
+| `.opencode/` | Агенты, команды (`/roadmap`, `/grill`, `/grill-with-docs`, `/handoff`, `/architecture-review`) и скилы в `skills/` | При оркестрации и работе с доменными документами |
 | `data/` | Локальные аудио/эталоны, **игнорируется git** | Только локальные эксперименты |
 
 ### `src/` — frontend

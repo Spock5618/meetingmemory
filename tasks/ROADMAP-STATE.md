@@ -146,7 +146,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib real_engine_smoke -- --ign
 |---|---|---|---|
 | TASK-025 | DONE | Разгрузка `AGENTS.md`: правила и указатели вместо статуса и дублей | `tasks/TASK-025-docs-agent-context-pruning.md` |
 | TASK-025b | DONE | Английский `AGENTS.md` и правило русского языка для ответов и документов | `tasks/TASK-025b-agents-md-english.md` |
-| TASK-026 | TODO | Обзор архитектуры под deep modules и скил `codebase-design` | `tasks/TASK-026-architecture-survey.md` |
+| TASK-026 | REVIEW | Обзор архитектуры под deep modules и скил `codebase-design`; первый кандидат — ASR | `tasks/TASK-026-architecture-survey.md` |
 
 Порядок: 025 → 025b → 026. Обе задачи не блокируют UX-очередь и релиз,
 берутся по запросу. После 026 задача на первый батч рефакторинга создаётся
@@ -186,6 +186,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib real_engine_smoke -- --ign
 | 2026-12-08 | TASK-025b | REVIEW: корневой `AGENTS.md` переведён на английский, 9 555 → 6 486 байт (−32 %); раздел `Language` — ответы пользователю и документы по-русски; ветка поверх 025 | `docs/agents-md-english` |
 | 2026-12-08 | TASK-025 | DONE: влито в `main` по команде пользователя, CI на `main` зелёный | merge `d8e7af9` |
 | 2026-12-08 | TASK-025b | DONE: влито в `main` поверх 025, CI на `main` зелёный | merge `70853e6` |
+| 2026-12-08 | TASK-026 | REVIEW: скил `codebase-design`, команда `/architecture-review`, отчёт `docs/architecture-review-2026-12-08.md`; 7 кандидатов, пользователь выбрал первым ASR; `npm run ci` зелёный | `docs/architecture-survey` |
 
 ## TASK-022g — почему диаризация не работала со встроенным ORT
 

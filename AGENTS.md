@@ -104,6 +104,8 @@ Skills — `.opencode/skills/`; origin and license —
 - `/grill-with-docs` — an interview that writes `GLOSSARY.md` and ADRs as it
   goes.
 - `/handoff` — a compact handoff for the next chat.
+- `/architecture-review` — deep-module architecture survey with ranked
+  candidates, before any code change.
 - «не понял», «wait what» — the `wait-what` skill re-explains through the
   glossary.
 

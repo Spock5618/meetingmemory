@@ -19,6 +19,7 @@ Included skills:
 | `writing-for-agents` | `skills/productivity/writing-for-agents/` |
 | `wait-what` | `skills/productivity/wait-what/SKILL.md` |
 | `handoff` | `skills/productivity/handoff/SKILL.md` |
+| `codebase-design` | `skills/engineering/codebase-design/` |
 
 ## MIT License
 
