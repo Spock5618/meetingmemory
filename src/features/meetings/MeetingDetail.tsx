@@ -183,9 +183,9 @@ export function MeetingDetail() {
     });
   };
 
-  const handleDelete = async (deleteProfiles: boolean) => {
+  const handleDelete = async (deleteSpeakers: boolean) => {
     setDeleteFor(null);
-    await deleteSelected(deleteProfiles);
+    await deleteSelected(deleteSpeakers);
   };
 
   const handleExport = async () => {
@@ -428,7 +428,7 @@ export function MeetingDetail() {
           info={deleteInfo}
           infoLoading={deleteInfoLoading}
           busy={deleting}
-          onConfirm={(deleteProfiles) => void handleDelete(deleteProfiles)}
+          onConfirm={(deleteSpeakers) => void handleDelete(deleteSpeakers)}
           onCancel={() => setDeleteFor(null)}
         />
       ) : null}

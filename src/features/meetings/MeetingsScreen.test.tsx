@@ -1784,7 +1784,7 @@ describe("reprocess, delete and collapse", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("still allows deletion without embeddings when profile info fails", async () => {
+  it("still allows deletion without speakers when speaker info fails", async () => {
     const user = userEvent.setup();
     const ready = meetingItem();
 
@@ -1798,6 +1798,7 @@ describe("reprocess, delete and collapse", () => {
       },
       delete_meeting: () => ({
         profilesDeleted: 0,
+        peopleDeleted: 0,
         profilesKeptShared: 0,
         profilesKeptByChoice: 0,
         audioRemoved: true,
@@ -1810,7 +1811,7 @@ describe("reprocess, delete and collapse", () => {
     const dialog = await screen.findByRole("dialog");
     expect(
       await within(dialog).findByText(
-        "Не удалось проверить голосовые профили. Встреча будет удалена, а эмбеддинги сохранены.",
+        "Не удалось проверить спикеров. Встреча будет удалена, а люди и голосовые профили останутся.",
       ),
     ).toBeInTheDocument();
 
@@ -1820,7 +1821,7 @@ describe("reprocess, delete and collapse", () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("delete_meeting", {
         meetingId: "mtg_1",
-        deleteProfiles: false,
+        deleteSpeakers: false,
       }),
     );
   });
@@ -1865,7 +1866,7 @@ describe("reprocess, delete and collapse", () => {
     ).toBeInTheDocument();
   });
 
-  it("offers to delete voice profiles only for people seen only here", async () => {
+  it("offers to delete speakers seen only here", async () => {
     const user = userEvent.setup();
     const ready = meetingItem();
 
@@ -1881,7 +1882,8 @@ describe("reprocess, delete and collapse", () => {
         peopleShared: [{ personId: "spk_0002", name: "Person B" }],
       }),
       delete_meeting: () => ({
-        profilesDeleted: 0,
+        profilesDeleted: 1,
+        peopleDeleted: 1,
         profilesKeptShared: 1,
         profilesKeptByChoice: 0,
         audioRemoved: true,
@@ -1897,18 +1899,20 @@ describe("reprocess, delete and collapse", () => {
     expect(within(dialog).getByText(/Person A/)).toBeInTheDocument();
     expect(within(dialog).getByText(/Person B/)).toBeInTheDocument();
 
+    await user.click(checkbox);
+    expect(checkbox).toBeChecked();
     await user.click(
       within(dialog).getByRole("button", { name: "Удалить встречу" }),
     );
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("delete_meeting", {
         meetingId: "mtg_1",
-        deleteProfiles: false,
+        deleteSpeakers: true,
       }),
     );
   });
 
-  it("does not offer voice embeddings when every speaker appears elsewhere", async () => {
+  it("does not offer speakers when every speaker appears elsewhere", async () => {
     const user = userEvent.setup();
     const ready = meetingItem();
 
@@ -1943,7 +1947,7 @@ describe("reprocess, delete and collapse", () => {
     );
     expect(
       within(dialog).getByText(
-        "Все спикеры этой встречи участвовали и в других встречах. Их голосовые эмбеддинги будут сохранены.",
+        "Все спикеры этой встречи участвуют и в других встречах. Их карточки и голосовые профили останутся.",
       ),
     ).toBeInTheDocument();
 
@@ -1953,7 +1957,7 @@ describe("reprocess, delete and collapse", () => {
     await waitFor(() =>
       expect(invokeMock).toHaveBeenCalledWith("delete_meeting", {
         meetingId: "mtg_1",
-        deleteProfiles: false,
+        deleteSpeakers: false,
       }),
     );
   });

@@ -10,7 +10,7 @@ interface DeleteMeetingDialogProps {
   info: MeetingDeletionInfo | null;
   infoLoading: boolean;
   busy: boolean;
-  onConfirm: (deleteProfiles: boolean) => void;
+  onConfirm: (deleteSpeakers: boolean) => void;
   onCancel: () => void;
 }
 
@@ -23,7 +23,7 @@ export function DeleteMeetingDialog({
   onCancel,
 }: DeleteMeetingDialogProps) {
   const { t } = useTranslation();
-  const [deleteProfiles, setDeleteProfiles] = useState(false);
+  const [deleteSpeakers, setDeleteSpeakers] = useState(false);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -39,9 +39,10 @@ export function DeleteMeetingDialog({
     people
       .map((person) => person.name ?? t("speakerReview.withoutName"))
       .join(", ");
-  const canOfferProfiles = Boolean(info && info.profilesDeletable > 0);
-  const hasProfiles = Boolean(
-    info && (info.profilesDeletable > 0 || info.profilesKeptShared > 0),
+  const canOfferSpeakers = Boolean(info && info.peopleDeletable.length > 0);
+  const hasSpeakers = Boolean(
+    info &&
+      (info.peopleDeletable.length > 0 || info.peopleShared.length > 0),
   );
 
   return (
@@ -64,23 +65,24 @@ export function DeleteMeetingDialog({
             {t("meetings.deleteInfoLoading")}
           </p>
         ) : info ? (
-          canOfferProfiles ? (
+          canOfferSpeakers ? (
             <div className="flex flex-col gap-2 rounded-md border p-3">
               <label className="flex items-start gap-2 text-sm font-medium">
                 <input
                   type="checkbox"
                   className="mt-0.5"
-                  checked={deleteProfiles}
-                  onChange={(event) => setDeleteProfiles(event.target.checked)}
+                  checked={deleteSpeakers}
+                  onChange={(event) => setDeleteSpeakers(event.target.checked)}
                 />
-                <span>{t("meetings.deleteEmbeddingsLabel")}</span>
+                <span>{t("meetings.deleteSpeakersLabel")}</span>
               </label>
               <p className="text-xs text-muted-foreground">
-                {t("meetings.deleteEmbeddingsHint")}
+                {t("meetings.deleteSpeakersHint")}
               </p>
               <p className="text-xs text-muted-foreground">
-                {t("meetings.deleteEmbeddingsEligible", {
-                  count: info.profilesDeletable,
+                {t("meetings.deleteSpeakersEligible", {
+                  count: info.peopleDeletable.length,
+                  profiles: info.profilesDeletable,
                   names: names(info.peopleDeletable),
                 })}
               </p>
@@ -88,8 +90,8 @@ export function DeleteMeetingDialog({
           ) : (
             <p className="text-sm text-muted-foreground" role="note">
               {t(
-                hasProfiles
-                  ? "meetings.deleteNoEmbeddings"
+                hasSpeakers
+                  ? "meetings.deleteNoDeletableSpeakers"
                   : "meetings.deleteNoSpeakers",
               )}
             </p>
@@ -102,7 +104,7 @@ export function DeleteMeetingDialog({
 
         {info && info.peopleShared.length > 0 ? (
           <p className="text-xs text-muted-foreground">
-            {t("meetings.deleteEmbeddingsShared", {
+            {t("meetings.deleteSpeakersShared", {
               names: names(info.peopleShared),
             })}
           </p>
@@ -121,7 +123,7 @@ export function DeleteMeetingDialog({
             type="button"
             variant="destructive"
             disabled={busy || infoLoading}
-            onClick={() => onConfirm(canOfferProfiles && deleteProfiles)}
+            onClick={() => onConfirm(canOfferSpeakers && deleteSpeakers)}
           >
             {t("meetings.deleteConfirm")}
           </Button>

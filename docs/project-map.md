@@ -370,7 +370,7 @@ import → ffmpeg normalize → queue job → ASR → diarize → identity match
 Каждый feature имеет `api.ts` — тонкие обёртки над `invoke` из
 `@tauri-apps/api/core` и типами из `types.ts`. Tauri-команды возвращают
 `camelCase`-DTO; аргументы передаются как `meetingId`, `localLabel`,
-`personId`, `deleteProfiles` и т.п. Ошибки приходят как `{ code }` и
+`personId`, `deleteSpeakers` и т.п. Ошибки приходят как `{ code }` и
 маппятся в `ErrorCode`; текст для пользователя берётся из i18n, а не из
 backend.
 

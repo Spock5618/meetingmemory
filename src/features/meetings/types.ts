@@ -160,6 +160,7 @@ export interface ReprocessResult {
 
 export interface DeleteMeetingResult {
   profilesDeleted: number;
+  peopleDeleted: number;
   profilesKeptShared: number;
   profilesKeptByChoice: number;
   audioRemoved: boolean;

@@ -10,6 +10,8 @@ use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
+use serde_json::json;
+
 use crate::AppPaths;
 use crate::asr::{AsrProbe, catalog as asr_catalog, from_clients, local as local_asr};
 use crate::audio::AudioImporter;
@@ -19,8 +21,8 @@ use crate::db::jobs::JobsRepo;
 use crate::db::meeting_speakers::MeetingSpeakersRepo;
 use crate::db::meetings::{MeetingsRepo, NewMeeting};
 use crate::db::models::{
-    EmbeddingModel, IdentitySettings, Job, JobStatus, Meeting, MeetingSpeaker, MeetingStatus,
-    ProfileStatus, VoiceProfile,
+    EmbeddingModel, HistoryAction, HistoryActor, IdentitySettings, Job, JobStatus, Meeting,
+    MeetingSpeaker, MeetingStatus, ProfileStatus, SpeakerLinkEventDraft, VoiceProfile,
 };
 use crate::db::name_visibility::NameVisibilityRepo;
 use crate::db::people::PeopleRepo;
@@ -907,7 +909,8 @@ pub fn delete_meeting(
     audio: &AudioImporter,
     runtime: &Runtime,
     meeting_id: &str,
-    delete_profiles: bool,
+    delete_speakers: bool,
+    now: &str,
 ) -> Result<DeleteMeetingResult, UiError> {
     ensure_valid_id(meeting_id)?;
     if runtime.is_migrating() {
@@ -931,12 +934,31 @@ pub fn delete_meeting(
                 MeetingSpeakersRepo::delete_by_meeting(&tx, meeting_id)?;
                 SegmentsRepo::delete_by_meeting(&tx, meeting_id)?;
                 JobsRepo::delete_by_meeting(&tx, meeting_id)?;
-                let profiles_deleted = if delete_profiles {
-                    VoiceProfilesRepo::delete_many(&tx, &plan.profile_ids)?
+                let (profiles_deleted, people_deleted) = if delete_speakers {
+                    let profiles_deleted = VoiceProfilesRepo::delete_many(&tx, &plan.profile_ids)?;
+                    for person in &plan.people_deletable {
+                        PeopleRepo::soft_delete(&tx, &person.person_id, now)?;
+                        NameVisibilityRepo::delete_by_person(&tx, &person.person_id)?;
+                        HistoryRepo::append(
+                            &tx,
+                            &SpeakerLinkEventDraft {
+                                at: now.to_string(),
+                                action: HistoryAction::PersonDelete,
+                                actor: HistoryActor::User,
+                                meeting_speaker_id: None,
+                                person_id: Some(person.person_id.clone()),
+                                payload: json!({ "source": "meeting_delete" }),
+                            },
+                        )?;
+                    }
+                    (
+                        i64::try_from(profiles_deleted).unwrap_or(i64::MAX),
+                        i64::try_from(plan.people_deletable.len()).unwrap_or(i64::MAX),
+                    )
                 } else {
-                    0
+                    (0, 0)
                 };
-                let profiles_kept_by_choice = if delete_profiles {
+                let profiles_kept_by_choice = if delete_speakers {
                     0
                 } else {
                     plan.profiles_deletable
@@ -944,7 +966,8 @@ pub fn delete_meeting(
                 MeetingsRepo::delete(&tx, meeting_id)?;
                 tx.commit()?;
                 Ok(DeleteMeetingResult {
-                    profiles_deleted: i64::try_from(profiles_deleted).unwrap_or(i64::MAX),
+                    profiles_deleted,
+                    people_deleted,
                     profiles_kept_shared: plan.profiles_kept_shared,
                     profiles_kept_by_choice,
                     audio_removed: false,
@@ -984,9 +1007,6 @@ fn deletion_plan(conn: &rusqlite::Connection, meeting_id: &str) -> DbResult<Dele
     let mut plan = DeletionPlan::default();
     for person_id in person_ids {
         let profiles = VoiceProfilesRepo::list_by_person(conn, &person_id)?;
-        if profiles.is_empty() {
-            continue;
-        }
         let name = PeopleRepo::get(conn, &person_id)?.and_then(|person| person.display_name);
         let mut referenced_elsewhere = false;
         for profile in &profiles {

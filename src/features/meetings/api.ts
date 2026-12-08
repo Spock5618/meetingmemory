@@ -65,11 +65,11 @@ export function getMeetingDeletionInfo(
 
 export function deleteMeeting(
   meetingId: string,
-  deleteProfiles: boolean,
+  deleteSpeakers: boolean,
 ): Promise<DeleteMeetingResult> {
   return invoke<DeleteMeetingResult>("delete_meeting", {
     meetingId,
-    deleteProfiles,
+    deleteSpeakers,
   });
 }
 

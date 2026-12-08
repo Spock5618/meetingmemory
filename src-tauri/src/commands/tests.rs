@@ -2435,8 +2435,10 @@ fn delete_meeting_offers_profiles_only_for_people_seen_only_here() {
     assert_eq!(info.people_shared[0].person_id, person_b);
 
     let pipeline = runtime_state(&app_data);
-    let result = service::delete_meeting(&db, &importer, &pipeline, MEETING, true).expect("delete");
+    let result =
+        service::delete_meeting(&db, &importer, &pipeline, MEETING, true, AT).expect("delete");
     assert_eq!(result.profiles_deleted, 1);
+    assert_eq!(result.people_deleted, 1);
     assert_eq!(result.profiles_kept_shared, 1);
     assert_eq!(result.profiles_kept_by_choice, 0);
     assert!(result.audio_removed);
@@ -2474,16 +2476,16 @@ fn delete_meeting_offers_profiles_only_for_people_seen_only_here() {
             .exists()
     );
 
-    assert!(
-        db.with_conn(|conn| PeopleRepo::get(conn, &person_a))
-            .expect("person a")
-            .is_some()
-    );
-    assert!(
-        db.with_conn(|conn| PeopleRepo::get(conn, &person_b))
-            .expect("person b")
-            .is_some()
-    );
+    let person_a = db
+        .with_conn(|conn| PeopleRepo::get(conn, &person_a))
+        .expect("person a")
+        .expect("row");
+    assert!(person_a.deleted_at.is_some());
+    let person_b = db
+        .with_conn(|conn| PeopleRepo::get(conn, &person_b))
+        .expect("person b")
+        .expect("row");
+    assert!(person_b.deleted_at.is_none());
     assert!(
         db.with_conn(|conn| VoiceProfilesRepo::get(conn, &profile_a))
             .expect("profile a")
@@ -2497,6 +2499,54 @@ fn delete_meeting_offers_profiles_only_for_people_seen_only_here() {
 
     let error = service::meeting_deletion_info(&db, MEETING).expect_err("deleted");
     assert_eq!(error.code, UiErrorCode::MeetingNotFound);
+}
+
+#[test]
+fn delete_meeting_removes_a_speaker_without_a_voice_profile() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let app_data = directory.path().join("appdata");
+    let importer = AudioImporter::new(&app_data);
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(
+        &db,
+        new_meeting(MEETING, AT, MeetingStatus::Ready, Some("ignored.wav")),
+    );
+    write_audio(&importer, MEETING);
+
+    let person_id = db
+        .with_conn(|conn| {
+            let person = PeopleRepo::create(
+                conn,
+                &NewPerson {
+                    display_name: Some("Person A".to_string()),
+                    aliases: Vec::new(),
+                    notes: None,
+                    color: None,
+                    created_at: AT.to_string(),
+                },
+            )?;
+            let cluster = MeetingSpeakersRepo::create(conn, &meeting_cluster(MEETING, "SPK_00"))?;
+            confirm_cluster(conn, &cluster.id, &person.id, None);
+            Ok(person.id)
+        })
+        .expect("fixture");
+
+    let info = service::meeting_deletion_info(&db, MEETING).expect("info");
+    assert_eq!(info.profiles_deletable, 0);
+    assert_eq!(info.people_deletable.len(), 1);
+    assert_eq!(info.people_deletable[0].person_id, person_id);
+
+    let pipeline = runtime_state(&app_data);
+    let result =
+        service::delete_meeting(&db, &importer, &pipeline, MEETING, true, AT).expect("delete");
+    assert_eq!(result.profiles_deleted, 0);
+    assert_eq!(result.people_deleted, 1);
+
+    let person = db
+        .with_conn(|conn| PeopleRepo::get(conn, &person_id))
+        .expect("person")
+        .expect("row");
+    assert!(person.deleted_at.is_some());
 }
 
 #[test]
@@ -2522,8 +2572,9 @@ fn delete_meeting_keeps_profiles_when_the_user_declines() {
 
     let pipeline = runtime_state(&app_data);
     let result =
-        service::delete_meeting(&db, &importer, &pipeline, MEETING, false).expect("delete");
+        service::delete_meeting(&db, &importer, &pipeline, MEETING, false, AT).expect("delete");
     assert_eq!(result.profiles_deleted, 0);
+    assert_eq!(result.people_deleted, 0);
     assert_eq!(result.profiles_kept_shared, 0);
     assert_eq!(result.profiles_kept_by_choice, 1);
     assert!(result.audio_removed);
@@ -2532,11 +2583,11 @@ fn delete_meeting_keeps_profiles_when_the_user_declines() {
             .expect("profile")
             .is_some()
     );
-    assert!(
-        db.with_conn(|conn| PeopleRepo::get(conn, &person_id))
-            .expect("person")
-            .is_some()
-    );
+    let person = db
+        .with_conn(|conn| PeopleRepo::get(conn, &person_id))
+        .expect("person")
+        .expect("row");
+    assert!(person.deleted_at.is_none());
 }
 
 #[test]
@@ -2557,8 +2608,8 @@ fn delete_meeting_rejects_active_jobs_and_ignores_missing_audio() {
     );
 
     let pipeline = runtime_state(&app_data);
-    let error =
-        service::delete_meeting(&db, &importer, &pipeline, MEETING, false).expect_err("active job");
+    let error = service::delete_meeting(&db, &importer, &pipeline, MEETING, false, AT)
+        .expect_err("active job");
     assert_eq!(error.code, UiErrorCode::JobInProgress);
     assert!(
         db.with_conn(|conn| MeetingsRepo::get(conn, MEETING))
@@ -2567,13 +2618,13 @@ fn delete_meeting_rejects_active_jobs_and_ignores_missing_audio() {
     );
 
     let result =
-        service::delete_meeting(&db, &importer, &pipeline, MEETING_B, false).expect("delete");
+        service::delete_meeting(&db, &importer, &pipeline, MEETING_B, false, AT).expect("delete");
     assert!(!result.audio_removed);
 
-    let error = service::delete_meeting(&db, &importer, &pipeline, "bad id", false)
+    let error = service::delete_meeting(&db, &importer, &pipeline, "bad id", false, AT)
         .expect_err("invalid id");
     assert_eq!(error.code, UiErrorCode::InvalidMeetingId);
-    let error = service::delete_meeting(&db, &importer, &pipeline, "meeting_missing", false)
+    let error = service::delete_meeting(&db, &importer, &pipeline, "meeting_missing", false, AT)
         .expect_err("missing");
     assert_eq!(error.code, UiErrorCode::MeetingNotFound);
 }
@@ -2592,7 +2643,7 @@ fn reprocess_and_delete_report_busy_while_another_pipeline_runs() {
     let pipeline = runtime_state(&app_data);
 
     let error = pipeline
-        .with_pipeline(|| service::delete_meeting(&db, &importer, &pipeline, MEETING, false))
+        .with_pipeline(|| service::delete_meeting(&db, &importer, &pipeline, MEETING, false, AT))
         .expect_err("busy delete");
     assert_eq!(error.code, UiErrorCode::JobInProgress);
     assert!(
