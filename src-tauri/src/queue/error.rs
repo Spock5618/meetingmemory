@@ -3,6 +3,7 @@ use thiserror::Error;
 use crate::align::AlignError;
 use crate::asr::AsrError;
 use crate::asr::LocalAsrError;
+use crate::asr::TranscribeError;
 use crate::db::DbError;
 use crate::diarize::DiarizeError;
 use crate::identity::IdentityError;
@@ -78,6 +79,15 @@ pub enum PipelineError {
     Align(#[from] AlignError),
     #[error("pipeline executor failed: {0}")]
     Executor(String),
+}
+
+impl From<TranscribeError> for PipelineError {
+    fn from(error: TranscribeError) -> Self {
+        match error {
+            TranscribeError::Remote(error) => Self::Asr(error),
+            TranscribeError::Local(error) => Self::LocalAsr(error),
+        }
+    }
 }
 
 impl PipelineError {

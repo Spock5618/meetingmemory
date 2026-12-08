@@ -10,7 +10,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLock};
 
-use crate::asr::{AsrClient, ENV_API_KEY, LocalAsrClient, LocalAsrError};
+use crate::asr::{
+    ENV_API_KEY, LocalAsrError, LocalWhisperTranscriber, RemoteAsrTranscriber, Transcriber,
+};
 use crate::diarize::{DiarizeConfig, Diarizer, ENV_THREADS};
 use crate::settings::{AppSettings, EnvSettings, ModelResolution, SecretStore, secret};
 
@@ -142,8 +144,7 @@ impl RuntimeIssue {
 
 #[derive(Default)]
 struct RuntimeState {
-    asr: Option<Arc<AsrClient>>,
-    local_asr: Option<Arc<LocalAsrClient>>,
+    asr: Option<Arc<dyn Transcriber>>,
     diarizer: Option<Arc<Diarizer>>,
     asr_error: Option<RuntimeIssue>,
     diarizer_error: Option<RuntimeIssue>,
@@ -151,8 +152,7 @@ struct RuntimeState {
 
 /// Cloned runtime handles and errors for status assembly.
 pub struct RuntimeSnapshot {
-    pub asr: Option<Arc<AsrClient>>,
-    pub local_asr: Option<Arc<LocalAsrClient>>,
+    pub asr: Option<Arc<dyn Transcriber>>,
     pub diarizer: Option<Arc<Diarizer>>,
     pub asr_error: Option<RuntimeIssue>,
     pub diarizer_error: Option<RuntimeIssue>,
@@ -179,7 +179,9 @@ impl Runtime {
 
         if settings.asr.is_local_whisper() {
             match settings.asr.build_local_client(env, app_data) {
-                Ok(Some(client)) => state.local_asr = Some(Arc::new(client)),
+                Ok(Some(client)) => {
+                    state.asr = Some(Arc::new(LocalWhisperTranscriber::new(client)))
+                }
                 Ok(None) => state.asr_error = Some(RuntimeIssue::AsrModelMissing),
                 Err(LocalAsrError::EngineMissing) => {
                     state.asr_error = Some(RuntimeIssue::AsrEngineMissing);
@@ -195,7 +197,7 @@ impl Runtime {
         } else if settings.asr.is_configured() {
             let key = effective_key(secrets, env);
             match settings.asr.build_client(key.as_deref()) {
-                Ok(client) => state.asr = Some(Arc::new(client)),
+                Ok(client) => state.asr = Some(Arc::new(RemoteAsrTranscriber::new(client))),
                 Err(_) => state.asr_error = Some(RuntimeIssue::AsrBuildFailed),
             }
         } else if settings.asr.base_url.is_some() || settings.asr.model.is_some() {
@@ -218,24 +220,19 @@ impl Runtime {
         let state = self.state.read().unwrap_or_else(|error| error.into_inner());
         RuntimeSnapshot {
             asr: state.asr.clone(),
-            local_asr: state.local_asr.clone(),
             diarizer: state.diarizer.clone(),
             asr_error: state.asr_error,
             diarizer_error: state.diarizer_error,
         }
     }
 
-    pub fn asr(&self) -> Option<Arc<AsrClient>> {
+    pub fn asr(&self) -> Option<Arc<dyn Transcriber>> {
         self.snapshot().asr
     }
 
-    pub fn local_asr(&self) -> Option<Arc<LocalAsrClient>> {
-        self.snapshot().local_asr
-    }
-
-    /// Stop an in-flight local transcription, if any.
-    pub fn cancel_local_asr(&self) {
-        if let Some(client) = self.local_asr() {
+    /// Stop an in-flight transcription, if the adapter supports cancellation.
+    pub fn cancel_asr(&self) {
+        if let Some(client) = self.asr() {
             client.cancel();
         }
     }
@@ -244,32 +241,22 @@ impl Runtime {
         self.snapshot().diarizer
     }
 
-    pub fn replace_asr(&self, client: Option<AsrClient>) {
-        self.replace_asr_bundle(client, None);
+    pub fn replace_asr(&self, client: Option<Arc<dyn Transcriber>>) {
+        self.replace_asr_state(client, None);
     }
 
-    pub fn replace_local_asr(&self, client: Option<LocalAsrClient>) {
-        self.replace_asr_bundle(None, client);
-    }
-
-    pub fn replace_asr_bundle(&self, remote: Option<AsrClient>, local: Option<LocalAsrClient>) {
-        self.replace_asr_state(remote, local, None);
-    }
-
-    /// Replace ASR backends together with a safe error code. Used when local
-    /// Whisper is selected but no model/client is available yet.
+    /// Replace the ASR adapter together with a safe error code. Used when a
+    /// local Whisper model is selected but no client is available yet.
     pub fn replace_asr_state(
         &self,
-        remote: Option<AsrClient>,
-        local: Option<LocalAsrClient>,
+        client: Option<Arc<dyn Transcriber>>,
         error: Option<RuntimeIssue>,
     ) {
         let mut state = self
             .state
             .write()
             .unwrap_or_else(|error| error.into_inner());
-        state.asr = remote.map(Arc::new);
-        state.local_asr = local.map(Arc::new);
+        state.asr = client;
         state.asr_error = error;
     }
 
@@ -343,7 +330,6 @@ impl std::fmt::Debug for Runtime {
         formatter
             .debug_struct("Runtime")
             .field("asr", &snapshot.asr.is_some())
-            .field("local_asr", &snapshot.local_asr.is_some())
             .field("diarizer", &snapshot.diarizer.is_some())
             .field("asr_error", &snapshot.asr_error)
             .field("diarizer_error", &snapshot.diarizer_error)
@@ -514,8 +500,13 @@ mod tests {
             temp.path(),
         );
         let snapshot = runtime.snapshot();
-        assert!(snapshot.local_asr.is_some());
-        assert!(snapshot.asr.is_none());
+        assert!(snapshot.asr.is_some());
+        assert!(
+            snapshot
+                .asr
+                .as_ref()
+                .is_some_and(|transcriber| transcriber.is_local())
+        );
         assert!(snapshot.asr_error.is_none());
     }
 

@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crate::AppPaths;
-use crate::asr::{AsrProbe, catalog as asr_catalog, local as local_asr};
+use crate::asr::{AsrProbe, catalog as asr_catalog, from_clients, local as local_asr};
 use crate::audio::AudioImporter;
 use crate::db::codec::validate_meeting_id;
 use crate::db::history::HistoryRepo;
@@ -1206,7 +1206,7 @@ pub fn save_asr_settings(
             }),
         ),
     };
-    runtime.replace_asr_state(client, local_client, local_error);
+    runtime.replace_asr_state(from_clients(client, local_client), local_error);
     if updated.mode() == AsrMode::Remote && !updated.consent && previous.consent {
         cancel_active_jobs(db, now)?;
     }
@@ -1226,8 +1226,7 @@ pub fn clear_asr_api_key(
     let current = settings::load_asr(db, secrets, env).map_err(UiError::from_settings)?;
     let local_missing = current.is_local_whisper() && local_client.is_none();
     runtime.replace_asr_state(
-        client,
-        local_client,
+        from_clients(client, local_client),
         local_missing.then_some(crate::runtime::RuntimeIssue::AsrModelMissing),
     );
     Ok(())
@@ -1248,11 +1247,7 @@ pub fn delete_asr_model(
         .map_err(UiError::from_asr_model_download)?;
     if removed && current.is_local_whisper() && current.local_model_id() == Some(model_id) {
         settings::clear_asr_model(db).map_err(UiError::from_settings)?;
-        runtime.replace_asr_state(
-            None,
-            None,
-            Some(crate::runtime::RuntimeIssue::AsrModelMissing),
-        );
+        runtime.replace_asr_state(None, Some(crate::runtime::RuntimeIssue::AsrModelMissing));
     }
     Ok(())
 }
@@ -1439,8 +1434,11 @@ fn build_runtime_status(
     env: &EnvSettings,
 ) -> RuntimeStatus {
     RuntimeStatus {
-        asr_configured: snapshot.asr.is_some() || snapshot.local_asr.is_some(),
-        local_asr_configured: snapshot.local_asr.is_some(),
+        asr_configured: snapshot.asr.is_some(),
+        local_asr_configured: snapshot
+            .asr
+            .as_ref()
+            .is_some_and(|transcriber| transcriber.is_local()),
         asr_engine_available: local_asr::engine_available(
             env.get(crate::asr::ENV_WHISPER).as_deref(),
         ),

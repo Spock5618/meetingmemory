@@ -1994,7 +1994,7 @@ fn local_mode_without_a_model_reports_model_missing_and_delete_clears_it() {
         AT,
     )
     .expect("save model");
-    assert!(runtime.snapshot().local_asr.is_some());
+    assert!(runtime.snapshot().asr.is_some());
     service::delete_asr_model(&db, &runtime, &secrets, &env, &paths, "whisper-tiny")
         .expect("delete");
     assert!(!model.exists());
@@ -2159,7 +2159,7 @@ fn manual_small_model_flow_with_staged_engine() {
     .expect("save selection with a model");
     assert_eq!(runtime.snapshot().asr_error, None);
     let transcript = runtime
-        .local_asr()
+        .asr()
         .expect("local client")
         .transcribe(Path::new(&audio), Some("en"))
         .expect("transcribe");
@@ -2208,10 +2208,10 @@ fn manual_small_download_activation_and_transcription() {
         &env,
         &paths.app_data,
     );
-    assert!(runtime.snapshot().local_asr.is_some());
+    assert!(runtime.snapshot().asr.is_some());
     assert_eq!(runtime.snapshot().asr_error, None);
     let transcript = runtime
-        .local_asr()
+        .asr()
         .expect("local client")
         .transcribe(Path::new(&audio), Some("en"))
         .expect("transcribe");

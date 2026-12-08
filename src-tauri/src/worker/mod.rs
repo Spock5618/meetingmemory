@@ -101,11 +101,7 @@ fn run_loop(app: AppHandle, wake: Arc<(Mutex<bool>, Condvar)>) {
             continue;
         };
         let snapshot = runtime.snapshot();
-        let pipeline = LocalPipeline::new(
-            snapshot.asr.as_deref(),
-            snapshot.local_asr.as_deref(),
-            snapshot.diarizer.as_deref(),
-        );
+        let pipeline = LocalPipeline::new(snapshot.asr.as_deref(), snapshot.diarizer.as_deref());
 
         let now = crate::queue::now_rfc3339();
         let outcome = runtime.with_pipeline(|| run_iteration(&db, &pipeline, &now, policy));

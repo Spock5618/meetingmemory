@@ -89,7 +89,7 @@ pub fn cancel_meeting(
     worker: tauri::State<'_, Worker>,
 ) -> Result<MeetingDetail, UiError> {
     let detail = service::cancel_meeting(&db, &meeting_id, &queue::now_rfc3339())?;
-    runtime.cancel_local_asr();
+    runtime.cancel_asr();
     worker.notify();
     Ok(detail)
 }

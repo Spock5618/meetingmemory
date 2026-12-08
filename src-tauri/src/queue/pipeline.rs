@@ -8,7 +8,7 @@
 use std::path::Path;
 
 use crate::align::{align_transcription, persist_alignment};
-use crate::asr::{AsrClient, LocalAsrClient, Transcription};
+use crate::asr::{Transcriber, Transcription};
 use crate::db::Database;
 use crate::db::meeting_speakers::MeetingSpeakersRepo;
 use crate::db::meetings::MeetingsRepo;
@@ -37,48 +37,27 @@ pub trait PipelineExecutor {
     fn diarize(&self, meeting: &Meeting, audio: &Path) -> Result<Diarization, PipelineError>;
 }
 
-/// Real executor backed by the configured ASR client and local ONNX diarizer.
+/// Real executor backed by the configured ASR adapter and local ONNX diarizer.
 ///
-/// Both clients are optional: a missing client produces a typed pipeline
+/// Both stages are optional: a missing adapter produces a typed pipeline
 /// error, which the queue retries and eventually reports as a failed job.
 pub struct LocalPipeline<'a> {
-    asr: Option<&'a AsrClient>,
-    local_asr: Option<&'a LocalAsrClient>,
+    asr: Option<&'a dyn Transcriber>,
     diarizer: Option<&'a Diarizer>,
 }
 
 impl<'a> LocalPipeline<'a> {
-    pub fn new(
-        asr: Option<&'a AsrClient>,
-        local_asr: Option<&'a LocalAsrClient>,
-        diarizer: Option<&'a Diarizer>,
-    ) -> Self {
-        Self {
-            asr,
-            local_asr,
-            diarizer,
-        }
+    pub fn new(asr: Option<&'a dyn Transcriber>, diarizer: Option<&'a Diarizer>) -> Self {
+        Self { asr, diarizer }
     }
 }
 
 impl PipelineExecutor for LocalPipeline<'_> {
     fn transcribe(&self, meeting: &Meeting, audio: &Path) -> Result<Transcription, PipelineError> {
-        if let Some(client) = self.local_asr {
-            return client
-                .transcribe(audio, meeting.language.as_deref())
-                .map_err(PipelineError::from);
-        }
         let client = self.asr.ok_or(PipelineError::AsrNotConfigured)?;
-        let future = client.transcribe(audio, meeting.language.as_deref());
-        // Run the request on a scoped thread so a caller that happens to be
-        // inside another async runtime does not hit a nested `block_on`.
-        let result = std::thread::scope(|scope| {
-            scope
-                .spawn(|| tauri::async_runtime::block_on(future))
-                .join()
-                .map_err(|_| PipelineError::Executor("ASR worker panicked".to_string()))
-        })?;
-        result.map_err(PipelineError::from)
+        client
+            .transcribe(audio, meeting.language.as_deref())
+            .map_err(PipelineError::from)
     }
 
     fn diarize(&self, _meeting: &Meeting, audio: &Path) -> Result<Diarization, PipelineError> {
@@ -201,4 +180,75 @@ pub(crate) fn registered_turns(
             .then(left.local_label.cmp(&right.local_label))
     });
     Ok(turns)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::asr::TranscribeError;
+    use crate::db::models::MeetingStatus;
+
+    struct FakeTranscriber;
+
+    impl Transcriber for FakeTranscriber {
+        fn transcribe(
+            &self,
+            audio: &Path,
+            language: Option<&str>,
+        ) -> Result<Transcription, TranscribeError> {
+            assert_eq!(audio, Path::new("audio.wav"));
+            Ok(Transcription {
+                text: "synthetic transcript".to_string(),
+                language: language.map(str::to_string),
+                duration_ms: Some(1_000),
+                words: Vec::new(),
+                segments: Vec::new(),
+                provider: "fake".to_string(),
+                model: "fake-model".to_string(),
+                word_timestamps: false,
+            })
+        }
+    }
+
+    fn meeting() -> Meeting {
+        Meeting {
+            id: "mtg_synthetic".to_string(),
+            title: Some("Synthetic meeting".to_string()),
+            started_at: "2026-12-08T00:00:00Z".to_string(),
+            duration_ms: 1_000,
+            status: MeetingStatus::Imported,
+            language: Some("en".to_string()),
+            asr_provider: None,
+            asr_model: None,
+            audio_path: None,
+            audio_delete_after: None,
+            diarization_model: None,
+            diarization_version: None,
+        }
+    }
+
+    #[test]
+    fn local_pipeline_transcribes_through_the_transcriber_seam() {
+        let transcriber = FakeTranscriber;
+        let pipeline = LocalPipeline::new(Some(&transcriber), None);
+
+        let output = pipeline
+            .transcribe(&meeting(), Path::new("audio.wav"))
+            .expect("fake transcription");
+
+        assert_eq!(output.text, "synthetic transcript");
+        assert_eq!(output.provider, "fake");
+        assert_eq!(output.language.as_deref(), Some("en"));
+    }
+
+    #[test]
+    fn local_pipeline_reports_missing_transcriber() {
+        let pipeline = LocalPipeline::new(None, None);
+
+        let error = pipeline
+            .transcribe(&meeting(), Path::new("audio.wav"))
+            .expect_err("missing transcriber");
+
+        assert!(matches!(error, PipelineError::AsrNotConfigured));
+    }
 }
