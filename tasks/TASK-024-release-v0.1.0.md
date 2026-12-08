@@ -27,7 +27,7 @@ Priority: последняя
       пользовательские изменения TASK-022c–022f, TASK-023 и исправления.
 - [ ] README EN/RU: заменить «plans to include» на фактическое состояние
       v0.1.0 и ограничения.
-- [ ] `PROJECT.md` и `AGENTS.md`: статусы задач и текущая задача.
+- [ ] `PROJECT.md` и `tasks/ROADMAP-STATE.md`: статусы задач и очередь.
 - [ ] `npm run ci`, Rust-проверки, `assets:verify` и `version:check` зелёные.
 
 ### 2. Коммит и тег
@@ -56,8 +56,7 @@ Priority: последняя
 
 ### 5. После релиза
 
-- [ ] Отметить задачи `DONE` в `tasks/ROADMAP-STATE.md`, `AGENTS.md` и
-      `PROJECT.md`.
+- [ ] Отметить задачи `DONE` в `tasks/ROADMAP-STATE.md` и `PROJECT.md`.
 - [ ] Записать known issues и ссылку на релиз.
 - [ ] При необходимости выпустить advisory или патч; не переиспользовать тег.
 

@@ -5,10 +5,11 @@
 
 ## Предпосылки
 
-Считаются выполненными: TASK-007–TASK-022, включая TASK-020b и TASK-021.
-TASK-022c (локальный Whisper) и TASK-022g (ONNX Runtime 1.23.2) — DONE.
-TASK-022b — PAUSED, возобновляется после TASK-022f. Если это не так,
-остановись и сверься с `AGENTS.md`.
+Считаются выполненными: TASK-001–TASK-022, включая TASK-020b и TASK-021.
+Файлы ранних задач (TASK-001…TASK-006) — в `tasks/`, история — в
+`CHANGELOG.md`. TASK-022c (локальный Whisper) и TASK-022g (ONNX Runtime
+1.23.2) — DONE. TASK-022b — PAUSED, возобновляется после TASK-022f. Если это
+не так, остановись и сверься с `AGENTS.md`.
 
 ## Handoff — с чего продолжить (2026-12-08)
 
@@ -142,7 +143,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib real_engine_smoke -- --ign
 
 | ID | Статус | Тема | Файл |
 |---|---|---|---|
-| TASK-025 | TODO | Разгрузка `AGENTS.md`: правила и указатели вместо статуса и дублей | `tasks/TASK-025-docs-agent-context-pruning.md` |
+| TASK-025 | REVIEW | Разгрузка `AGENTS.md`: правила и указатели вместо статуса и дублей | `tasks/TASK-025-docs-agent-context-pruning.md` |
 | TASK-026 | TODO | Обзор архитектуры под deep modules и скил `codebase-design` | `tasks/TASK-026-architecture-survey.md` |
 
 Порядок: 025 → 026. Обе задачи не блокируют UX-очередь и релиз, берутся по
@@ -178,6 +179,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib real_engine_smoke -- --ign
 | 2026-12-06 | TASK-022c | Ручная проверка провалена: `asr_engine_missing` (движок не staged в dev) и `asr_model_missing` при скачанной модели — `save_asr` строит клиент до записи настроек и падает без движка | — |
 | 2026-12-06 | TASK-022c | Баг исправлен в `0f868f7`: настройки пишутся до сборки клиента, ошибка движка идёт в runtime, UI обновляет runtime, `dev:local` подхватывает staged-движок; автопроверки и ревью зелёные | `0f868f7` |
 | 2026-12-06 | TASK-022g | Создана задача: встроенный ORT 1.22 не грузится крейтом `ort 2.0.0-rc.15` (`graph_optimization_level is not valid`); решение — ORT 1.23.2 + `api-23` | `tasks/TASK-022g-ort-1.23.md` |
+| 2026-12-08 | TASK-025 | REVIEW: `AGENTS.md` 17 446 → 9 491 байт (−45,6 %); статус — в `ROADMAP-STATE.md`, команды — `package.json`/`docs/commands.md`, карта — `docs/project-map.md`; таблица переноса — в задаче | `docs/agent-context-pruning` |
 
 ## TASK-022g — почему диаризация не работала со встроенным ORT
 
