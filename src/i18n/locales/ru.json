@@ -368,6 +368,19 @@
     "unmatchConfirm": "Отменить матч",
     "unmatchSuccess": "Матч отменён."
   },
+  "speakerSummary": {
+    "found_one": "Найден {{count}} голос",
+    "found_few": "Найдено {{count}} голоса",
+    "found_many": "Найдено {{count}} голосов",
+    "found_other": "Найдено {{count}} голоса",
+    "unnamed_one": "без имени: {{count}}",
+    "unnamed_few": "без имени: {{count}}",
+    "unnamed_many": "без имени: {{count}}",
+    "unnamed_other": "без имени: {{count}}",
+    "allNamed": "все голоса с именем",
+    "openPeople": "Проверить спикеров",
+    "empty": "Голоса не найдены."
+  },
   "settings": {
     "title": "Настройки",
     "hint": "ASR, хранение аудио, локальные модели и пороги идентичности.",

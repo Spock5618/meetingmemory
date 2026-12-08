@@ -368,6 +368,19 @@
     "unmatchConfirm": "Unmatch",
     "unmatchSuccess": "Match removed."
   },
+  "speakerSummary": {
+    "found_one": "Found {{count}} voice",
+    "found_few": "Found {{count}} voices",
+    "found_many": "Found {{count}} voices",
+    "found_other": "Found {{count}} voices",
+    "unnamed_one": "{{count}} without a name",
+    "unnamed_few": "{{count}} without a name",
+    "unnamed_many": "{{count}} without a name",
+    "unnamed_other": "{{count}} without a name",
+    "allNamed": "every voice has a name",
+    "openPeople": "Review speakers",
+    "empty": "No voices found."
+  },
   "settings": {
     "title": "Settings",
     "hint": "ASR, audio retention, local models and identity thresholds.",

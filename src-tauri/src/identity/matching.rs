@@ -181,8 +181,24 @@ pub fn match_cluster(
     if cluster.quality < settings.quality_profile_min {
         return Ok(if cluster.speech_ms < settings.min_speech_profile_ms {
             empty(MatchDecision::Unknown, vec![MatchReason::LowQuality], false)
-        } else {
+        } else if let Some(score) = score
+            && score >= settings.score_review
+        {
             reviewed(vec![MatchReason::LowQuality])
+        } else if stale_exists {
+            empty(
+                MatchDecision::NeedsReview,
+                vec![MatchReason::StaleProfilesExist],
+                false,
+            )
+        } else if !active.is_empty() && compatible.is_empty() {
+            empty(
+                MatchDecision::NeedsReview,
+                vec![MatchReason::ClusterModelMismatch],
+                false,
+            )
+        } else {
+            empty(MatchDecision::New, vec![MatchReason::LowQuality], false)
         });
     }
 
@@ -200,11 +216,57 @@ pub fn match_cluster(
     }
 
     if cluster.speech_ms < settings.min_speech_auto_ms {
-        return Ok(reviewed(vec![MatchReason::ClusterShortForAuto]));
+        if let Some(score) = score
+            && score >= settings.score_review
+        {
+            return Ok(reviewed(vec![MatchReason::ClusterShortForAuto]));
+        }
+        if stale_exists {
+            return Ok(empty(
+                MatchDecision::NeedsReview,
+                vec![MatchReason::StaleProfilesExist],
+                false,
+            ));
+        }
+        if !active.is_empty() && compatible.is_empty() {
+            return Ok(empty(
+                MatchDecision::NeedsReview,
+                vec![MatchReason::ClusterModelMismatch],
+                false,
+            ));
+        }
+        return Ok(empty(
+            MatchDecision::New,
+            vec![MatchReason::ClusterShortForAuto],
+            false,
+        ));
     }
 
     if cluster.quality < settings.quality_auto_min {
-        return Ok(reviewed(vec![MatchReason::LowQualityForAuto]));
+        if let Some(score) = score
+            && score >= settings.score_review
+        {
+            return Ok(reviewed(vec![MatchReason::LowQualityForAuto]));
+        }
+        if stale_exists {
+            return Ok(empty(
+                MatchDecision::NeedsReview,
+                vec![MatchReason::StaleProfilesExist],
+                false,
+            ));
+        }
+        if !active.is_empty() && compatible.is_empty() {
+            return Ok(empty(
+                MatchDecision::NeedsReview,
+                vec![MatchReason::ClusterModelMismatch],
+                false,
+            ));
+        }
+        return Ok(empty(
+            MatchDecision::New,
+            vec![MatchReason::LowQualityForAuto],
+            false,
+        ));
     }
 
     if !active.is_empty() && compatible.is_empty() {

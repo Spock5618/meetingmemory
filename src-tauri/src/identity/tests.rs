@@ -768,6 +768,86 @@ fn first_meeting_creates_a_person_profile_and_history() {
 }
 
 #[test]
+fn medium_cluster_without_a_candidate_creates_a_person_without_a_profile() {
+    let db = Database::open_in_memory().expect("open");
+    create_meeting(&db, "meeting_01");
+    let first = diarization(vec![diarize_cluster(
+        "SPK_00",
+        130_000,
+        0.90,
+        vec![1.0, 0.0],
+        4,
+    )]);
+    register_diarization(&db, "meeting_01", &first, AT).expect("first");
+
+    create_meeting(&db, "meeting_02");
+    let second = diarization(vec![diarize_cluster(
+        "SPK_00",
+        60_000,
+        0.90,
+        vec![0.0, 1.0],
+        3,
+    )]);
+    let summary = register_diarization(&db, "meeting_02", &second, AT).expect("register");
+    assert_eq!(summary.new_people, 1);
+    assert_eq!(summary.needs_review, 0);
+
+    db.with_conn(|conn| {
+        let people = PeopleRepo::list(conn, false)?;
+        assert_eq!(people.len(), 2);
+        assert_eq!(people[1].id, "spk_0002");
+        assert!(people[1].display_name.is_none());
+        assert_eq!(
+            VoiceProfilesRepo::list_all(conn)?.len(),
+            1,
+            "a 30-120 s cluster must not create a profile"
+        );
+        let clusters = MeetingSpeakersRepo::list_by_meeting(conn, "meeting_02")?;
+        assert_eq!(clusters[0].status, SpeakerStatus::New);
+        assert_eq!(clusters[0].person_id.as_deref(), Some("spk_0002"));
+        assert!(clusters[0].profile_id.is_none());
+        Ok(())
+    })
+    .expect("inspect");
+}
+
+#[test]
+fn medium_cluster_with_a_candidate_stays_in_review_without_a_person() {
+    let db = Database::open_in_memory().expect("open");
+    create_meeting(&db, "meeting_01");
+    let first = diarization(vec![diarize_cluster(
+        "SPK_00",
+        130_000,
+        0.90,
+        vec![1.0, 0.0],
+        4,
+    )]);
+    register_diarization(&db, "meeting_01", &first, AT).expect("first");
+
+    create_meeting(&db, "meeting_02");
+    let second = diarization(vec![diarize_cluster(
+        "SPK_00",
+        60_000,
+        0.90,
+        embedding_for(0.75),
+        3,
+    )]);
+    let summary = register_diarization(&db, "meeting_02", &second, AT).expect("register");
+    assert_eq!(summary.needs_review, 1);
+    assert_eq!(summary.new_people, 0);
+
+    db.with_conn(|conn| {
+        assert_eq!(PeopleRepo::list(conn, false)?.len(), 1);
+        let clusters = MeetingSpeakersRepo::list_by_meeting(conn, "meeting_02")?;
+        assert_eq!(clusters[0].status, SpeakerStatus::NeedsReview);
+        assert!(clusters[0].person_id.is_none());
+        assert_eq!(clusters[0].candidates.len(), 1);
+        Ok(())
+    })
+    .expect("inspect");
+}
+
+#[test]
 fn second_meeting_matches_the_same_person() {
     let db = Database::open_in_memory().expect("open");
     create_meeting(&db, "meeting_01");

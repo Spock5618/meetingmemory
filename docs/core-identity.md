@@ -325,11 +325,27 @@ if speech_ms < min_speech_profile_ms:          # 10–30 с
         unknown / CLUSTER_SHORT_FOR_AUTO
 
 if speech_ms < min_speech_auto_ms:             # 30–120 с
-    needs_review / CLUSTER_SHORT_FOR_AUTO
+    if score !== null && score >= score_review:
+        needs_review / CLUSTER_SHORT_FOR_AUTO
+    else if profiles.some(p => p.status === "stale"):
+        needs_review / STALE_PROFILES_EXIST
+    else if active.length > 0 && compatible.length === 0:
+        needs_review / CLUSTER_MODEL_MISMATCH
+    else:
+        new / CLUSTER_SHORT_FOR_AUTO       # новый spk_XXXX без профиля
+        auto_profile_allowed = false
 
 # speech_ms >= min_speech_auto_ms
 if quality < quality_auto_min:
-    needs_review / LOW_QUALITY_FOR_AUTO
+    if score !== null && score >= score_review:
+        needs_review / LOW_QUALITY_FOR_AUTO
+    else if profiles.some(p => p.status === "stale"):
+        needs_review / STALE_PROFILES_EXIST
+    else if active.length > 0 && compatible.length === 0:
+        needs_review / CLUSTER_MODEL_MISMATCH
+    else:
+        new / LOW_QUALITY_FOR_AUTO         # новый spk_XXXX без профиля
+        auto_profile_allowed = false
 
 if active.length > 0 && compatible.length === 0:
     needs_review / CLUSTER_MODEL_MISMATCH
@@ -839,7 +855,9 @@ class IdentityError extends Error {
 3. **Margin:** score 0.85, runner 0.80 → `needs_review` (`LOW_MARGIN`).
 4. **Один человек в реестре:** `margin = null`, score 0.85 → `auto`.
 5. **Короткий кластер:** 8 с → `unknown`, кандидаты пусты; 20 с + score 0.75
-   → `needs_review`; 20 с + score 0.40 → `unknown`.
+   → `needs_review`; 20 с + score 0.40 → `unknown`. 60 с без кандидата →
+   `new` без профиля (голос появляется в «Людях»); 60 с + score 0.75 →
+   `needs_review` с кандидатом.
 6. **Stale:** единственный профиль stale, кластер 130 с → `needs_review`
    (`STALE_PROFILES_EXIST`), не `new`.
 7. **Чужая модель:** `active_model.version = "1"`, кластер версии `"0"`,
