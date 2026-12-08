@@ -1,6 +1,6 @@
 # TASK-026 — SPIKE/DOCS: обзор архитектуры под deep modules
 
-Status: REVIEW
+Status: DONE
 Type: SPIKE/DOCS (исследование и отчёт; продуктовый код не меняется)
 Оценка: 1–2 дня
 Зависимости: TASK-025 (желательно, чтобы не читать раздутый `AGENTS.md`),
