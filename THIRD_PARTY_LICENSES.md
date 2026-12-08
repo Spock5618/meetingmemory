@@ -125,7 +125,7 @@ repository conventions and trigger wording.
 
 | Component | Version / source | License | How it is used | Upstream / license link |
 |---|---|---|---|---|
-| Matt Pocock agent skills | `main` snapshot on 2026-12-08 | MIT | Grilling, domain modeling and agent-documentation skills for OpenCode | <https://github.com/mattpocock/skills> |
+| Matt Pocock agent skills | `main` snapshot on 2026-12-08 | MIT | Grilling, domain modeling, deep-module design and agent-documentation skills for OpenCode | <https://github.com/mattpocock/skills> |
 
 ## Bundled runtime tools
 
