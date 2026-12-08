@@ -189,7 +189,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib real_engine_smoke -- --ign
 | 2026-12-08 | TASK-025b | DONE: влито в `main` поверх 025, CI на `main` зелёный | merge `70853e6` |
 | 2026-12-08 | TASK-026 | REVIEW: скил `codebase-design`, команда `/architecture-review`, отчёт `docs/architecture-review-2026-12-08.md`; 7 кандидатов, пользователь выбрал первым ASR; `npm run ci` зелёный | `docs/architecture-survey` |
 | 2026-12-08 | TASK-026 | DONE: влито в `main`; `npm run ci` на ветке зелёный (143 frontend-теста), продуктовый код не менялся | merge `f53f620` |
-| 2026-12-08 | TASK-027 | REVIEW: `Transcriber` + `LocalWhisperTranscriber`/`RemoteAsrTranscriber`; `LocalPipeline` и `Runtime` используют trait; cargo fmt/clippy/check/test и `npm run ci` зелёные (445 Rust-тестов); ждём ручную проверку Whisper | `task/027` |
+| 2026-12-08 | TASK-027 | REVIEW: `Transcriber` + `LocalWhisperTranscriber`/`RemoteAsrTranscriber`; `LocalPipeline` и `Runtime` используют trait; cargo fmt/clippy/check/test и `npm run ci` зелёные (445 Rust-тестов); ждём ручную проверку Whisper | `bf6a273` |
 
 ## TASK-022g — почему диаризация не работала со встроенным ORT
 
