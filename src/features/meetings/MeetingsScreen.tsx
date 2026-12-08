@@ -372,6 +372,7 @@ export function MeetingsScreen() {
           <p>
             {t("meetings.deleteSuccess", {
               title: deleteNotice.title ?? t("format.untitled"),
+              people: deleteNotice.result.peopleDeleted,
               profiles: deleteNotice.result.profilesDeleted,
               keptShared: deleteNotice.result.profilesKeptShared,
               keptByChoice: deleteNotice.result.profilesKeptByChoice,

@@ -131,7 +131,7 @@ cargo test --manifest-path src-tauri/Cargo.toml --lib real_engine_smoke -- --ign
 | UX-012 | P1 | NEW | Retention: по умолчанию не удалять; после обработки или через N дней |
 | UX-014 | P1 | NEW | Авто-экспорт в папку (Obsidian), переэкспорт после переименования; `tasks/UX-014-auto-export-obsidian.md` |
 | UX-015 | P2 | NEW | Папка входящих записей: новые файлы и запуск распознавания; `tasks/UX-015-watch-recordings-folder.md` |
-| UX-016 | P0 | NEW | Удаление записи: понятный диалог и реальное удаление спикеров; `tasks/UX-016-delete-meeting-dialog.md` |
+| UX-016 | P0 | REVIEW | Удаление записи: понятный диалог и реальное удаление спикеров; ветка `ux/delete-meeting`, `6927812` |
 | UX-017 | P1 | NEW | Сводка спикеров (найдено / новых) и ссылка на проверку вместо списка сверху; `tasks/UX-017-speaker-summary.md` |
 | UX-018 | P2 | NEW | Переименовать раздел «Люди» на понятное название; `tasks/UX-018-people-section-name.md` |
 | UX-019 | P1 | NEW | «Люди»: чистые примеры голоса без перекрытия, с предполагаемым именем, весами и play/pause; `tasks/UX-019-people-voice-examples.md` |
@@ -324,3 +324,4 @@ duration_ms=22049 turns=4 clusters=2 dim=256 segmentation_ms=473 total_ms=899  o
 | 2026-12-08 | UX-018 | Заведена P2: переименовать раздел «Люди» | `tasks/UX-018-people-section-name.md` |
 | 2026-12-08 | UX-019 | Заведена P1: примеры голоса только из чистых участков, с именем, весами и play/pause | `tasks/UX-019-people-voice-examples.md` |
 | 2026-12-08 | UX-007 | Уточнена P1: реальный прогресс недостижим — переделать на шаги с таймером | `tasks/UX-000-feedback-log.md` |
+| 2026-12-08 | UX-016 | REVIEW: ветка `ux/delete-meeting`; галочка удаляет профили и карточки людей, говоривших только здесь, без галочки — только запись; DTO `peopleDeleted`, RU/EN, docs/commands.md и тесты; `npm run ci` и Rust-набор зелёные, ждём ручную проверку | `6927812` |

@@ -196,9 +196,11 @@ pub struct ReprocessResult {
 #[serde(rename_all = "camelCase")]
 pub struct DeleteMeetingResult {
     pub profiles_deleted: i64,
+    /// People soft-deleted because they spoke only in this meeting.
+    pub people_deleted: i64,
     /// Profiles kept because the person appears in another meeting.
     pub profiles_kept_shared: i64,
-    /// Profiles kept because the user declined to delete embeddings.
+    /// Profiles kept because the user declined to delete speakers.
     pub profiles_kept_by_choice: i64,
     pub audio_removed: bool,
 }

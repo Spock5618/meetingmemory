@@ -73,7 +73,7 @@ interface MeetingsState {
   cancelSelected: () => Promise<void>;
   reprocessSelected: () => Promise<boolean>;
   deleteSelected: (
-    deleteProfiles: boolean,
+    deleteSpeakers: boolean,
   ) => Promise<DeleteMeetingResult | null>;
   clearDeleteNotice: () => void;
   loadDeletionInfo: (
@@ -335,7 +335,7 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
     }
   },
 
-  deleteSelected: async (deleteProfiles) => {
+  deleteSelected: async (deleteSpeakers) => {
     const meetingId = get().selectedId;
     if (!meetingId) {
       return null;
@@ -343,7 +343,7 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
     const title = get().meetings.find((item) => item.id === meetingId)?.title ?? null;
     set({ deleting: true, error: null, deleteNotice: null });
     try {
-      const result = await deleteMeetingApi(meetingId, deleteProfiles);
+      const result = await deleteMeetingApi(meetingId, deleteSpeakers);
       set({ deleteNotice: { title, result } });
       // Reload first and drop the deleted row even if the reload failed, so the
       // auto-select effect never picks the meeting that no longer exists.

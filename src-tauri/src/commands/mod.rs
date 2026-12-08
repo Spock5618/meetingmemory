@@ -128,19 +128,26 @@ pub async fn reprocess_meeting(
     .map_err(|_| UiError::internal())?
 }
 
-/// Delete a meeting; voice profiles are removed only when the flag is set and
-/// the person appears exclusively in this meeting.
+/// Delete a meeting; voice profiles and people are removed only when the flag
+/// is set and the person appears exclusively in this meeting.
 #[tauri::command]
 pub async fn delete_meeting(
     app: tauri::AppHandle,
     meeting_id: String,
-    delete_profiles: bool,
+    delete_speakers: bool,
 ) -> Result<DeleteMeetingResult, UiError> {
     tauri::async_runtime::spawn_blocking(move || {
         let db = app.state::<Database>();
         let audio = app.state::<AudioImporter>();
         let runtime = app.state::<Runtime>();
-        service::delete_meeting(&db, &audio, &runtime, &meeting_id, delete_profiles)
+        service::delete_meeting(
+            &db,
+            &audio,
+            &runtime,
+            &meeting_id,
+            delete_speakers,
+            &queue::now_rfc3339(),
+        )
     })
     .await
     .map_err(|_| UiError::internal())?
