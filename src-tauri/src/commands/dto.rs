@@ -32,6 +32,12 @@ pub struct JobView {
     pub attempts: i64,
     pub error: Option<String>,
     pub next_retry_at: Option<String>,
+    /// When the job was queued. The UI counts queue time from it.
+    pub created_at: String,
+    /// Start of the current pipeline stage; `None` for a pending job. The UI
+    /// relies on the invariant that `updated_at` changes only on claim, stage
+    /// entry, completion, error and cancel.
+    pub updated_at: Option<String>,
     /// `pending`/`running` or a `failed` job that is waiting for a retry.
     pub active: bool,
 }

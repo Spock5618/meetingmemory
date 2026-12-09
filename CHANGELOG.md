@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Honest processing informer (UX-007): the list and the meeting card no longer
+  show `jobs.progress` as a frozen percentage. While processing runs they show
+  the current **Stage** (`preparing`, `transcribing`, `diarizing`, `matching`,
+  `aligning`), "Stage N of 5", a timer since the stage started and, in the card,
+  the total time since the job was queued plus the completed/current/ahead
+  stages. A pending job shows the queue time from `createdAt`, and a job waiting
+  for a retry shows a countdown from `nextRetryAt` without a running timer or
+  bar. `JobView` gains `createdAt` and `updatedAt`; database schema, migrations,
+  progress values, stages, retries and the export format are unchanged.
+
 - Naming through the People directory (UX-002): a person's name is edited in
   the directory card, not in a meeting review. When the person already appears
   in recordings, the save asks whether to show the new name everywhere, only in

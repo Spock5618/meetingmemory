@@ -1610,6 +1610,8 @@ fn job_view(job: &Job) -> JobView {
         attempts: job.attempts,
         error: job.error.clone(),
         next_retry_at: job.next_retry_at.clone(),
+        created_at: job.created_at.clone(),
+        updated_at: job.updated_at.clone(),
         active: job_active(job),
     }
 }

@@ -290,9 +290,10 @@ import → ffmpeg normalize → queue job → ASR → diarize → identity match
    строка `meetings` и дедлайн retention.
 2. **Очередь.** `start_meeting` → `queue::enqueue` → `Worker::notify` →
    `queue::run_next`. Стадии: `preparing → transcribing → diarizing →
-   matching → aligning`, прогресс 0/5/45/80/90 %, успех — `done` и
-   `meetings.status = ready`. Ошибка — до 3 попыток с задержкой 30 с → …
-   до 30 мин.
+   matching → aligning`, внутренние контрольные точки прогресса
+   0/5/45/80/90 %, успех — `done` и `meetings.status = ready`. UI показывает
+   **Стадии** и таймер, процент не выводит (UX-007). Ошибка — до 3 попыток
+   с задержкой 30 с → … до 30 мин.
 3. **ASR.** `LocalPipeline::transcribe`:
    - локальный `LocalAsrClient` запускает `meetingmemory-whisper` без shell,
      читает JSON из stdout, не сохраняет stderr, поддерживает отмену/таймаут,
@@ -335,9 +336,10 @@ import → ffmpeg normalize → queue job → ASR → diarize → identity match
 `settings.onboardingCompleted = false`.
 
 - **Meetings** (`src/features/meetings/`): `MeetingsScreen` — master-detail.
-  `MeetingList` — карточки со статусом и прогрессом; `MeetingDetail` —
-  карточка, спикеры, транскрипт, плеер, запуск/отмена, переобработка,
-  удаление, экспорт; `SpeakerReview`/`SpeakerRow`/`SpeakerSearch` — проверка
+  `MeetingList` — карточки со статусом и информером **Стадий**;
+  `MeetingDetail` — карточка, спикеры, транскрипт, плеер, запуск/отмена,
+  переобработка, удаление, экспорт;
+  `SpeakerReview`/`SpeakerRow`/`SpeakerSearch` — проверка
   и подпись; диалоги `MergeSpeakersDialog`, `SplitSpeakerDialog`,
   `UnmatchSpeakerDialog`, `ReprocessMeetingDialog`, `DeleteMeetingDialog`,
   `NewPersonForm`; `AudioPlayer`, `TranscriptList`, `OtherVoicesRow`.

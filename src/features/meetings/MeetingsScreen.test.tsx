@@ -58,6 +58,8 @@ function job(overrides: Partial<JobView> = {}): JobView {
     attempts: 1,
     error: null,
     nextRetryAt: null,
+    createdAt: "2026-12-05T10:00:00Z",
+    updatedAt: "2026-12-05T10:00:10Z",
     active: true,
     ...overrides,
   };
@@ -236,10 +238,15 @@ describe("MeetingsScreen", () => {
     ).toBeInTheDocument();
   });
 
-  it("shows status, progress, date, and duration in the list", async () => {
+  it("shows status, stages, date, and duration in the list", async () => {
     const item = meetingItem({
       status: "processing",
-      job: job({ progress: 0.45, attempts: 2 }),
+      job: job({
+        progress: 0.45,
+        attempts: 2,
+        createdAt: new Date(Date.now() - 125_000).toISOString(),
+        updatedAt: new Date(Date.now() - 5_000).toISOString(),
+      }),
     });
 
     mockInvoke({
@@ -252,20 +259,19 @@ describe("MeetingsScreen", () => {
     render(<MeetingsScreen />);
 
     expect(
-      (await screen.findAllByText(/Определение спикеров/)).length,
+      (await screen.findAllByText("Определение спикеров")).length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText("Стадия 3 из 5").length,
+    ).toBeGreaterThan(0);
+    expect(
+      screen.getAllByText(/^Всего: 02:0[5-9]$/).length,
     ).toBeGreaterThan(0);
     const progress = screen.getAllByRole("progressbar")[0];
-    expect(progress).toHaveAttribute("aria-valuenow", "45");
+    expect(progress).not.toHaveAttribute("aria-valuenow");
+    expect(screen.queryByText(/45\s?%/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Попытки/)).not.toBeInTheDocument();
     expect(screen.getAllByText("2 мин 5 с").length).toBeGreaterThan(0);
-    expect(
-      screen
-        .getAllByText(
-          (_content, element) =>
-            element?.tagName === "SPAN" &&
-            element.textContent?.includes("Попытки: 2") === true,
-        )
-        .length,
-    ).toBeGreaterThan(0);
   });
 
   it("shows a localized error when loading the list fails", async () => {
