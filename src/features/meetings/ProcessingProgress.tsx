@@ -94,13 +94,6 @@ export function ProcessingProgress({ job, variant }: ProcessingProgressProps) {
     return null;
   }
 
-  const attempts =
-    job.attempts > 0 ? (
-      <span className="text-muted-foreground">
-        {t("meetings.attempts", { count: job.attempts })}
-      </span>
-    ) : null;
-
   if (job.status === "pending") {
     return (
       <Wrapper className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
@@ -109,7 +102,6 @@ export function ProcessingProgress({ job, variant }: ProcessingProgressProps) {
             time: formatClock(elapsedSince(job.createdAt, now)),
           })}
         </span>
-        {attempts}
       </Wrapper>
     );
   }
@@ -129,7 +121,6 @@ export function ProcessingProgress({ job, variant }: ProcessingProgressProps) {
             {t(progressStageKey(job.progress))}
           </span>
           <span className="text-rose-700">{retryLabel}</span>
-          {attempts}
         </span>
         {variant === "full" ? (
           <StageList current={index} state="failed" />
@@ -139,7 +130,6 @@ export function ProcessingProgress({ job, variant }: ProcessingProgressProps) {
   }
 
   const index = stageIndex(job.progress);
-  const stageElapsed = elapsedSince(job.updatedAt ?? job.createdAt, now);
   const totalElapsed = elapsedSince(job.createdAt, now);
 
   return (
@@ -156,19 +146,10 @@ export function ProcessingProgress({ job, variant }: ProcessingProgressProps) {
         </span>
         <span
           className="text-muted-foreground"
-          aria-label={t("meetings.stageElapsedLabel")}
+          aria-label={t("meetings.totalElapsedLabel")}
         >
-          {formatClock(stageElapsed)}
+          {t("meetings.totalTime", { time: formatClock(totalElapsed) })}
         </span>
-        {variant === "full" ? (
-          <span
-            className="text-muted-foreground"
-            aria-label={t("meetings.totalElapsedLabel")}
-          >
-            {t("meetings.totalTime", { time: formatClock(totalElapsed) })}
-          </span>
-        ) : null}
-        {attempts}
       </span>
 
       <span

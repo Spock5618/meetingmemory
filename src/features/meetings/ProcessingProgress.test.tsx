@@ -61,15 +61,17 @@ describe("ProcessingProgress", () => {
     expect(screen.getByText("В очереди · 00:43")).toBeInTheDocument();
   });
 
-  it("names the current stage and counts its own time", () => {
+  it("names the current stage and shows one total timer", () => {
     render(<ProcessingProgress job={job()} variant="compact" />);
 
     expect(screen.getByText("Определение спикеров")).toBeInTheDocument();
     expect(screen.getByText("Стадия 3 из 5")).toBeInTheDocument();
-    expect(screen.getByText("00:10")).toBeInTheDocument();
-    expect(screen.getByText("00:10").closest("[aria-live]")).toBeNull();
+    expect(screen.getByText("Всего: 02:00")).toBeInTheDocument();
+    expect(screen.getByText("Всего: 02:00").closest("[aria-live]")).toBeNull();
+    expect(screen.queryByText("00:10")).not.toBeInTheDocument();
     expect(screen.queryByText(/45\s?%/)).not.toBeInTheDocument();
     expect(screen.queryByText(/осталось/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Попытки/)).not.toBeInTheDocument();
 
     const bar = screen.getByRole("progressbar", {
       name: "Прогресс обработки",
@@ -81,7 +83,7 @@ describe("ProcessingProgress", () => {
     act(() => {
       vi.advanceTimersByTime(2000);
     });
-    expect(screen.getByText("00:12")).toBeInTheDocument();
+    expect(screen.getByText("Всего: 02:02")).toBeInTheDocument();
   });
 
   it("lists every stage and the total time in the full variant", () => {
@@ -118,7 +120,7 @@ describe("ProcessingProgress", () => {
     );
 
     expect(screen.getByText("Повтор через 00:25")).toBeInTheDocument();
-    expect(screen.getByText("Попытки: 2")).toBeInTheDocument();
+    expect(screen.queryByText(/Попытки/)).not.toBeInTheDocument();
     expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     expect(screen.queryByText("00:25")).not.toBeInTheDocument();
 

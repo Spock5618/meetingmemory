@@ -265,21 +265,13 @@ describe("MeetingsScreen", () => {
       screen.getAllByText("Стадия 3 из 5").length,
     ).toBeGreaterThan(0);
     expect(
-      screen.getAllByText(/^00:0[5-9]$/).length,
+      screen.getAllByText(/^Всего: 02:0[5-9]$/).length,
     ).toBeGreaterThan(0);
     const progress = screen.getAllByRole("progressbar")[0];
     expect(progress).not.toHaveAttribute("aria-valuenow");
     expect(screen.queryByText(/45\s?%/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Попытки/)).not.toBeInTheDocument();
     expect(screen.getAllByText("2 мин 5 с").length).toBeGreaterThan(0);
-    expect(
-      screen
-        .getAllByText(
-          (_content, element) =>
-            element?.tagName === "SPAN" &&
-            element.textContent?.includes("Попытки: 2") === true,
-        )
-        .length,
-    ).toBeGreaterThan(0);
   });
 
   it("shows a localized error when loading the list fails", async () => {
