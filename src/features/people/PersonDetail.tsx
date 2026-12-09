@@ -183,7 +183,7 @@ export function PersonDetail({ people }: PersonDetailProps) {
           <h2 className="flex items-center gap-2 text-2xl font-semibold tracking-tight">
             <span
               aria-hidden="true"
-              className="h-3 w-3 rounded-full bg-slate-300"
+              className="h-3 w-3 rounded-full bg-muted-foreground/40"
               style={person.color ? { backgroundColor: person.color } : undefined}
             />
             {displayName}
@@ -219,7 +219,7 @@ export function PersonDetail({ people }: PersonDetailProps) {
             type="button"
             size="sm"
             variant="outline"
-            className="text-rose-700"
+            className="text-status-danger"
             disabled={busy}
             onClick={() => {
               setDeleteOpen(true);

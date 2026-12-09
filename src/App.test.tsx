@@ -1,10 +1,11 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { check as checkForUpdates } from "@tauri-apps/plugin-updater";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import App from "@/App";
 import i18n, { LANGUAGE_STORAGE_KEY } from "@/i18n";
+import { THEME_STORAGE_KEY } from "@/lib/theme";
 import { useAppStore } from "@/stores/useAppStore";
 import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
 import { usePeopleStore } from "@/features/people/usePeopleStore";
@@ -128,11 +129,46 @@ const checkForUpdatesMock = checkForUpdates as unknown as ReturnType<
   typeof vi.fn
 >;
 
+type MediaListener = (event: { matches: boolean }) => void;
+let mediaListeners: MediaListener[] = [];
+const addMediaListener = vi.fn(
+  (_event: string, listener: MediaListener) => {
+    mediaListeners.push(listener);
+  },
+);
+const removeMediaListener = vi.fn(
+  (_event: string, listener: MediaListener) => {
+    mediaListeners = mediaListeners.filter((entry) => entry !== listener);
+  },
+);
+
+function mockMatchMedia(matches: boolean) {
+  window.matchMedia = vi.fn(() => ({
+    matches,
+    media: "(prefers-color-scheme: dark)",
+    onchange: null,
+    addEventListener: addMediaListener,
+    removeEventListener: removeMediaListener,
+    addListener: vi.fn(),
+    removeListener: vi.fn(),
+    dispatchEvent: vi.fn(),
+  })) as unknown as typeof window.matchMedia;
+}
+
 describe("App", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
     localStorage.clear();
-    useAppStore.setState({ language: "ru", view: "meetings" });
+    mediaListeners = [];
+    mockMatchMedia(false);
+    document.documentElement.classList.remove("dark");
+    document.documentElement.style.colorScheme = "";
+    document.documentElement.style.backgroundColor = "";
+    useAppStore.setState({
+      language: "ru",
+      view: "meetings",
+      theme: "system",
+    });
     useMeetingsStore.setState(useMeetingsStore.getInitialState(), true);
     usePeopleStore.setState(usePeopleStore.getInitialState(), true);
     useSettingsStore.setState(useSettingsStore.getInitialState(), true);
@@ -194,5 +230,76 @@ describe("App", () => {
       await screen.findByRole("heading", { name: "Встречи" }),
     ).toBeInTheDocument();
     expect(useAppStore.getState().view).toBe("meetings");
+  });
+
+  it("applies the saved dark theme on startup", async () => {
+    localStorage.setItem(THEME_STORAGE_KEY, "dark");
+    useAppStore.setState({ theme: "dark" });
+
+    render(<App />);
+
+    await waitFor(() =>
+      expect(document.documentElement).toHaveClass("dark"),
+    );
+    expect(document.documentElement.style.colorScheme).toBe("dark");
+  });
+
+  it("follows the OS preference in system mode and unsubscribes", async () => {
+    const { unmount } = render(<App />);
+
+    await waitFor(() =>
+      expect(addMediaListener).toHaveBeenCalledWith(
+        "change",
+        expect.any(Function),
+      ),
+    );
+    expect(document.documentElement).not.toHaveClass("dark");
+
+    act(() => {
+      for (const listener of mediaListeners) {
+        listener({ matches: true });
+      }
+    });
+
+    await waitFor(() =>
+      expect(document.documentElement).toHaveClass("dark"),
+    );
+    expect(document.documentElement.style.colorScheme).toBe("dark");
+
+    unmount();
+    expect(removeMediaListener).toHaveBeenCalledWith(
+      "change",
+      expect.any(Function),
+    );
+  });
+
+  it("resets the theme to system when the OS switches back", async () => {
+    const { unmount } = render(<App />);
+
+    await waitFor(() =>
+      expect(addMediaListener).toHaveBeenCalledWith(
+        "change",
+        expect.any(Function),
+      ),
+    );
+    act(() => {
+      for (const listener of mediaListeners) {
+        listener({ matches: true });
+      }
+    });
+    await waitFor(() =>
+      expect(document.documentElement).toHaveClass("dark"),
+    );
+
+    act(() => {
+      for (const listener of mediaListeners) {
+        listener({ matches: false });
+      }
+    });
+    await waitFor(() =>
+      expect(document.documentElement).not.toHaveClass("dark"),
+    );
+
+    unmount();
   });
 });

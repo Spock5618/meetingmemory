@@ -9,6 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Light, dark and system themes (UX-011): Settings has an Appearance section
+  with three immediate modes; the choice is persisted in
+  `localStorage["meetingmemory.theme"]` and defaults to the system theme. The
+  `dark` class, `color-scheme` and background are set by a tiny inline script
+  before the first paint, system mode follows `prefers-color-scheme` live, and
+  the Tauri window frame follows the active theme through
+  `core:window:allow-set-theme`. Status, error, warning, success and info
+  blocks now use semantic `status-*` tokens with separate soft backgrounds and
+  borders for both themes instead of hardcoded light palettes. Database schema,
+  DTOs, Tauri commands and the export format are unchanged.
+
 - Honest processing informer (UX-007): the list and the meeting card no longer
   show `jobs.progress` as a frozen percentage. While processing runs they show
   the current **Stage** (`preparing`, `transcribing`, `diarizing`, `matching`,

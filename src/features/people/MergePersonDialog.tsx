@@ -45,7 +45,7 @@ export function MergePersonDialog({
       role="dialog"
       aria-modal="true"
       aria-label={t("people.mergeTitle")}
-      className="flex flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4"
+      className="flex flex-col gap-3 rounded-lg border border-status-warning-border bg-status-warning-soft p-4"
     >
       <h3 className="text-lg font-semibold">{t("people.mergeTitle")}</h3>
       <p className="text-sm text-muted-foreground">{t("people.mergeHint")}</p>
@@ -75,7 +75,7 @@ export function MergePersonDialog({
                 type="button"
                 aria-pressed={person.id === targetId}
                 className={`flex w-full items-center justify-between gap-2 rounded-md border px-3 py-2 text-left text-sm ${
-                  person.id === targetId ? "border-primary bg-white" : ""
+                  person.id === targetId ? "border-primary bg-card" : ""
                 }`}
                 onClick={() => setTargetId(person.id)}
               >

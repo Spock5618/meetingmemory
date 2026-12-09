@@ -8,6 +8,11 @@
     "ru": "Русский",
     "en": "English"
   },
+  "theme": {
+    "light": "Light",
+    "dark": "Dark",
+    "system": "System"
+  },
   "nav": {
     "label": "Sections",
     "meetings": "Meetings",
@@ -398,6 +403,13 @@
     "loading": "Loading settings…",
     "loadError": "Could not load settings.",
     "saved": "Saved.",
+    "appearance": {
+      "title": "Appearance",
+      "hint": "The theme applies immediately and is saved on this device.",
+      "modeLabel": "Interface theme",
+      "currentLight": "Now: light",
+      "currentDark": "Now: dark"
+    },
     "asr": {
       "title": "ASR",
       "hint": "OpenAI-compatible endpoint. The key is stored only in the OS secret store.",

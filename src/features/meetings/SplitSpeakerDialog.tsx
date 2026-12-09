@@ -114,7 +114,7 @@ export function SplitSpeakerDialog({
               <li
                 key={`${preview.startMs}:${preview.endMs}`}
                 className={
-                  preview.speechMs < MIN_RANGE_MS ? "text-rose-700" : undefined
+                  preview.speechMs < MIN_RANGE_MS ? "text-status-danger" : undefined
                 }
               >
                 {index + 1}. {formatTimestamp(preview.startMs)}–
@@ -124,7 +124,7 @@ export function SplitSpeakerDialog({
             ))}
           </ol>
           {!valid && splitAfter.length > 0 && previews.length >= 2 ? (
-            <p className="text-xs text-rose-700" role="note">
+            <p className="text-xs text-status-danger" role="note">
               {t("speakerReview.splitRangeTooShort")}
             </p>
           ) : null}

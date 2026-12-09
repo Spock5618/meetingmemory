@@ -49,7 +49,7 @@ export function PeopleScreen() {
       {error ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-danger-border bg-status-danger-soft p-3 text-sm text-status-danger"
         >
           <p>{t(`errors.${error}`)}</p>
           <Button type="button" size="sm" variant="ghost" onClick={clearError}>

@@ -20,7 +20,7 @@ export function DeletePersonDialog({
       role="dialog"
       aria-modal="true"
       aria-label={t("people.deleteTitle")}
-      className="flex flex-col gap-3 rounded-lg border border-rose-300 bg-rose-50 p-4 text-rose-900"
+      className="flex flex-col gap-3 rounded-lg border border-status-danger-border bg-status-danger-soft p-4 text-status-danger"
     >
       <h3 className="text-lg font-semibold">{t("people.deleteTitle")}</h3>
       <p className="text-sm">{t("people.deleteHint")}</p>
@@ -28,7 +28,7 @@ export function DeletePersonDialog({
         <Button
           type="button"
           size="sm"
-          className="bg-rose-700 text-white hover:bg-rose-800"
+          variant="destructive"
           disabled={busy}
           onClick={onConfirm}
         >

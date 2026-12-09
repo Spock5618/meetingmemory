@@ -197,15 +197,15 @@ export function LocalWhisperSection({
 
   const status = (model: AsrModelOptionView) => {
     if (model.corrupt) {
-      return { label: t("settings.localAsr.corrupt"), tone: "text-rose-700" };
+      return { label: t("settings.localAsr.corrupt"), tone: "text-status-danger" };
     }
     if (!model.installed) {
       return { label: t("settings.localAsr.notInstalled"), tone: "text-muted-foreground" };
     }
     if (model.active) {
-      return { label: t("settings.localAsr.active"), tone: "text-emerald-700" };
+      return { label: t("settings.localAsr.active"), tone: "text-status-success" };
     }
-    return { label: t("settings.localAsr.installed"), tone: "text-emerald-700" };
+    return { label: t("settings.localAsr.installed"), tone: "text-status-success" };
   };
 
   const downloadPanel = (model: AsrModelOptionView) => {
@@ -214,7 +214,7 @@ export function LocalWhisperSection({
     }
     if (download.phase === "confirm") {
       return (
-        <div className="mt-2 flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+        <div className="mt-2 flex flex-col gap-2 rounded-lg border border-status-warning-border bg-status-warning-soft p-3 text-xs text-status-warning">
           <p className="font-medium">
             {t("settings.localAsr.downloadTitle", { model: model.label })}
           </p>
@@ -284,14 +284,14 @@ export function LocalWhisperSection({
     }
     if (download.phase === "done") {
       return (
-        <p role="status" className="mt-2 text-xs text-emerald-700">
+        <p role="status" className="mt-2 text-xs text-status-success">
           {t("settings.localAsr.downloadDone", { model: model.label })}
         </p>
       );
     }
     if (download.phase === "error" && download.error) {
       return (
-        <div className="mt-2 flex flex-col gap-2 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900">
+        <div className="mt-2 flex flex-col gap-2 rounded-lg border border-status-danger-border bg-status-danger-soft p-3 text-xs text-status-danger">
           <p role="alert">{t(`errors.${download.error}`)}</p>
           <div className="flex gap-2">
             <Button
@@ -326,21 +326,21 @@ export function LocalWhisperSection({
           })}
         </p>
         {!settings.asrModels.engineAvailable ? (
-          <p role="alert" className="text-rose-700">
+          <p role="alert" className="text-status-danger">
             {t("errors.asr_engine_missing")}
           </p>
         ) : null}
         {localActive && !settings.asrModels.models.some(
           (model) => model.id === localActive && model.installed,
         ) ? (
-          <p role="alert" className="text-amber-700">
+          <p role="alert" className="text-status-warning">
             {t("errors.asr_model_missing")}
           </p>
         ) : null}
       </div>
 
       {deleteError ? (
-        <p role="alert" className="text-sm text-rose-700">
+        <p role="alert" className="text-sm text-status-danger">
           {t(`errors.${deleteError}`)}
         </p>
       ) : null}

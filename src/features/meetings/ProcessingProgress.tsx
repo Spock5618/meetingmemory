@@ -19,10 +19,10 @@ const stageMarks: Record<StageState, string> = {
 };
 
 const stageClasses: Record<StageState, string> = {
-  done: "text-emerald-700",
+  done: "text-status-success",
   current: "font-medium text-foreground",
   pending: "text-muted-foreground",
-  failed: "font-medium text-rose-700",
+  failed: "font-medium text-status-danger",
 };
 
 const stageStateKey: Record<StageState, string> = {
@@ -117,10 +117,10 @@ export function ProcessingProgress({ job, variant }: ProcessingProgressProps) {
     return (
       <Wrapper className="flex flex-col gap-1.5">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-          <span className="font-medium text-rose-700">
+          <span className="font-medium text-status-danger">
             {t(progressStageKey(job.progress))}
           </span>
-          <span className="text-rose-700">{retryLabel}</span>
+          <span className="text-status-danger">{retryLabel}</span>
         </span>
         {variant === "full" ? (
           <StageList current={index} state="failed" />

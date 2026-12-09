@@ -256,11 +256,11 @@ export function MeetingDetail() {
       {job?.active ? <ProcessingProgress job={job} variant="full" /> : null}
 
       {job?.status === "failed" && job.error ? (
-        <details className="rounded-md border border-rose-200 bg-rose-50 p-3 text-sm">
-          <summary className="cursor-pointer font-medium text-rose-800">
+        <details className="rounded-md border border-status-danger-border bg-status-danger-soft p-3 text-sm">
+          <summary className="cursor-pointer font-medium text-status-danger">
             {t("meetings.errorDetails")}
           </summary>
-          <p className="mt-2 break-words text-rose-900">
+          <p className="mt-2 break-words text-status-danger">
             {isUiErrorCode(job.error)
               ? t(`errors.${job.error}`)
               : job.error}

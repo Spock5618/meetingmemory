@@ -116,7 +116,7 @@ export function SpeakerRow({
         <div className="flex items-center gap-2">
           <span
             aria-hidden="true"
-            className="h-2.5 w-2.5 rounded-full bg-slate-400"
+            className="h-2.5 w-2.5 rounded-full bg-muted-foreground/40"
             style={
               speaker.color ? { backgroundColor: speaker.color } : undefined
             }
