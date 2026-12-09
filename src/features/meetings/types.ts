@@ -22,6 +22,10 @@ export interface JobView {
   attempts: number;
   error: string | null;
   nextRetryAt: string | null;
+  /** When the job was queued; the queue timer counts from it. */
+  createdAt: string;
+  /** Start of the current stage; `null` while pending. */
+  updatedAt: string | null;
   active: boolean;
 }
 

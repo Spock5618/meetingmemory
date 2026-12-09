@@ -1,7 +1,8 @@
 import { useTranslation } from "react-i18next";
 
+import { ProcessingProgress } from "./ProcessingProgress";
 import { formatDate, formatDuration } from "./format";
-import { progressPercent, progressStageKey, meetingStatusKey } from "./status";
+import { meetingStatusKey } from "./status";
 import { useMeetingsStore } from "./useMeetingsStore";
 import type { MeetingListItem } from "./types";
 
@@ -49,7 +50,6 @@ export function MeetingList({ onToggleSelected }: MeetingListProps) {
       {meetings.map((meeting) => {
         const selected = meeting.id === selectedId;
         const job = meeting.job;
-        const percent = job ? progressPercent(job.progress) : 0;
         return (
           <li key={meeting.id}>
             <button
@@ -97,27 +97,10 @@ export function MeetingList({ onToggleSelected }: MeetingListProps) {
                 ) : null}
               </span>
 
-              {job && job.active ? (
-                <span className="flex flex-col gap-1">
-                  <span
-                    role="progressbar"
-                    aria-label={t("meetings.progressLabel")}
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={percent}
-                    className="block h-1.5 w-full overflow-hidden rounded-full bg-muted"
-                  >
-                    <span
-                      className="block h-full rounded-full bg-primary"
-                      style={{ width: `${percent}%` }}
-                    />
-                  </span>
-                  <span className="text-xs text-muted-foreground">
-                    {t(progressStageKey(job.progress))} · {percent}% ·{" "}
-                    {t("meetings.attempts", { count: job.attempts })}
-                  </span>
-                </span>
-              ) : job?.status === "failed" ? (
+              {job ? (
+                <ProcessingProgress job={job} variant="compact" />
+              ) : null}
+              {job?.status === "failed" && !job.active ? (
                 <span className="text-xs text-rose-700">
                   {t("meetings.failedAttempts", { count: job.attempts })}
                 </span>

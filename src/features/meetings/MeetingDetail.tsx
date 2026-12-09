@@ -6,12 +6,13 @@ import { useAppStore } from "@/stores/useAppStore";
 
 import { AudioPlayer } from "./AudioPlayer";
 import { DeleteMeetingDialog } from "./DeleteMeetingDialog";
+import { ProcessingProgress } from "./ProcessingProgress";
 import { ReprocessMeetingDialog } from "./ReprocessMeetingDialog";
 import { SpeakerSummary } from "./SpeakerSummary";
 import { TranscriptList } from "./TranscriptList";
 import { chooseExportDirectory } from "./api";
 import { formatDate, formatDuration } from "./format";
-import { meetingStatusKey, progressPercent, progressStageKey } from "./status";
+import { meetingStatusKey } from "./status";
 import {
   errorCodeFrom,
   isUiErrorCode,
@@ -86,7 +87,6 @@ export function MeetingDetail() {
   const deleteBusy = Boolean(job?.active) || meeting.status === "processing";
   const summaryReady = meeting.status === "ready" && !job?.active;
   const exportHintId = "meeting-export-hint";
-  const percent = job ? progressPercent(job.progress) : 0;
   const activeIndex = segments.findIndex(
     (segment) => currentMs >= segment.startMs && currentMs < segment.endMs,
   );
@@ -253,27 +253,7 @@ export function MeetingDetail() {
         </dl>
       </header>
 
-      {job?.active ? (
-        <section className="flex flex-col gap-1" aria-live="polite">
-          <span
-            role="progressbar"
-            aria-label={t("meetings.progressLabel")}
-            aria-valuemin={0}
-            aria-valuemax={100}
-            aria-valuenow={percent}
-            className="block h-2 w-full overflow-hidden rounded-full bg-muted"
-          >
-            <span
-              className="block h-full rounded-full bg-primary"
-              style={{ width: `${percent}%` }}
-            />
-          </span>
-          <span className="text-xs text-muted-foreground">
-            {t(progressStageKey(job.progress))} · {percent}% ·{" "}
-            {t("meetings.attempts", { count: job.attempts })}
-          </span>
-        </section>
-      ) : null}
+      {job?.active ? <ProcessingProgress job={job} variant="full" /> : null}
 
       {job?.status === "failed" && job.error ? (
         <details className="rounded-md border border-rose-200 bg-rose-50 p-3 text-sm">

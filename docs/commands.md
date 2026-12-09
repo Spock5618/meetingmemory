@@ -109,7 +109,8 @@
 
 Все типы — в `commands/dto.rs`, кроме входов настроек (`settings/input.rs`).
 Типов `MeetingSummary`, `SpeakerDto`, `PersonDto`, `JobProgress` в коде нет:
-используйте `MeetingListItem`, `SpeakerView`, `PersonView`, `JobView.progress`.
+используйте `MeetingListItem`, `SpeakerView`, `PersonView` и `JobView`
+(`progress`, `createdAt`, `updatedAt`).
 
 - Встречи: `MeetingListItem`, `JobView`, `MeetingView`, `SpeakerView`,
   `CandidateView`, `ExcerptView`, `TurnView`, `SegmentView`, `MeetingDetail`,

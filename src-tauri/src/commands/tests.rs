@@ -339,6 +339,38 @@ fn list_meetings_orders_by_started_at_and_reports_latest_job() {
 }
 
 #[test]
+fn job_view_serializes_created_and_updated_timestamps_safely() {
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(&db, new_meeting(MEETING, AT, MeetingStatus::Imported, None));
+
+    let detail =
+        service::start_meeting(&db, MEETING, AT, runtime(true, true)).expect("start meeting");
+    let pending = detail.job.expect("pending job");
+    assert_eq!(pending.created_at, AT);
+    assert!(pending.updated_at.is_none());
+
+    let serialized = serde_json::to_value(&pending).expect("serialize pending");
+    assert_eq!(serialized["createdAt"], json!(AT));
+    assert!(serialized["updatedAt"].is_null());
+    assert!(serialized.get("audioPath").is_none());
+    assert!(serialized.get("meetingId").is_none());
+
+    let claimed = queue::claim_next(&db, LATER, queue::RetryPolicy::default())
+        .expect("claim")
+        .expect("claimed job");
+    assert_eq!(claimed.created_at, AT);
+    assert_eq!(claimed.updated_at.as_deref(), Some(LATER));
+
+    let detail = service::meeting_detail(&db, MEETING).expect("detail");
+    let running = detail.job.expect("running job");
+    let serialized = serde_json::to_value(&running).expect("serialize running");
+    assert_eq!(serialized["createdAt"], json!(AT));
+    assert_eq!(serialized["updatedAt"], json!(LATER));
+    assert!(serialized.get("audioPath").is_none());
+    assert!(serialized.get("meetingId").is_none());
+}
+
+#[test]
 fn meeting_detail_resolves_people_and_keeps_unknown_speakers() {
     let db = Database::open_in_memory().expect("open db");
     create_meeting(&db, new_meeting(MEETING, AT, MeetingStatus::Ready, None));
