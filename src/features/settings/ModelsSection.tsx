@@ -177,17 +177,17 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
 
   const status = (model: ModelOptionView) => {
     if (model.bundled) {
-      return { label: t("settings.models.bundled"), className: "text-sky-700" };
+      return { label: t("settings.models.bundled"), className: "text-status-info" };
     }
     if (model.installed && model.compatible) {
       return {
         label: t("settings.models.installed"),
-        className: "text-emerald-700",
+        className: "text-status-success",
       };
     }
     return {
       label: t("settings.models.notInstalled"),
-      className: "text-rose-700",
+      className: "text-status-danger",
     };
   };
 
@@ -197,7 +197,7 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
     }
     if (download.phase === "confirm") {
       return (
-        <div className="mt-2 flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900">
+        <div className="mt-2 flex flex-col gap-2 rounded-lg border border-status-warning-border bg-status-warning-soft p-3 text-xs text-status-warning">
           <p className="font-medium">
             {t("settings.models.downloadTitle", { model: model.label })}
           </p>
@@ -276,7 +276,7 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
     }
     if (download.phase === "done") {
       return (
-        <p role="status" className="mt-2 text-xs text-emerald-700">
+        <p role="status" className="mt-2 text-xs text-status-success">
           {t("settings.models.downloadDone", { model: model.label })}
         </p>
       );
@@ -284,7 +284,7 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
     if (download.phase === "error" && download.error) {
       const cancelled = download.error === "model_download_cancelled";
       return (
-        <div className="mt-2 flex flex-col gap-2 rounded-lg border border-rose-300 bg-rose-50 p-3 text-xs text-rose-900">
+        <div className="mt-2 flex flex-col gap-2 rounded-lg border border-status-danger-border bg-status-danger-soft p-3 text-xs text-status-danger">
           <p role="alert">
             {cancelled
               ? t("settings.models.downloadCancelled")
@@ -339,8 +339,8 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
           className={
             settings.models.segmentation.installed ||
             settings.models.segmentation.bundled
-              ? "text-xs text-emerald-700"
-              : "text-xs text-rose-700"
+              ? "text-xs text-status-success"
+              : "text-xs text-status-danger"
           }
         >
           {status(settings.models.segmentation).label}
@@ -388,7 +388,7 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
                   </label>
                   <span className="flex items-center gap-2 text-xs">
                     {model.active ? (
-                      <span className="rounded bg-emerald-100 px-2 py-0.5 text-emerald-800">
+                      <span className="rounded bg-status-success-soft px-2 py-0.5 text-status-success">
                         {t("settings.models.active")}
                       </span>
                     ) : null}
@@ -415,7 +415,7 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
       </div>
 
       {settings.models.diarizerError ? (
-        <p role="alert" className="text-sm text-rose-700">
+        <p role="alert" className="text-sm text-status-danger">
           {t(`errors.${settings.models.diarizerError}`, {
             defaultValue: t("errors.model_unavailable"),
           })}
@@ -423,7 +423,7 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
       ) : null}
 
       {installed.length === 0 ? (
-        <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <p className="rounded-lg border border-status-warning-border bg-status-warning-soft p-3 text-sm text-status-warning">
           {t("settings.models.noEmbeddingFiles")}
         </p>
       ) : null}
@@ -445,7 +445,7 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
       </div>
 
       {preview && confirming ? (
-        <div className="flex flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <div className="flex flex-col gap-3 rounded-lg border border-status-warning-border bg-status-warning-soft p-3 text-sm text-status-warning">
           <p className="font-medium">{t("settings.models.previewTitle")}</p>
           <p>
             {t("settings.models.previewBody", {
@@ -490,7 +490,7 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
       ) : null}
 
       {report ? (
-        <p role="status" className="text-sm text-emerald-700">
+        <p role="status" className="text-sm text-status-success">
           {t("settings.models.report", {
             reembedded: report.reembedded,
             archived: report.archived,

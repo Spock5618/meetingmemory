@@ -193,6 +193,9 @@ function resetStore(settings: SettingsView | null) {
 describe("settings", () => {
   beforeEach(async () => {
     vi.clearAllMocks();
+    localStorage.clear();
+    document.documentElement.classList.remove("dark");
+    document.documentElement.style.colorScheme = "";
     await i18n.changeLanguage("ru");
     resetStore(fixture());
   });

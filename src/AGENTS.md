@@ -39,8 +39,10 @@
 
 ## Стиль и проверки
 
-- Tailwind CSS 4 + `cn()` из `@/lib/utils`; тёмная тема пока не реализована
-  (UX-011).
+- Tailwind CSS 4 + `cn()` из `@/lib/utils`; тема — `src/lib/theme.ts`
+  (`light | dark | system`), статусы — только семантические токены
+  `status-success|warning|danger|info` с `-soft`/`-border`, без хардкода
+  `rose/amber/emerald/sky/slate`.
 - Алиасы: `@/*` → `src/*`, `@core/*` → `src/core/*`.
 - ESLint flat config падает на warnings (`--max-warnings 0`); после правок:
   `npm run lint && npm run typecheck && npm run test`.

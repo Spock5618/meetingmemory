@@ -11,6 +11,12 @@ import { useSettingsStore } from "@/features/settings/useSettingsStore";
 import { UpdateBanner } from "@/features/updates/UpdateBanner";
 import { useUpdateStore } from "@/features/updates/useUpdateStore";
 import { supportedLanguages, type Language } from "@/i18n";
+import {
+  applyTheme,
+  prefersDarkScheme,
+  resolveTheme,
+  subscribeToPreferredTheme,
+} from "@/lib/theme";
 import { useAppStore, type AppView } from "@/stores/useAppStore";
 
 const languageLabelKeys: Record<Language, string> = {
@@ -30,6 +36,7 @@ function App() {
   const setLanguage = useAppStore((state) => state.setLanguage);
   const view = useAppStore((state) => state.view);
   const setView = useAppStore((state) => state.setView);
+  const theme = useAppStore((state) => state.theme);
   const runtime = useMeetingsStore((state) => state.runtime);
   const loadRuntime = useMeetingsStore((state) => state.loadRuntime);
   const settings = useSettingsStore((state) => state.settings);
@@ -41,6 +48,17 @@ function App() {
   useEffect(() => {
     document.documentElement.lang = language;
   }, [language]);
+
+  useEffect(() => {
+    const apply = (prefersDark: boolean) => {
+      applyTheme(resolveTheme(theme, prefersDark));
+    };
+    apply(prefersDarkScheme());
+    if (theme !== "system") {
+      return;
+    }
+    return subscribeToPreferredTheme(apply);
+  }, [theme]);
 
   useEffect(() => {
     void loadRuntime();

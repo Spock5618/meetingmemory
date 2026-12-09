@@ -7,10 +7,10 @@ import { useMeetingsStore } from "./useMeetingsStore";
 import type { MeetingListItem } from "./types";
 
 const statusClasses: Record<MeetingListItem["status"], string> = {
-  imported: "bg-slate-100 text-slate-700",
-  processing: "bg-amber-100 text-amber-800",
-  ready: "bg-emerald-100 text-emerald-800",
-  failed: "bg-rose-100 text-rose-800",
+  imported: "bg-muted text-muted-foreground",
+  processing: "bg-status-warning-soft text-status-warning",
+  ready: "bg-status-success-soft text-status-success",
+  failed: "bg-status-danger-soft text-status-danger",
 };
 
 interface MeetingListProps {
@@ -91,7 +91,7 @@ export function MeetingList({ onToggleSelected }: MeetingListProps) {
                 <span aria-hidden="true">·</span>
                 <span>{formatDuration(meeting.durationMs, t)}</span>
                 {!meeting.audioAvailable ? (
-                  <span className="text-amber-700">
+                  <span className="text-status-warning">
                     {t("meetings.audioDeletedShort")}
                   </span>
                 ) : null}
@@ -101,7 +101,7 @@ export function MeetingList({ onToggleSelected }: MeetingListProps) {
                 <ProcessingProgress job={job} variant="compact" />
               ) : null}
               {job?.status === "failed" && !job.active ? (
-                <span className="text-xs text-rose-700">
+                <span className="text-xs text-status-danger">
                   {t("meetings.failedAttempts", { count: job.attempts })}
                 </span>
               ) : null}

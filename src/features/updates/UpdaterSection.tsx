@@ -79,7 +79,7 @@ export function UpdaterSection({ settings }: UpdaterSectionProps) {
       </p>
 
       {error ? (
-        <p role="alert" className="text-sm text-rose-700">
+        <p role="alert" className="text-sm text-status-danger">
           {t(`errors.${error}`)}
         </p>
       ) : null}
@@ -116,7 +116,7 @@ export function UpdaterSection({ settings }: UpdaterSectionProps) {
       {confirming ? (
         <div
           role="alert"
-          className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950"
+          className="flex flex-col gap-2 rounded-lg border border-status-warning-border bg-status-warning-soft p-3 text-sm text-status-warning"
         >
           <p>{t("updates.activeJobWarning")}</p>
           <div className="flex flex-wrap gap-2">

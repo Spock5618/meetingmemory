@@ -66,7 +66,7 @@ export function PeopleList({
                   <span className="flex items-center gap-2">
                     <span
                       aria-hidden="true"
-                      className="h-2.5 w-2.5 rounded-full bg-slate-300"
+                      className="h-2.5 w-2.5 rounded-full bg-muted-foreground/40"
                       style={
                         person.color
                           ? { backgroundColor: person.color }

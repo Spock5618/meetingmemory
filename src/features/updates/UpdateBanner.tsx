@@ -73,13 +73,13 @@ export function UpdateBanner() {
     <section
       role="status"
       aria-label={t("updates.title")}
-      className="flex flex-col gap-3 rounded-xl border border-sky-300 bg-sky-50 p-4 text-sm text-sky-950"
+      className="flex flex-col gap-3 rounded-xl border border-status-info-border bg-status-info-soft p-4 text-sm text-status-info"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-1">
           <p className="font-medium">{statusText}</p>
           {status === "error" ? (
-            <p role="alert" className="text-rose-800">
+            <p role="alert" className="text-status-danger">
               {error ? t(`errors.${error}`) : null}
             </p>
           ) : null}
@@ -123,7 +123,7 @@ export function UpdateBanner() {
       {confirming ? (
         <div
           role="alert"
-          className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950"
+          className="flex flex-col gap-2 rounded-lg border border-status-warning-border bg-status-warning-soft p-3 text-status-warning"
         >
           <p>{t("updates.activeJobWarning")}</p>
           <div className="flex flex-wrap gap-2">

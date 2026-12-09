@@ -98,7 +98,7 @@ export function RetentionSection({ settings }: RetentionSectionProps) {
         {t("settings.retention.daysHint", { max: settings.retention.maxDays })}
       </p>
       {saved ? (
-        <p role="status" className="text-sm text-emerald-700">
+        <p role="status" className="text-sm text-status-success">
           {t("settings.saved")}
         </p>
       ) : null}
@@ -113,7 +113,7 @@ export function RetentionSection({ settings }: RetentionSectionProps) {
             })}
           </p>
           {preview.expired > 0 ? (
-            <p className="font-medium text-rose-700">
+            <p className="font-medium text-status-danger">
               {t("settings.retention.expiredWarning", {
                 count: preview.expired,
               })}
@@ -129,7 +129,7 @@ export function RetentionSection({ settings }: RetentionSectionProps) {
               {t("settings.retention.applyExisting")}
             </Button>
           ) : (
-            <div className="flex flex-col gap-2 rounded-md border border-rose-300 bg-rose-50 p-3 text-rose-900">
+            <div className="flex flex-col gap-2 rounded-md border border-status-danger-border bg-status-danger-soft p-3 text-status-danger">
               <p>{t("settings.retention.confirmApply")}</p>
               <div className="flex gap-2">
                 <Button
@@ -154,7 +154,7 @@ export function RetentionSection({ settings }: RetentionSectionProps) {
       ) : null}
 
       {report ? (
-        <p role="status" className="text-sm text-emerald-700">
+        <p role="status" className="text-sm text-status-success">
           {t("settings.retention.applied", {
             updated: report.updated,
             expired: report.expired,

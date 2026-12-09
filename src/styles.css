@@ -3,6 +3,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  color-scheme: light;
   --radius: 0.625rem;
   --background: oklch(1 0 0);
   --foreground: oklch(0.145 0 0);
@@ -35,9 +36,22 @@
   --sidebar-accent-foreground: oklch(0.205 0 0);
   --sidebar-border: oklch(0.922 0 0);
   --sidebar-ring: oklch(0.708 0 0);
+  --status-success: #047857;
+  --status-success-soft: #ecfdf5;
+  --status-success-border: #6ee7b7;
+  --status-warning: #92400e;
+  --status-warning-soft: #fffbeb;
+  --status-warning-border: #fcd34d;
+  --status-danger: #be123c;
+  --status-danger-soft: #fff1f2;
+  --status-danger-border: #fda4af;
+  --status-info: #0369a1;
+  --status-info-soft: #f0f9ff;
+  --status-info-border: #7dd3fc;
 }
 
 .dark {
+  color-scheme: dark;
   --background: oklch(0.145 0 0);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.205 0 0);
@@ -69,6 +83,18 @@
   --sidebar-accent-foreground: oklch(0.985 0 0);
   --sidebar-border: oklch(1 0 0 / 10%);
   --sidebar-ring: oklch(0.556 0 0);
+  --status-success: #6ee7b7;
+  --status-success-soft: #022c22;
+  --status-success-border: #065f46;
+  --status-warning: #fcd34d;
+  --status-warning-soft: #451a03;
+  --status-warning-border: #92400e;
+  --status-danger: #fda4af;
+  --status-danger-soft: #4c0519;
+  --status-danger-border: #9f1239;
+  --status-info: #7dd3fc;
+  --status-info-soft: #082f49;
+  --status-info-border: #075985;
 }
 
 @theme inline {
@@ -107,6 +133,18 @@
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-ring: var(--sidebar-ring);
+  --color-status-success: var(--status-success);
+  --color-status-success-soft: var(--status-success-soft);
+  --color-status-success-border: var(--status-success-border);
+  --color-status-warning: var(--status-warning);
+  --color-status-warning-soft: var(--status-warning-soft);
+  --color-status-warning-border: var(--status-warning-border);
+  --color-status-danger: var(--status-danger);
+  --color-status-danger-soft: var(--status-danger-soft);
+  --color-status-danger-border: var(--status-danger-border);
+  --color-status-info: var(--status-info);
+  --color-status-info-soft: var(--status-info-soft);
+  --color-status-info-border: var(--status-info-border);
 }
 
 @layer base {

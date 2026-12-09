@@ -321,7 +321,7 @@ export function MeetingsScreen() {
         runtime.migrating) ? (
         <div
           role="status"
-          className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+          className="flex flex-col gap-2 rounded-lg border border-status-warning-border bg-status-warning-soft p-3 text-sm text-status-warning"
         >
           {!runtime.asrConfigured ? (
             <p>
@@ -355,7 +355,7 @@ export function MeetingsScreen() {
       {error ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-danger-border bg-status-danger-soft p-3 text-sm text-status-danger"
         >
           <p>{t(`errors.${error}`)}</p>
           <Button type="button" size="sm" variant="ghost" onClick={clearError}>
@@ -367,7 +367,7 @@ export function MeetingsScreen() {
       {deleteNotice ? (
         <div
           role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-emerald-300 bg-emerald-50 p-3 text-sm text-emerald-900"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-success-border bg-status-success-soft p-3 text-sm text-status-success"
         >
           <p>
             {t("meetings.deleteSuccess", {

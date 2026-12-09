@@ -232,7 +232,7 @@ export function AsrForm({ settings }: AsrFormProps) {
         </p>
         <LocalWhisperSection settings={settings} />
         {settings.asr.error ? (
-          <p role="alert" className="text-sm text-rose-700">
+          <p role="alert" className="text-sm text-status-danger">
             {t(`errors.${settings.asr.error}`, {
               defaultValue: t("errors.asr_engine_failed"),
             })}
@@ -273,7 +273,7 @@ export function AsrForm({ settings }: AsrFormProps) {
             {busy ? t("actions.saving") : t("actions.save")}
           </Button>
           {saved ? (
-            <span role="status" className="text-sm text-emerald-700">
+            <span role="status" className="text-sm text-status-success">
               {t("settings.saved")}
             </span>
           ) : null}
@@ -337,7 +337,7 @@ export function AsrForm({ settings }: AsrFormProps) {
             </span>
           ) : null}
           {probeState === "ok" ? (
-            <span role="status" className="text-xs text-emerald-700">
+            <span role="status" className="text-xs text-status-success">
               {t("settings.asr.connected", { count: models.length })}
             </span>
           ) : null}
@@ -378,7 +378,7 @@ export function AsrForm({ settings }: AsrFormProps) {
           </label>
         )}
         {missingModel ? (
-          <span className="text-xs text-amber-700">
+          <span className="text-xs text-status-warning">
             {missingModel === savedModel
               ? t("settings.asr.savedModelMissingHint", { model: missingModel })
               : t("settings.asr.manualModelMissingHint", {
@@ -391,7 +391,7 @@ export function AsrForm({ settings }: AsrFormProps) {
       {probeFailed ? (
         <div
           role="alert"
-          className="flex flex-col gap-2 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900"
+          className="flex flex-col gap-2 rounded-lg border border-status-danger-border bg-status-danger-soft p-3 text-sm text-status-danger"
         >
           <p>
             {probeState === "unsupported"
@@ -484,7 +484,7 @@ export function AsrForm({ settings }: AsrFormProps) {
 
       {settings.asr.apiKeySet ? (
         <div className="flex flex-wrap items-center gap-3 text-sm">
-          <span className="font-medium text-emerald-700">
+          <span className="font-medium text-status-success">
             {t("settings.asr.apiKeyStored")}
           </span>
           <Button
@@ -499,12 +499,12 @@ export function AsrForm({ settings }: AsrFormProps) {
         </div>
       ) : null}
 
-      <div className="rounded-lg border border-sky-300 bg-sky-50 p-3 text-xs text-sky-900">
+      <div className="rounded-lg border border-status-info-border bg-status-info-soft p-3 text-xs text-status-info">
         <p>{t("settings.asr.remoteProbeNotice")}</p>
       </div>
 
       {remote ? (
-        <div className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+        <div className="flex flex-col gap-2 rounded-lg border border-status-warning-border bg-status-warning-soft p-3 text-sm text-status-warning">
           <p>{t("settings.asr.remoteWarning")}</p>
           <label className="flex items-start gap-2">
             <input
@@ -523,7 +523,7 @@ export function AsrForm({ settings }: AsrFormProps) {
       </div>
 
       {settings.asr.error ? (
-        <p role="alert" className="text-sm text-rose-700">
+        <p role="alert" className="text-sm text-status-danger">
           {t(`errors.${settings.asr.error}`, {
             defaultValue: t("errors.asr_build_failed"),
           })}
@@ -535,7 +535,7 @@ export function AsrForm({ settings }: AsrFormProps) {
           {busy ? t("actions.saving") : t("actions.save")}
         </Button>
         {saved ? (
-          <span role="status" className="text-sm text-emerald-700">
+          <span role="status" className="text-sm text-status-success">
             {t("settings.saved")}
           </span>
         ) : null}

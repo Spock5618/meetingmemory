@@ -116,7 +116,7 @@ export function IdentitySection({ settings }: IdentitySectionProps) {
           {t("settings.identity.resetDefaults")}
         </Button>
         {saved ? (
-          <span role="status" className="text-sm text-emerald-700">
+          <span role="status" className="text-sm text-status-success">
             {t("settings.saved")}
           </span>
         ) : null}

@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { UpdaterSection } from "@/features/updates/UpdaterSection";
 
+import { AppearanceSection } from "./AppearanceSection";
 import { AsrForm } from "./AsrForm";
 import { DiagnosticsSection } from "./DiagnosticsSection";
 import { IdentitySection } from "./IdentitySection";
@@ -32,7 +33,7 @@ export function SettingsScreen() {
   if (!settings) {
     return (
       <div className="flex flex-col items-start gap-3">
-        <p role="alert" className="text-sm text-rose-700">
+        <p role="alert" className="text-sm text-status-danger">
           {t("settings.loadError")}
         </p>
         <Button type="button" variant="outline" onClick={() => void loadSettings()}>
@@ -54,7 +55,7 @@ export function SettingsScreen() {
       {error ? (
         <div
           role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-300 bg-rose-50 p-3 text-sm text-rose-900"
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-danger-border bg-status-danger-soft p-3 text-sm text-status-danger"
         >
           <p>{t(`errors.${error}`)}</p>
           <Button type="button" size="sm" variant="ghost" onClick={clearError}>
@@ -62,6 +63,8 @@ export function SettingsScreen() {
           </Button>
         </div>
       ) : null}
+
+      <AppearanceSection />
 
       <section className="flex flex-col gap-4 rounded-xl border p-4">
         <div>

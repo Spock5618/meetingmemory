@@ -103,7 +103,7 @@ export function AliasEditor({
         </Button>
       </div>
       {invalid ? (
-        <p className="text-xs text-rose-700" role="alert">
+        <p className="text-xs text-status-danger" role="alert">
           {t("people.aliasInvalid")}
         </p>
       ) : null}
