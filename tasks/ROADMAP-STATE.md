@@ -347,4 +347,4 @@ duration_ms=22049 turns=4 clusters=2 dim=256 segmentation_ms=473 total_ms=899  o
 | 2026-12-08 | UX-017 | DONE: влито по команде пользователя; merge `63d6369`, `main` запушен в `origin`; CI на `main` зелёный (142 frontend-теста, 448 Rust-тестов) | `63d6369` |
 | 2026-12-08 | UX-017 | Ручная проверка пройдена: после обработки 2 новых спикера появились в «Людях» | — |
 | 2026-12-09 | UX-007 | Задача оформлена: процент убран, Стадии + таймер, очередь/повтор отдельно, ETA нет; прогресс внутри ASR вне объёма (`-of -` выключает `-pp`) | `tasks/UX-007-progress-steps.md` |
-| 2026-12-09 | UX-007 | REVIEW: ветка `ux/progress-steps`; `JobView.createdAt/updatedAt`, компонент `ProcessingProgress` (compact/full), Стадии + таймер, очередь и повтор; `npm run ci` (152 frontend-теста), Rust 449 тестов, fmt/clippy зелёные; ждём ручную проверку | — |
+| 2026-12-09 | UX-007 | REVIEW: ветка `ux/progress-steps`; `JobView.createdAt/updatedAt`, компонент `ProcessingProgress` (compact/full), Стадии + таймер, очередь и повтор; `npm run ci` (152 frontend-теста), Rust 449 тестов, fmt/clippy зелёные; ждём ручную проверку | `fe1d7f1` |
