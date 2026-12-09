@@ -13,11 +13,11 @@
 
 ## Handoff — с чего продолжить (2026-12-09)
 
-Состояние: `main` — merge `f592876` (UX-011), CI на `main` зелёный
-(`npm run ci`, 167 frontend-тестов, 449 Rust-теста, `assets:verify`).
-Ветка `ux/dark-theme` влита; `main` запушен в `origin`. Рабочее дерево
-содержит untracked `tasks/TASK-028-automatic-speaker-identity.md` и
-документальные правки UX-012/UX-021 (кода по ним ещё нет).
+Состояние: `main` — merge `f552f2f` (документы UX-012/UX-021), CI на
+ветке зелёный (`npm run ci`, 167 frontend-тестов, 449 Rust-теста,
+`assets:verify`). Ветка `ux/retention-voice-examples-docs` влита; `main`
+запушен в `origin`. Рабочее дерево содержит untracked
+`tasks/TASK-028-automatic-speaker-identity.md`; кода по UX-012/UX-021 ещё нет.
 
 Закрыто: `TASK-022c`, `TASK-022g`, `TASK-025`, `TASK-025b`, `UX-001`, `UX-010`,
 `UX-009`, `UX-013`, `UX-002`, `UX-016`, `UX-017`, `UX-007`, `UX-011`.
@@ -366,3 +366,4 @@ duration_ms=22049 turns=4 clusters=2 dim=256 segmentation_ms=473 total_ms=899  o
 | 2026-12-09 | UX-021 | Заведена P1: примеры голоса — чистые участки 3–8 с, до 3 на Человека по категориям качества, файлы+JSON без миграции, учёт разных микрофонов; от неё зависят UX-019 и UX-012 | `tasks/UX-021-voice-examples.md` |
 | 2026-12-09 | UX-012 | Оформлена: «не удалять» по умолчанию, режимы `keep/after_processing/days`, старые дни как `days`, очистка дедлайнов вне `days`, `after_processing` только на успехе, удаление только полного аудио; зависит от UX-021 | `tasks/UX-012-retention-defaults.md` |
 | 2026-12-09 | UX-019 | Разделена с UX-021: UX-021 — хранение и нарезка, UX-019 — показ в «Людях»; UX-019 зависит от UX-021 | `tasks/UX-019-people-voice-examples.md` |
+| 2026-12-09 | UX-012/UX-021 | Опубликовано: задачи, глоссарий и addendum ADR 0005; ветка `ux/retention-voice-examples-docs`, `npm run ci` зелёный; влито в `main` | `ea24ff8`, merge `f552f2f` |
