@@ -47,6 +47,7 @@
     "progressLabel": "Прогресс обработки",
     "stagesLabel": "Стадии обработки",
     "stageCounter": "Стадия {{current}} из {{total}}",
+    "stageCounterShort": "{{current}}/{{total}}",
     "totalElapsedLabel": "Всего с постановки в очередь",
     "totalTime": "Всего: {{time}}",
     "queuedFor": "В очереди · {{time}}",

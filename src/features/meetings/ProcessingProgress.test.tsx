@@ -65,7 +65,7 @@ describe("ProcessingProgress", () => {
     render(<ProcessingProgress job={job()} variant="compact" />);
 
     expect(screen.getByText("Определение спикеров")).toBeInTheDocument();
-    expect(screen.getByText("Стадия 3 из 5")).toBeInTheDocument();
+    expect(screen.getByText("3/5")).toBeInTheDocument();
     expect(screen.getByText("Всего: 02:00")).toBeInTheDocument();
     expect(screen.getByText("Всего: 02:00").closest("[aria-live]")).toBeNull();
     expect(screen.queryByText("00:10")).not.toBeInTheDocument();
@@ -90,6 +90,7 @@ describe("ProcessingProgress", () => {
     render(<ProcessingProgress job={job()} variant="full" />);
 
     expect(screen.getByText("Всего: 02:00")).toBeInTheDocument();
+    expect(screen.getByText("Стадия 3 из 5")).toBeInTheDocument();
     for (const label of [
       "Подготовка",
       "Распознавание речи",

@@ -47,6 +47,7 @@
     "progressLabel": "Processing progress",
     "stagesLabel": "Processing stages",
     "stageCounter": "Stage {{current}} of {{total}}",
+    "stageCounterShort": "{{current}}/{{total}}",
     "totalElapsedLabel": "Total time since queued",
     "totalTime": "Total: {{time}}",
     "queuedFor": "Queued · {{time}}",

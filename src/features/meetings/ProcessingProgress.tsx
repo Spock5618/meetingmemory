@@ -115,7 +115,7 @@ export function ProcessingProgress({ job, variant }: ProcessingProgressProps) {
     const index = stageIndex(job.progress);
 
     return (
-      <Wrapper className="flex flex-col gap-2">
+      <Wrapper className="flex flex-col gap-1.5">
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
           <span className="font-medium text-rose-700">
             {t(progressStageKey(job.progress))}
@@ -133,16 +133,21 @@ export function ProcessingProgress({ job, variant }: ProcessingProgressProps) {
   const totalElapsed = elapsedSince(job.createdAt, now);
 
   return (
-    <Wrapper className="flex flex-col gap-2">
+    <Wrapper className="flex flex-col gap-1.5">
       <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
         <span aria-live="polite" className="font-medium">
           {t(progressStageKey(job.progress))}
         </span>
         <span className="text-muted-foreground">
-          {t("meetings.stageCounter", {
-            current: index + 1,
-            total: pipelineStages.length,
-          })}
+          {variant === "full"
+            ? t("meetings.stageCounter", {
+                current: index + 1,
+                total: pipelineStages.length,
+              })
+            : t("meetings.stageCounterShort", {
+                current: index + 1,
+                total: pipelineStages.length,
+              })}
         </span>
         <span
           className="text-muted-foreground"
@@ -157,7 +162,7 @@ export function ProcessingProgress({ job, variant }: ProcessingProgressProps) {
         aria-label={t("meetings.progressLabel")}
         aria-valuemin={0}
         aria-valuemax={100}
-        className="block h-1.5 w-full overflow-hidden rounded-full bg-muted"
+        className="block h-1 w-full overflow-hidden rounded-full bg-muted"
       >
         <span className="block h-full w-1/3 animate-pulse rounded-full bg-primary" />
       </span>
@@ -177,7 +182,10 @@ function StageList({
   const { t } = useTranslation();
 
   return (
-    <ol className="flex flex-col gap-1 text-xs" aria-label={t("meetings.stagesLabel")}>
+    <ol
+      className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs"
+      aria-label={t("meetings.stagesLabel")}
+    >
       {pipelineStages.map((stage, index) => {
         const stageState: StageState =
           index < current
@@ -190,7 +198,7 @@ function StageList({
             key={stage}
             aria-current={index === current ? "step" : undefined}
             className={[
-              "flex items-center gap-2",
+              "flex items-center gap-1 whitespace-nowrap",
               stageClasses[stageState],
             ].join(" ")}
           >
