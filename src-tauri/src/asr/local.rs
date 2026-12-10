@@ -552,6 +552,7 @@ impl WordBuilder {
             start_ms: start,
             end_ms: end,
             confidence,
+            speakers: Vec::new(),
         })
     }
 }

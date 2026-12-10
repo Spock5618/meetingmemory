@@ -52,6 +52,12 @@ pub struct VoiceExample {
     pub quality: f64,
     pub duration_ms: i64,
     pub created_at: String,
+    /// Source range inside the meeting. `None` for examples written before
+    /// UX-003; such examples are refreshed once when audio is available.
+    #[serde(default)]
+    pub source_start_ms: Option<i64>,
+    #[serde(default)]
+    pub source_end_ms: Option<i64>,
 }
 
 impl VoiceExample {
@@ -72,6 +78,13 @@ impl VoiceExample {
             && (0.0..=1.0).contains(&self.quality)
             && (super::EXAMPLE_MIN_MS..=super::EXAMPLE_MAX_MS).contains(&self.duration_ms)
             && !self.created_at.trim().is_empty()
+            && match (self.source_start_ms, self.source_end_ms) {
+                (None, None) => true,
+                (Some(start), Some(end)) => {
+                    start >= 0 && end > start && end - start == self.duration_ms
+                }
+                _ => false,
+            }
     }
 
     /// Local playback file name; always derived from the validated ID.

@@ -1,14 +1,20 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:meetingmemory:schema:transcript:v1",
-  "title": "MeetingMemory transcript export (v1)",
-  "description": "Экспорт одной встречи. Контракт для агентов и внешних инструментов. Не содержит путей, аудио, эмбеддингов и системной информации, кроме generator. Поля person_id и meeting.date — совместимые псевдонимы для старого формата meeting-worker; в v2 они будут удалены.",
+  "$id": "urn:meetingmemory:schema:transcript:v2",
+  "title": "MeetingMemory transcript export (v2)",
+  "description": "Экспорт одной встречи. Контракт для агентов и внешних инструментов. v2 добавляет атрибуцию слов: speakers[], overlap и status у реплики; deprecated-поле person_id у спикера удалено. Не содержит путей, аудио, эмбеддингов и системной информации, кроме generator.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "generator", "meeting", "speakers", "segments"],
+  "required": [
+    "version",
+    "generator",
+    "meeting",
+    "speakers",
+    "segments"
+  ],
   "properties": {
     "version": {
-      "const": 1,
+      "const": 2,
       "description": "Версия формата экспорта. Меняется только при несовместимом изменении."
     },
     "exported_at": {
@@ -62,13 +68,24 @@
     },
     "speakerStatus": {
       "type": "string",
-      "enum": ["auto", "confirmed", "new", "needs_review", "unknown", "rejected"],
+      "enum": [
+        "auto",
+        "confirmed",
+        "new",
+        "needs_review",
+        "unknown",
+        "rejected"
+      ],
       "description": "auto/confirmed/new — личность известна; needs_review/unknown/rejected — id = null."
     },
     "generator": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["app", "app_version", "embedding"],
+      "required": [
+        "app",
+        "app_version",
+        "embedding"
+      ],
       "properties": {
         "app": {
           "type": "string",
@@ -81,18 +98,37 @@
         },
         "asr": {
           "oneOf": [
-            { "type": "null" },
+            {
+              "type": "null"
+            },
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["provider", "model"],
+              "required": [
+                "provider",
+                "model"
+              ],
               "properties": {
-                "provider": { "type": "string", "minLength": 1, "maxLength": 64 },
-                "model": { "type": "string", "minLength": 1, "maxLength": 128 },
+                "provider": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "model": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
                 "version": {
                   "oneOf": [
-                    { "type": "null" },
-                    { "type": "string", "minLength": 1, "maxLength": 64 }
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
                   ]
                 }
               }
@@ -102,17 +138,32 @@
         },
         "diarization": {
           "oneOf": [
-            { "type": "null" },
+            {
+              "type": "null"
+            },
             {
               "type": "object",
               "additionalProperties": false,
-              "required": ["model", "version"],
+              "required": [
+                "model",
+                "version"
+              ],
               "properties": {
-                "model": { "type": "string", "minLength": 1, "maxLength": 128 },
+                "model": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 128
+                },
                 "version": {
                   "oneOf": [
-                    { "type": "null" },
-                    { "type": "string", "minLength": 1, "maxLength": 64 }
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 64
+                    }
                   ]
                 }
               }
@@ -122,11 +173,27 @@
         "embedding": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["model", "version", "dim"],
+          "required": [
+            "model",
+            "version",
+            "dim"
+          ],
           "properties": {
-            "model": { "type": "string", "minLength": 1, "maxLength": 128 },
-            "version": { "type": "string", "minLength": 1, "maxLength": 64 },
-            "dim": { "type": "integer", "minimum": 1, "maximum": 4096 }
+            "model": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "version": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "dim": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4096
+            }
           }
         }
       }
@@ -134,32 +201,58 @@
     "meeting": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "duration_ms"],
+      "required": [
+        "id",
+        "duration_ms"
+      ],
       "properties": {
-        "id": { "$ref": "#/$defs/meetingId" },
+        "id": {
+          "$ref": "#/$defs/meetingId"
+        },
         "title": {
           "oneOf": [
-            { "type": "null" },
-            { "type": "string", "minLength": 1, "maxLength": 500 }
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500
+            }
           ]
         },
         "date": {
           "oneOf": [
-            { "type": "null" },
-            { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$" }
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+            }
           ],
           "description": "Совместимый псевдоним даты встречи (YYYY-MM-DD). Для точного времени используйте started_at."
         },
         "started_at": {
           "oneOf": [
-            { "type": "null" },
-            { "type": "string", "format": "date-time" }
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "format": "date-time"
+            }
           ]
         },
-        "duration_ms": { "type": "integer", "minimum": 0 },
+        "duration_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
         "language": {
           "oneOf": [
-            { "type": "null" },
+            {
+              "type": "null"
+            },
             {
               "type": "string",
               "pattern": "^[a-z]{2,3}(-[A-Za-z0-9]{2,8})*$"
@@ -174,54 +267,77 @@
       "required": [
         "local_label",
         "id",
-        "person_id",
         "name",
         "status",
         "speech_ms"
       ],
       "properties": {
-        "local_label": { "$ref": "#/$defs/localLabel" },
+        "local_label": {
+          "$ref": "#/$defs/localLabel"
+        },
         "id": {
           "oneOf": [
-            { "type": "null" },
-            { "$ref": "#/$defs/personId" }
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/personId"
+            }
           ],
           "description": "Глобальный ID человека, если личность установлена; иначе null."
         },
-        "person_id": {
-          "oneOf": [
-            { "type": "null" },
-            { "$ref": "#/$defs/personId" }
-          ],
-          "description": "Устаревший псевдоним id для совместимости с meeting-worker. Обязан совпадать с id. Удаляется в v2."
-        },
         "name": {
           "oneOf": [
-            { "type": "null" },
-            { "type": "string", "minLength": 1, "maxLength": 200 }
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
           ],
           "description": "null — нормальное состояние: человек ещё не подписан."
         },
-        "status": { "$ref": "#/$defs/speakerStatus" },
-        "speech_ms": { "type": "integer", "minimum": 0 },
+        "status": {
+          "$ref": "#/$defs/speakerStatus"
+        },
+        "speech_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
         "confidence": {
           "oneOf": [
-            { "type": "null" },
-            { "type": "number", "minimum": 0, "maximum": 1 }
+            {
+              "type": "null"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
           ],
           "description": "Косинус с лучшим профилем. null для new/unknown/rejected и ручного подтверждения без скоринга."
         },
         "suggested_id": {
           "oneOf": [
-            { "type": "null" },
-            { "$ref": "#/$defs/personId" }
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/personId"
+            }
           ],
           "description": "Лучший кандидат для needs_review. Не является назначением."
         },
         "profile_id": {
           "oneOf": [
-            { "type": "null" },
-            { "$ref": "#/$defs/profileId" }
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/profileId"
+            }
           ],
           "description": "Профиль, по которому принято решение. null, если личность не установлена или профиль не создавался."
         }
@@ -229,72 +345,134 @@
       "allOf": [
         {
           "if": {
-            "properties": { "status": { "enum": ["auto", "confirmed", "new"] } },
-            "required": ["status"]
+            "properties": {
+              "status": {
+                "enum": [
+                  "auto",
+                  "confirmed",
+                  "new"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
-              "id": { "$ref": "#/$defs/personId" },
-              "person_id": { "$ref": "#/$defs/personId" }
+              "id": {
+                "$ref": "#/$defs/personId"
+              }
             }
           },
           "else": {
             "properties": {
-              "id": { "type": "null" },
-              "person_id": { "type": "null" },
-              "profile_id": { "type": "null" }
+              "id": {
+                "type": "null"
+              },
+              "profile_id": {
+                "type": "null"
+              }
             }
           }
         },
         {
           "if": {
-            "properties": { "status": { "const": "needs_review" } },
-            "required": ["status"]
+            "properties": {
+              "status": {
+                "const": "needs_review"
+              }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
             "properties": {
               "suggested_id": {
                 "oneOf": [
-                  { "type": "null" },
-                  { "$ref": "#/$defs/personId" }
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/$defs/personId"
+                  }
                 ]
               }
             }
           },
           "else": {
-            "properties": { "suggested_id": { "type": "null" } }
-          }
-        },
-        {
-          "if": {
-            "properties": { "status": { "const": "auto" } },
-            "required": ["status"]
-          },
-          "then": {
             "properties": {
-              "profile_id": { "$ref": "#/$defs/profileId" },
-              "confidence": { "type": "number", "minimum": 0, "maximum": 1 }
+              "suggested_id": {
+                "type": "null"
+              }
             }
           }
         },
         {
           "if": {
             "properties": {
-              "status": { "enum": ["new", "unknown", "rejected"] }
+              "status": {
+                "const": "auto"
+              }
             },
-            "required": ["status"]
+            "required": [
+              "status"
+            ]
           },
           "then": {
-            "properties": { "confidence": { "type": "null" } }
+            "properties": {
+              "profile_id": {
+                "$ref": "#/$defs/profileId"
+              },
+              "confidence": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            }
           }
         },
         {
           "if": {
-            "properties": { "id": { "type": "null" } },
-            "required": ["id"]
+            "properties": {
+              "status": {
+                "enum": [
+                  "new",
+                  "unknown",
+                  "rejected"
+                ]
+              }
+            },
+            "required": [
+              "status"
+            ]
           },
           "then": {
-            "properties": { "name": { "type": "null" } }
+            "properties": {
+              "confidence": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "id": {
+                "type": "null"
+              }
+            },
+            "required": [
+              "id"
+            ]
+          },
+          "then": {
+            "properties": {
+              "name": {
+                "type": "null"
+              }
+            }
           }
         }
       ]
@@ -305,27 +483,45 @@
       "required": [
         "start_ms",
         "end_ms",
-        "speaker_local_label",
-        "speaker_id",
-        "text"
+        "text",
+        "speakers",
+        "overlap",
+        "status"
       ],
       "properties": {
-        "start_ms": { "type": "integer", "minimum": 0 },
-        "end_ms": { "type": "integer", "minimum": 1 },
-        "speaker_local_label": {
-          "$ref": "#/$defs/localLabel",
-          "description": "Ссылка на speakers[].local_label. Всегда заполнена, даже если личность не установлена."
+        "start_ms": {
+          "type": "integer",
+          "minimum": 0
         },
-        "speaker_id": {
-          "oneOf": [
-            { "type": "null" },
-            { "$ref": "#/$defs/personId" }
-          ]
+        "end_ms": {
+          "type": "integer",
+          "minimum": 1
         },
-        "text": { "type": "string" },
+        "text": {
+          "type": "string",
+          "description": "Общий текст реплики. Пустая строка для status=\"unintelligible\"."
+        },
+        "speakers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/segmentSpeaker"
+          },
+          "minItems": 0,
+          "maxItems": 16,
+          "description": "Активные спикеры интервала. Больше одного элемента — перекрытие."
+        },
+        "overlap": {
+          "type": "boolean",
+          "description": "В интервале звучали два голоса и более."
+        },
+        "status": {
+          "$ref": "#/$defs/segmentStatus"
+        },
         "words": {
           "type": "array",
-          "items": { "$ref": "#/$defs/word" },
+          "items": {
+            "$ref": "#/$defs/word"
+          },
           "minItems": 0
         }
       }
@@ -333,18 +529,103 @@
     "word": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["text", "start_ms", "end_ms"],
+      "required": [
+        "text",
+        "start_ms",
+        "end_ms"
+      ],
       "properties": {
-        "text": { "type": "string" },
-        "start_ms": { "type": "integer", "minimum": 0 },
-        "end_ms": { "type": "integer", "minimum": 0 },
+        "text": {
+          "type": "string"
+        },
+        "start_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "end_ms": {
+          "type": "integer",
+          "minimum": 0
+        },
         "confidence": {
           "oneOf": [
-            { "type": "null" },
-            { "type": "number", "minimum": 0, "maximum": 1 }
+            {
+              "type": "null"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
           ]
         }
       }
+    },
+    "segmentSpeaker": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "person_id",
+        "name",
+        "similarity",
+        "suggested",
+        "below_threshold"
+      ],
+      "properties": {
+        "person_id": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/personId"
+            }
+          ],
+          "description": "Назначенный Человек или лучший кандидат; null, если кандидата нет."
+        },
+        "name": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            }
+          ],
+          "description": "Имя назначенного Человека или кандидата; null, если имени нет или оно скрыто."
+        },
+        "similarity": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1
+            }
+          ],
+          "description": "Косинус с голосовым профилем, не вероятность."
+        },
+        "suggested": {
+          "type": "boolean",
+          "description": "Личность — кандидат на проверку, а не назначенный Человек."
+        },
+        "below_threshold": {
+          "type": "boolean",
+          "description": "Сходство ниже score_review; потребитель должен пометить как возможную ошибку."
+        }
+      }
+    },
+    "segmentStatus": {
+      "type": "string",
+      "enum": [
+        "ok",
+        "unknown_speaker",
+        "unintelligible"
+      ],
+      "description": "ok — есть уверенный спикер; unknown_speaker — текст есть, имя не назначено; unintelligible — надёжного текста нет."
     }
   }
 }

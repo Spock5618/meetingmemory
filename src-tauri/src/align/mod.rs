@@ -16,15 +16,20 @@ mod tests;
 use std::fmt;
 
 pub use assign::assign_words_to_turns;
-pub use build::{align_asr_segments, align_transcription, align_words};
+pub use build::{
+    align_asr_segments, align_transcription, align_transcription_attributed, align_words,
+    reattribute_segments,
+};
 pub use error::{AlignError, AlignResult};
 pub use persist::persist_alignment;
 pub use reassign::reassign_segments;
 
-use crate::db::models::Word;
+use crate::db::models::{TimeRange, Word, WordSpeaker};
 
-/// A pause longer than this starts a new aligned segment.
-pub const SEGMENT_PAUSE_MS: i64 = 1_500;
+/// A pause longer than this starts a new aligned segment (UX-003).
+pub const SEGMENT_PAUSE_MS: i64 = 700;
+/// Words below this ASR confidence cannot form a readable segment.
+pub const MIN_WORD_CONFIDENCE: f64 = 0.35;
 /// A word without overlap snaps to the nearest turn within this gap.
 pub const WORD_SNAP_GAP_MS: i64 = 1_000;
 
@@ -53,6 +58,20 @@ pub struct AlignedSegment {
     pub local_label: String,
     pub text: String,
     pub words: Vec<Word>,
+    /// Speakers whose short windows cover this segment. More than one entry
+    /// means simultaneous speech.
+    pub speakers: Vec<WordSpeaker>,
+    pub overlap: bool,
+}
+
+/// Short-window activity of one cluster, used for word attribution.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SpeakerAttribution {
+    pub local_label: String,
+    /// Cluster confidence (cosine with the matched voice profile).
+    pub similarity: Option<f64>,
+    /// `active_turns` when available; stored turns otherwise.
+    pub active_turns: Vec<TimeRange>,
 }
 
 impl fmt::Debug for AlignedSegment {
@@ -63,6 +82,8 @@ impl fmt::Debug for AlignedSegment {
             .field("local_label", &self.local_label)
             .field("text_len", &self.text.len())
             .field("words", &self.words.len())
+            .field("speakers", &self.speakers.len())
+            .field("overlap", &self.overlap)
             .finish()
     }
 }

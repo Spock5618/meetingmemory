@@ -36,7 +36,8 @@ MeetingMemory — локальное десктоп-приложение (Tauri 
   Whisper) и TASK-022g (ONNX Runtime 1.23.2 / `api-23`);
 - UX-001 (пере-разбиение спикеров), UX-010 (приклейка коротких кластеров),
   UX-009 (переобработка/удаление встречи), UX-013 (анимация карточки),
-  UX-002 (именование через «Люди»).
+  UX-002 (именование через «Люди»), UX-003 (атрибуция слов, перекрытия,
+  сходство и кандидаты в транскрипте, `transcript.json` v2).
 
 Сейчас действует **режим UX-итераций**: пользователь проверяет живое
 приложение и свободно описывает проблемы; агент ведёт
@@ -142,8 +143,8 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 | `align/` | Назначение слов/сегментов turn'ам и запись `segments` | `align_transcription`, `persist_alignment` |
 | `queue/` | `jobs`, стадии, прогресс, ретраи, отмена, восстановление | `enqueue`, `run_next`, `LocalPipeline` |
 | `retention/` | Дедлайны и удаление нормализованного WAV | `cleanup`, `deadline_for` |
-| `voices/` | **Примеры голоса**: чистые окна 3–8 с, категории качества, WAV + JSON-манифест в `voices/<person_id>/`, ленивое досоздание | `create_for_meeting`, `ensure_for_person`, `prune_meeting_clusters`, `slice_wav` |
-| `export/` | `transcript.json` v1 и детерминированный Markdown | `build_export`, `write_export` |
+| `voices/` | **Примеры голоса**: чистые окна 3–8 с из `exclusive_turns`, категории качества, WAV + JSON-манифест в `voices/<person_id>/`, ленивое досоздание и замена устаревших | `create_for_meeting`, `ensure_for_person`, `prune_meeting_clusters`, `slice_wav` |
+| `export/` | `transcript.json` v2 и детерминированный Markdown | `build_export`, `write_export` |
 | `settings/` | Настройки, keychain, каталог моделей, скачивание | `AppSettings`, `save_asr`, `models` |
 | `commands/` | Тонкий Tauri-слой, безопасные DTO и коды ошибок | `commands/mod.rs`, `dto.rs`, `service.rs` |
 | `worker/` | Один фоновый поток: очередь + retention раз в 6 часов | `Worker::spawn`, `run_iteration` |
@@ -192,7 +193,7 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 БД: `<app_data_dir>/meetingmemory.sqlite3`, одно соединение
 `rusqlite::Connection` в `std::sync::Mutex`. Включены `foreign_keys = ON`,
 `journal_mode = WAL`, `busy_timeout = 5 s`, `synchronous = NORMAL`. Схема
-встроена в бинарник, версия — `PRAGMA user_version` (сейчас **4**). Правило:
+встроена в бинарник, версия — `PRAGMA user_version` (сейчас **6**). Правило:
 применённые миграции не редактировать, только добавлять новую.
 
 Таблицы (`src-tauri/migrations/0001_init.sql`):
@@ -215,11 +216,13 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 - `0003_meeting_provenance.sql` — `meetings.diarization_model`,
   `meetings.diarization_version`;
 - `0004_meeting_person_name_hidden.sql` — таблица
-  `meeting_person_name_hidden(meeting_id, person_id, hidden_at)`.
+  `meeting_person_name_hidden(meeting_id, person_id, hidden_at)`;
+- `0005_speaker_attribution.sql` — `meeting_speakers.exclusive_turns_json`,
+  `meeting_speakers.active_turns_json`, `segments.speakers_json` (UX-003).
 
 Ключевые настройки идентичности по умолчанию: `score_auto = 0.80`,
 `margin_auto = 0.10`, `score_review = 0.70`,
-`min_speech_match_ms = 10000`, `min_speech_profile_ms = 30000`,
+`min_speech_match_ms = 10000`, `min_speech_profile_ms = 10000`,
 `min_speech_auto_ms = 120000`, `quality_profile_min = 0.55`,
 `quality_auto_min = 0.60`, `max_profiles_per_person = 8`,
 `top_candidates = 3`.
@@ -264,15 +267,19 @@ service `io.github.spock5618.meetingmemory`, account `asr_api_key`
 
 `src-tauri/src/export/` пишет в выбранный пользователем каталог:
 
-- `<meeting_id>.transcript.json` — схема v1, `snake_case`, `version: 1`,
+- `<meeting_id>.transcript.json` — схема v2, `snake_case`, `version: 2`,
   `exported_at` в каноническом UTC, `generator`, `meeting`, `speakers`,
-  `segments`;
+  `segments`; у реплики есть `speakers[]`, `overlap` и `status`
+  (`ok`/`unknown_speaker`/`unintelligible`);
 - `<meeting_id>.transcript.md` — детерминированный рендер из того же
-  снимка, RU/EN, без `exported_at` и `generator`.
+  снимка, RU/EN, блоками «время, спикер(ы) со сходством, текст», без
+  `exported_at` и `generator`.
 
-`transcript.speakers[].id` стабилен между встречами; `person_id` — устаревший
-псевдоним `id` для совместимости с `meeting-worker`, удаляется в v2.
-`name = null` — нормальное состояние неподписанного спикера. `status`:
+`transcript.speakers[].id` стабилен между встречами; deprecated-поле
+`person_id` удалено в v2. `name = null` — нормальное состояние
+неподписанного спикера. У реплики может быть лучший кандидат с
+`similarity`, `suggested = true` и `below_threshold`; «Не определён» остаётся
+только без кандидата. `status`:
 `auto`/`confirmed`/`new` имеют `id`, `needs_review`/`unknown`/`rejected` —
 `id = null`, `superseded` в экспорт не попадает. В файлах нет путей, аудио,
 эмбеддингов, SQL, URL ASR и ключей.
@@ -320,11 +327,13 @@ import → ffmpeg normalize → queue job → ASR → diarize → identity match
    auto при score ≥ 0.80 и margin ≥ 0.10, review при score ≥ 0.70, иначе
    новый человек/unknown; учитываются речь, качество, stale-профили и
    модель/версия/dim.
-6. **Выравнивание.** `align::align_transcription` берёт слова ASR, без
-   word timestamps — `AsrSegment`. Единица идёт в turn с максимальным
+6. **Выравнивание.** `align::align_transcription_attributed` берёт слова ASR,
+   без word timestamps — `AsrSegment`. Единица идёт в turn с максимальным
    перекрытием (tie-break: раньше `start_ms`, меньше `local_label`, порядок
-   входа), без перекрытия — snap до 1000 мс. Реплики — по смене говорящего
-   или паузе > 1500 мс. `persist_alignment` заменяет `segments` транзакцией.
+   входа), без перекрытия — snap до 1000 мс. Слово атрибутируется
+   `active_turns` коротких окон; смена набора спикеров или начало
+   перекрытия рвёт реплику, пауза до 700 мс склеивает. `persist_alignment`
+   заменяет `segments` транзакцией.
    До перехода в `ready` пайплайн best-effort создаёт **Примеры голоса**
    (`voices::create_for_meeting`): ошибка нарезки не валит задачу.
 7. **Проверка/люди.** UI: прослушать вырезку, назначить/создать/переименовать

@@ -21,7 +21,7 @@ use crate::db::settings::SettingsRepo;
 use super::markdown::{collapse_whitespace, escape_markdown, render_markdown, render_timestamp};
 use super::transcript::{
     AsrInfo, DiarizationInfo, EmbeddingInfo, Generator, MeetingExport, SegmentExport,
-    SpeakerExport, TranscriptExport, WordExport,
+    SegmentSpeakerExport, SegmentStatus, SpeakerExport, TranscriptExport, WordExport,
 };
 use super::{ExportError, ExportLocale, build_export, write_export};
 
@@ -84,6 +84,8 @@ fn new_cluster(label: &str, start_ms: i64, end_ms: i64) -> NewMeetingSpeaker {
         model_version: VERSION.to_string(),
         quality: 0.9,
         created_at: AT.to_string(),
+        exclusive_turns: Vec::new(),
+        active_turns: Vec::new(),
     }
 }
 
@@ -255,14 +257,17 @@ fn ready_fixture() -> Fixture {
                                 start_ms: 0,
                                 end_ms: 900,
                                 confidence: Some(0.98),
+                                speakers: Vec::new(),
                             },
                             Word {
                                 text: "first".to_string(),
                                 start_ms: 900,
                                 end_ms: 1_500,
                                 confidence: None,
+                                speakers: Vec::new(),
                             },
                         ],
+                        speakers: Vec::new(),
                     },
                     NewSegment {
                         start_ms: 5_000,
@@ -270,6 +275,7 @@ fn ready_fixture() -> Fixture {
                         local_label: "SPK_01".to_string(),
                         text: "Synthetic second line.".to_string(),
                         words: Vec::new(),
+                        speakers: Vec::new(),
                     },
                     NewSegment {
                         start_ms: 9_000,
@@ -277,6 +283,7 @@ fn ready_fixture() -> Fixture {
                         local_label: "SPK_02".to_string(),
                         text: "Synthetic third line.".to_string(),
                         words: Vec::new(),
+                        speakers: Vec::new(),
                     },
                     NewSegment {
                         start_ms: 12_000,
@@ -284,6 +291,7 @@ fn ready_fixture() -> Fixture {
                         local_label: "SPK_03".to_string(),
                         text: "Synthetic fourth line.".to_string(),
                         words: Vec::new(),
+                        speakers: Vec::new(),
                     },
                 ],
             )
@@ -301,12 +309,12 @@ fn as_value(transcript: &TranscriptExport) -> Value {
 }
 
 #[test]
-fn json_matches_the_v1_shape_and_has_no_extra_fields() {
+fn json_matches_the_v2_shape_and_has_no_extra_fields() {
     let fixture = ready_fixture();
     let transcript = export(&fixture);
     let value = as_value(&transcript);
 
-    assert_eq!(value["version"], 1);
+    assert_eq!(value["version"], 2);
     assert_eq!(value["exported_at"], EXPORTED_AT);
     let object = value.as_object().expect("object");
     let mut keys: Vec<&str> = object.keys().map(String::as_str).collect();
@@ -346,7 +354,6 @@ fn json_matches_the_v1_shape_and_has_no_extra_fields() {
     assert_eq!(speakers.len(), 4, "superseded must be excluded");
     assert_eq!(speakers[0]["status"], "auto");
     assert_eq!(speakers[0]["id"], fixture.person_a);
-    assert_eq!(speakers[0]["person_id"], fixture.person_a);
     assert_eq!(speakers[0]["name"], "Person A");
     assert_eq!(speakers[0]["profile_id"], fixture.profile_a);
     assert_eq!(speakers[0]["confidence"], 0.97);
@@ -354,7 +361,6 @@ fn json_matches_the_v1_shape_and_has_no_extra_fields() {
 
     assert_eq!(speakers[1]["status"], "needs_review");
     assert!(speakers[1]["id"].is_null());
-    assert!(speakers[1]["person_id"].is_null());
     assert!(speakers[1]["profile_id"].is_null());
     assert_eq!(speakers[1]["suggested_id"], fixture.person_a);
     assert_eq!(speakers[1]["confidence"], 0.41);
@@ -369,12 +375,17 @@ fn json_matches_the_v1_shape_and_has_no_extra_fields() {
 
     let segments = value["segments"].as_array().expect("segments");
     assert_eq!(segments.len(), 4);
-    assert_eq!(segments[0]["speaker_local_label"], "SPK_00");
-    assert_eq!(segments[0]["speaker_id"], fixture.person_a);
+    assert_eq!(segments[0]["speakers"][0]["person_id"], fixture.person_a);
+    assert_eq!(segments[0]["speakers"][0]["similarity"], 0.97);
+    assert_eq!(segments[0]["status"], "ok");
+    assert_eq!(segments[0]["overlap"], false);
     assert_eq!(segments[0]["words"][0]["text"], "Synthetic");
     assert_eq!(segments[0]["words"][0]["confidence"], 0.98);
     assert!(segments[0]["words"][1]["confidence"].is_null());
-    assert_eq!(segments[1]["speaker_id"], Value::Null);
+    assert_eq!(segments[1]["speakers"][0]["person_id"], fixture.person_a);
+    assert_eq!(segments[1]["speakers"][0]["suggested"], true);
+    assert_eq!(segments[1]["speakers"][0]["below_threshold"], true);
+    assert_eq!(segments[1]["status"], "unknown_speaker");
     assert_eq!(segments[1]["words"], serde_json::json!([]));
 }
 
@@ -389,7 +400,6 @@ fn hidden_name_exports_null_and_markdown_uses_the_stable_id() {
     let transcript = export(&fixture);
     let value = as_value(&transcript);
     assert_eq!(value["speakers"][0]["id"], fixture.person_a);
-    assert_eq!(value["speakers"][0]["person_id"], fixture.person_a);
     assert!(value["speakers"][0]["name"].is_null());
 
     let markdown = render_markdown(&transcript, ExportLocale::En);
@@ -517,6 +527,7 @@ fn dangling_segment_label_is_rejected() {
                     local_label: "SPK_99".to_string(),
                     text: "Synthetic dangling line.".to_string(),
                     words: Vec::new(),
+                    speakers: Vec::new(),
                 },
             )
         })
@@ -587,7 +598,7 @@ fn write_export_creates_both_named_files_and_overwrites() {
 
     let json_text = fs::read_to_string(directory.path().join(&files.json_file)).expect("json");
     let parsed: Value = serde_json::from_str(&json_text).expect("parse");
-    assert_eq!(parsed["version"], 1);
+    assert_eq!(parsed["version"], 2);
     assert!(json_text.ends_with('\n'));
     assert!(!json_text.contains("audio_path"));
     assert!(!json_text.contains("words_json"));
@@ -596,7 +607,8 @@ fn write_export_creates_both_named_files_and_overwrites() {
     let markdown =
         fs::read_to_string(directory.path().join(&files.markdown_file)).expect("markdown");
     assert!(markdown.starts_with("# Synthetic sync\n"));
-    assert!(markdown.contains("[00:00:00] Person A: Synthetic first line."));
+    assert!(markdown.contains("[00:00:00] Person A · сходство 0.97"));
+    assert!(markdown.contains("Synthetic first line."));
     assert!(markdown.ends_with('\n'));
     assert!(!markdown.contains(EXPORTED_AT));
 
@@ -699,7 +711,7 @@ fn write_failure_does_not_leave_part_files() {
 
 fn sample_transcript() -> TranscriptExport {
     TranscriptExport {
-        version: 1,
+        version: 2,
         exported_at: EXPORTED_AT.to_string(),
         generator: Generator {
             app: "MeetingMemory".to_string(),
@@ -731,7 +743,6 @@ fn sample_transcript() -> TranscriptExport {
             SpeakerExport {
                 local_label: "SPK_00".to_string(),
                 id: Some("spk_0001".to_string()),
-                person_id: Some("spk_0001".to_string()),
                 name: Some("Person A".to_string()),
                 status: SpeakerStatus::Auto,
                 speech_ms: 1_000,
@@ -742,7 +753,6 @@ fn sample_transcript() -> TranscriptExport {
             SpeakerExport {
                 local_label: "SPK_01".to_string(),
                 id: None,
-                person_id: None,
                 name: None,
                 status: SpeakerStatus::Unknown,
                 speech_ms: 1_000,
@@ -755,9 +765,16 @@ fn sample_transcript() -> TranscriptExport {
             SegmentExport {
                 start_ms: 0,
                 end_ms: 1_000,
-                speaker_local_label: "SPK_00".to_string(),
-                speaker_id: Some("spk_0001".to_string()),
                 text: "Line with *stars* and _underscores_ and [brackets].".to_string(),
+                speakers: vec![SegmentSpeakerExport {
+                    person_id: Some("spk_0001".to_string()),
+                    name: Some("Person A".to_string()),
+                    similarity: Some(0.9),
+                    suggested: false,
+                    below_threshold: false,
+                }],
+                overlap: false,
+                status: SegmentStatus::Ok,
                 words: vec![WordExport {
                     text: "Line".to_string(),
                     start_ms: 0,
@@ -768,9 +785,16 @@ fn sample_transcript() -> TranscriptExport {
             SegmentExport {
                 start_ms: 1_000,
                 end_ms: 2_000,
-                speaker_local_label: "SPK_01".to_string(),
-                speaker_id: None,
                 text: "Multi\nline\ttext\u{0} here.".to_string(),
+                speakers: vec![SegmentSpeakerExport {
+                    person_id: None,
+                    name: None,
+                    similarity: None,
+                    suggested: false,
+                    below_threshold: false,
+                }],
+                overlap: false,
+                status: SegmentStatus::UnknownSpeaker,
                 words: Vec::new(),
             },
         ],
@@ -787,12 +811,13 @@ fn markdown_is_localized_escaped_and_deterministic() {
     assert!(ru.contains("- **Встреча:** `meeting_01`"));
     assert!(ru.contains("## Спикеры"));
     assert!(ru.contains("## Транскрипт"));
-    assert!(ru.contains("Неизвестный спикер (SPK_01)"));
-    assert!(ru.contains("[00:00:00] Person A: Line with \\*stars\\*"));
-    assert!(ru.contains("[00:00:01] Неизвестный спикер (SPK_01): Multi line text here."));
+    assert!(ru.contains("[00:00:00] Person A · сходство 0.90"));
+    assert!(ru.contains("Line with \\*stars\\*"));
+    assert!(ru.contains("[00:00:01] Не определён"));
+    assert!(ru.contains("Multi line text here."));
 
     assert!(en.contains("## Speakers"));
-    assert!(en.contains("Unknown speaker (SPK_01)"));
+    assert!(en.contains("Unidentified speaker"));
     assert!(en.contains("- `SPK_00` — Person A (`spk_0001`)"));
     assert!(!en.contains(EXPORTED_AT));
     assert!(!en.contains("MeetingMemory"));
@@ -815,17 +840,31 @@ fn markdown_handles_null_title_empty_text_and_long_timestamps() {
         SegmentExport {
             start_ms: 360_000_000,
             end_ms: 360_001_000,
-            speaker_local_label: "SPK_00".to_string(),
-            speaker_id: Some("spk_0001".to_string()),
             text: String::new(),
+            speakers: vec![SegmentSpeakerExport {
+                person_id: None,
+                name: None,
+                similarity: None,
+                suggested: false,
+                below_threshold: false,
+            }],
+            overlap: false,
+            status: SegmentStatus::Unintelligible,
             words: Vec::new(),
         },
         SegmentExport {
             start_ms: 0,
             end_ms: 1_000,
-            speaker_local_label: "SPK_01".to_string(),
-            speaker_id: None,
             text: "   ".to_string(),
+            speakers: vec![SegmentSpeakerExport {
+                person_id: None,
+                name: None,
+                similarity: None,
+                suggested: false,
+                below_threshold: false,
+            }],
+            overlap: false,
+            status: SegmentStatus::Unintelligible,
             words: Vec::new(),
         },
     ];
@@ -833,8 +872,8 @@ fn markdown_handles_null_title_empty_text_and_long_timestamps() {
     assert!(markdown.starts_with("# Untitled\n"));
     assert!(markdown.contains("- **Date:** —"));
     assert!(markdown.contains("- **Language:** —"));
-    assert!(markdown.contains("[100:00:00] Person A:"));
-    assert!(markdown.contains("[00:00:00] Unknown speaker (SPK_01):"));
+    assert!(markdown.contains("[100:00:00] Unintelligible"));
+    assert!(markdown.contains("[00:00:00] Unintelligible"));
     assert!(markdown.ends_with('\n'));
     assert!(!markdown.ends_with("\n\n"));
 }

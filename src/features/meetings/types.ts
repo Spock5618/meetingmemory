@@ -117,6 +117,20 @@ export interface PersonMatchView {
   score: number;
 }
 
+export type SegmentStatus = "ok" | "unknown_speaker" | "unintelligible";
+
+export interface SegmentSpeakerView {
+  localLabel: string;
+  /** Linked person or the best review candidate. */
+  personId: string | null;
+  name: string | null;
+  similarity: number | null;
+  /** The person is a review candidate, not an assigned identity. */
+  suggested: boolean;
+  /** Similarity is below the review threshold; show a warning. */
+  belowThreshold: boolean;
+}
+
 export interface SegmentView {
   startMs: number;
   endMs: number;
@@ -124,6 +138,9 @@ export interface SegmentView {
   speakerId: string | null;
   speakerName: string | null;
   text: string;
+  speakers: SegmentSpeakerView[];
+  overlap: boolean;
+  status: SegmentStatus;
 }
 
 export interface MeetingDetail {

@@ -44,6 +44,10 @@ pub struct Turn {
 pub struct Cluster {
     pub local_label: String,
     pub turns: Vec<TimeRange>,
+    /// Short-window ranges owned by this cluster alone (UX-003).
+    pub exclusive_turns: Vec<TimeRange>,
+    /// Short-window ranges where this cluster is active, including overlap.
+    pub active_turns: Vec<TimeRange>,
     pub speech_ms: i64,
     /// L2-normalized centroid of exclusive segment embeddings.
     pub embedding: Vec<f32>,
@@ -63,6 +67,8 @@ impl fmt::Debug for Cluster {
         f.debug_struct("Cluster")
             .field("local_label", &self.local_label)
             .field("turns", &self.turns)
+            .field("exclusive_turns", &self.exclusive_turns)
+            .field("active_turns", &self.active_turns)
             .field("speech_ms", &self.speech_ms)
             .field("embedding", &format_args!("[redacted; dim={}]", self.dim))
             .field("dim", &self.dim)
@@ -95,6 +101,33 @@ impl fmt::Debug for RangeEmbedding {
             .field("samples", &self.samples)
             .finish()
     }
+}
+
+/// One existing cluster whose short windows must be recomputed.
+#[derive(Clone, PartialEq)]
+pub struct AttributionTarget {
+    pub local_label: String,
+    pub turns: Vec<TimeRange>,
+    pub embedding: Vec<f32>,
+    pub dim: usize,
+}
+
+impl fmt::Debug for AttributionTarget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("AttributionTarget")
+            .field("local_label", &self.local_label)
+            .field("turns", &self.turns)
+            .field("embedding", &format_args!("[redacted; dim={}]", self.dim))
+            .finish()
+    }
+}
+
+/// Short-window ranges recomputed for one existing cluster.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AttributionRanges {
+    pub local_label: String,
+    pub exclusive_turns: Vec<TimeRange>,
+    pub active_turns: Vec<TimeRange>,
 }
 
 /// Which models produced this diarization.
@@ -285,6 +318,53 @@ impl Diarizer {
             result.push(range_embedding(&mut sessions.embedder, &audio, &windows)?);
         }
         Ok(result)
+    }
+
+    /// Recompute short-window attribution for already registered clusters.
+    ///
+    /// Used to lazily upgrade meetings processed before UX-003: stored
+    /// centroids and turns are reused, only the short windows are embedded.
+    pub fn attribute_ranges(
+        &self,
+        wav_path: &Path,
+        targets: &[AttributionTarget],
+    ) -> DiarizeResult<Vec<AttributionRanges>> {
+        if targets.is_empty() {
+            return Ok(Vec::new());
+        }
+        let audio = wav::read_wav(wav_path)?;
+        let mut clusters: Vec<Cluster> = targets
+            .iter()
+            .map(|target| Cluster {
+                local_label: target.local_label.clone(),
+                turns: target.turns.clone(),
+                exclusive_turns: Vec::new(),
+                active_turns: Vec::new(),
+                speech_ms: target
+                    .turns
+                    .iter()
+                    .map(|turn| turn.end_ms - turn.start_ms)
+                    .sum(),
+                embedding: target.embedding.clone(),
+                dim: target.dim,
+                quality: 0.0,
+                samples: 0,
+            })
+            .collect();
+
+        let mut sessions = self
+            .sessions
+            .lock()
+            .map_err(|_| DiarizeError::LockPoisoned)?;
+        cluster::mark_short_windows(&mut clusters, &audio, &mut sessions.embedder, &self.config)?;
+        Ok(clusters
+            .into_iter()
+            .map(|cluster| AttributionRanges {
+                local_label: cluster.local_label,
+                exclusive_turns: cluster.exclusive_turns,
+                active_turns: cluster.active_turns,
+            })
+            .collect())
     }
 }
 

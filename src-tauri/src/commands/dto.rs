@@ -137,6 +137,29 @@ pub struct PersonMatchView {
     pub score: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SegmentStatusView {
+    Ok,
+    UnknownSpeaker,
+    Unintelligible,
+}
+
+/// One speaker active in a transcript segment.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SegmentSpeakerView {
+    pub local_label: String,
+    /// Best linked or suggested person. `null` only when neither exists.
+    pub person_id: Option<String>,
+    pub name: Option<String>,
+    pub similarity: Option<f64>,
+    /// The person is a review candidate, not an assigned identity.
+    pub suggested: bool,
+    /// Similarity is below `score_review`; the UI marks it as possibly wrong.
+    pub below_threshold: bool,
+}
+
 /// One transcript turn. Word-level timestamps stay in Rust.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -147,6 +170,9 @@ pub struct SegmentView {
     pub speaker_id: Option<String>,
     pub speaker_name: Option<String>,
     pub text: String,
+    pub speakers: Vec<SegmentSpeakerView>,
+    pub overlap: bool,
+    pub status: SegmentStatusView,
 }
 
 /// Full meeting card: metadata, speakers, transcript, and latest job.

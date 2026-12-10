@@ -15,7 +15,10 @@ use super::create::should_replace;
 use super::manifest::{
     MANIFEST_VERSION, VoiceExample, VoiceExampleCategory, VoiceExamplesManifest, new_example_id,
 };
-use super::select::{Candidate, best_candidates, category_for_quality, clean_window};
+use super::select::{
+    Candidate, best_candidates, blocked_intervals, category_for_quality, clean_window,
+    clean_window_with_blocks,
+};
 use super::{
     create_for_meeting, ensure_for_person, example_path, example_source, load_manifest,
     merge_people_dirs, prune_meeting_clusters, remove_person_dir, save_manifest, slice_wav,
@@ -82,6 +85,8 @@ fn cluster(
         superseded_by: Vec::new(),
         created_at: AT.to_string(),
         updated_at: None,
+        exclusive_turns: Vec::new(),
+        active_turns: Vec::new(),
     }
 }
 
@@ -104,6 +109,8 @@ fn example(
         quality,
         duration_ms,
         created_at: AT.to_string(),
+        source_start_ms: None,
+        source_end_ms: None,
     }
 }
 
@@ -191,6 +198,8 @@ fn add_cluster(
                 model_version: "1".to_string(),
                 quality,
                 created_at: AT.to_string(),
+                exclusive_turns: Vec::new(),
+                active_turns: Vec::new(),
             },
         )?;
         MeetingSpeakersRepo::update_link_in(
@@ -212,6 +221,40 @@ fn add_cluster(
         Ok(created.id)
     })
     .expect("cluster")
+}
+
+#[test]
+fn clean_window_avoids_segments_with_a_second_speaker() {
+    let mut target = cluster("ms_0001", "SPK_00", &[(0, 10_000)], 0.9, None, None);
+    target.exclusive_turns = vec![TimeRange {
+        start_ms: 0,
+        end_ms: 10_000,
+    }];
+    let segments = vec![crate::db::models::Segment {
+        id: 1,
+        meeting_id: "meeting_01".to_string(),
+        start_ms: 5_000,
+        end_ms: 6_000,
+        local_label: "SPK_00".to_string(),
+        text: "угу".to_string(),
+        words: Vec::new(),
+        speakers: vec![
+            crate::db::models::WordSpeaker {
+                local_label: "SPK_00".to_string(),
+                similarity: None,
+            },
+            crate::db::models::WordSpeaker {
+                local_label: "SPK_UNKNOWN".to_string(),
+                similarity: None,
+            },
+        ],
+    }];
+    let blocked = blocked_intervals(&segments);
+    assert_eq!(blocked.len(), 1);
+    assert_eq!(
+        clean_window_with_blocks(&target, std::slice::from_ref(&target), &blocked),
+        Some((1_000, 5_000))
+    );
 }
 
 #[test]

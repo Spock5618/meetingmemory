@@ -31,8 +31,9 @@ pub use dto::{
     ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView,
     PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
     PersonView, ProfileAddStatus, ProfileEligibility, ReprocessResult, RetentionApplyReport,
-    RetentionPreview, RuntimeStatus, SegmentView, SettingsView, SpeakerView, TimeRangeInput,
-    TurnView, VoiceExampleView, VoiceExamplesView, VoiceProfileView,
+    RetentionPreview, RuntimeStatus, SegmentSpeakerView, SegmentStatusView, SegmentView,
+    SettingsView, SpeakerView, TimeRangeInput, TurnView, VoiceExampleView, VoiceExamplesView,
+    VoiceProfileView,
 };
 pub use error::{UiError, UiErrorCode};
 
@@ -41,12 +42,25 @@ pub fn list_meetings(db: tauri::State<'_, Database>) -> Result<Vec<MeetingListIt
     service::list_meetings(&db)
 }
 
+/// Lazily upgrades pre-UX-003 meetings with short-window attribution before
+/// returning the card. The embedding step is CPU-heavy, so it runs off the UI
+/// thread; once a meeting is upgraded the check is a cheap database read.
 #[tauri::command]
-pub fn get_meeting(
+pub async fn get_meeting(
+    app: tauri::AppHandle,
     meeting_id: String,
-    db: tauri::State<'_, Database>,
 ) -> Result<MeetingDetail, UiError> {
-    service::meeting_detail(&db, &meeting_id)
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Database>();
+        let audio = app.state::<AudioImporter>();
+        let runtime = app.state::<Runtime>();
+        let diarizer = runtime.diarizer();
+        let now = queue::now_rfc3339();
+        service::ensure_attribution(&db, &audio, diarizer.as_deref(), &meeting_id, &now)?;
+        service::meeting_detail(&db, &meeting_id)
+    })
+    .await
+    .map_err(|_| UiError::internal())?
 }
 
 /// Import can run ffmpeg for a large file, so it is moved off the UI thread.
@@ -487,12 +501,21 @@ pub fn list_people(
     service::list_people(&db, query.as_deref().unwrap_or(""))
 }
 
+/// Same lazy attribution upgrade as `get_meeting`, scoped to the person's
+/// meetings, so clean clips and voice examples can be rebuilt.
 #[tauri::command]
-pub fn get_person(
-    person_id: String,
-    db: tauri::State<'_, Database>,
-) -> Result<PersonDetail, UiError> {
-    service::get_person(&db, &person_id)
+pub async fn get_person(app: tauri::AppHandle, person_id: String) -> Result<PersonDetail, UiError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Database>();
+        let audio = app.state::<AudioImporter>();
+        let runtime = app.state::<Runtime>();
+        let diarizer = runtime.diarizer();
+        let now = queue::now_rfc3339();
+        service::ensure_person_attribution(&db, &audio, diarizer.as_deref(), &person_id, &now)?;
+        service::get_person(&db, &person_id)
+    })
+    .await
+    .map_err(|_| UiError::internal())?
 }
 
 /// Stored voice examples of a person; does not create missing ones.

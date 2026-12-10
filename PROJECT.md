@@ -141,7 +141,7 @@ UI (React)
             ├─ ffmpeg/      нормализация аудио
             ├─ align/       слова ↔ turn'ы (Rust, ADR 0003)
             ├─ identity/    реестр, матчинг и ручные решения (Rust, ADR 0002, 0007)
-            ├─ export/      transcript.json v1 → transcript.md (Rust, ADR 0010)
+            ├─ export/      transcript.json v2 → transcript.md (Rust, ADR 0010, 0016)
             ├─ queue/       jobs, прогресс, ретраи (Rust, ADR 0004)
             ├─ retention/   дедлайны аудио и cleanup (Rust, ADR 0005)
             ├─ voices/      примеры голоса: WAV + JSON в voices/ (ADR 0015)
@@ -204,7 +204,8 @@ Tauri-команд, state и UI модуль не добавляет; ошибк
 (`src-tauri/src/align/`). `align_transcription` берёт слова ASR, а без
 word timestamps — целые `AsrSegment` провайдера, назначает каждую единицу
 одному turn'у по перекрытию с tie-break `docs/speaker-identity.md` §9 и
-собирает реплики по смене говорящего и паузе > 1500 мс. `persist_alignment`
+собирает реплики по смене говорящего/перекрытия и паузе > 700 мс,
+атрибутируя слова коротким окнам (ADR 0016). `persist_alignment`
 проверяет встречу и зарегистрированные `local_label`, затем заменяет
 `segments` встречи одной транзакцией. Tauri-команд, state и UI модуль не
 добавляет; причины — `docs/adr/0003-word-alignment-in-rust.md`.
@@ -498,7 +499,6 @@ keychain; write-only ключ из `AsrProbeInput` не сохраняется. 
   "speakers": [{
     "local_label": "SPK_00",
     "id": "spk_0007",
-    "person_id": "spk_0007",
     "name": "Person A",
     "status": "auto",
     "speech_ms": 920000,
@@ -507,25 +507,25 @@ keychain; write-only ключ из `AsrProbeInput` не сохраняется. 
     "profile_id": "vp_0007"
   }],
   "segments": [{
-    "start_ms", "end_ms",
-    "speaker_local_label": "SPK_00",
-    "speaker_id": "spk_0007",
-    "text", "words": []
+    "start_ms", "end_ms", "text",
+    "speakers": [{"person_id": "spk_0007", "name": "Person A", "similarity": 0.91}],
+    "overlap": false,
+    "status": "ok",
+    "words": []
   }]
 }
 ```
 
 Требования к экспорту:
 
-- `speakers[].id` стабилен между встречами; `segments[].speaker_id` ссылается
-  на него.
-- `name` — null, если не подписан; это нормальное состояние, не ошибка.
-- `person_id` — устаревший псевдоним `id` для совместимости с
-  `meeting-worker`; обязан совпадать с `id`, удаляется в v2.
-- `status` — `auto` / `confirmed` / `new` / `needs_review` / `unknown` /
-  `rejected`; у последних трёх `id = null`, а `speaker_local_label` всё равно
-  заполнен. `superseded` в экспорт не попадает.
-- `segments[]` отсортированы по `start_ms`/`end_ms`/`local_label`; `words`
+- `speakers[].id` стабилен между встречами; `segments[].speakers[].person_id`
+  ссылается на него (или `null`, если имя не назначено).
+- `name` — null, если не подписан или сходство ниже `score_review`; это
+  нормальное состояние, не ошибка.
+- `segments[].status` — `ok` / `unknown_speaker` / `unintelligible`;
+  `overlap = speakers.length > 1`. Deprecated `person_id` у спикера удалён в
+  v2.
+- `segments[]` отсортированы по `start_ms`/`end_ms`; `words`
   сохраняются с `text`/`start_ms`/`end_ms`/`confidence`, без слов — `[]`;
   слово не выходит за границы реплики.
 - В JSON есть `generator` (версия приложения, модель ASR, модель и версия

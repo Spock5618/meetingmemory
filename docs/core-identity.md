@@ -65,7 +65,7 @@ interface IdentitySettings {
   margin_auto: number;             // 0.10
   score_review: number;            // 0.70
   min_speech_auto_ms: number;      // 120000
-  min_speech_profile_ms: number;   // 30000
+  min_speech_profile_ms: number;   // 10000
   min_speech_match_ms: number;     // 10000
   quality_profile_min: number;     // 0.55
   quality_auto_min: number;        // 0.60
@@ -318,13 +318,13 @@ if quality < quality_profile_min:
     if speech_ms < min_speech_profile_ms: unknown / LOW_QUALITY
     else: needs_review / LOW_QUALITY
 
-if speech_ms < min_speech_profile_ms:          # 10–30 с
+if speech_ms < min_speech_profile_ms:          # < 10 с
     if score !== null && score >= score_review:
         needs_review / CLUSTER_SHORT_FOR_AUTO
     else:
         unknown / CLUSTER_SHORT_FOR_AUTO
 
-if speech_ms < min_speech_auto_ms:             # 30–120 с
+if speech_ms < min_speech_auto_ms:             # 10–120 с
     if score !== null && score >= score_review:
         needs_review / CLUSTER_SHORT_FOR_AUTO
     else if profiles.some(p => p.status === "stale"):

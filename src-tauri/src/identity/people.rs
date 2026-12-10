@@ -899,6 +899,8 @@ mod tests {
                     model_version: VERSION.to_string(),
                     quality,
                     created_at: AT.to_string(),
+                    exclusive_turns: Vec::new(),
+                    active_turns: Vec::new(),
                 },
             )
         })
@@ -1437,6 +1439,7 @@ mod tests {
                     local_label: "SPK_00".to_string(),
                     text: "Synthetic text".to_string(),
                     words: Vec::new(),
+                    speakers: Vec::new(),
                 }],
             )?;
             MeetingSpeakersRepo::set_superseded(

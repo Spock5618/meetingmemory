@@ -52,6 +52,7 @@ fn persist_in(
             local_label: segment.local_label.clone(),
             text: segment.text.clone(),
             words: segment.words.clone(),
+            speakers: segment.speakers.clone(),
         })
         .collect();
     SegmentsRepo::replace_for_meeting(conn, meeting_id, &new_segments)?;

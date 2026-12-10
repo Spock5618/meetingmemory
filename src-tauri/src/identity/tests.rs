@@ -18,7 +18,7 @@ use super::manual::{
 };
 use super::matching::{Candidate, MatchDecision, MatchReason, MatchResult, match_cluster};
 use super::math::{cosine, round6};
-use super::registry::{RegistrationSummary, register_diarization};
+use super::registry::{RegistrationSummary, reconcile_unknown_clusters, register_diarization};
 
 const AT: &str = "2026-12-04T00:00:00Z";
 const MODEL: &str = "synthetic-model";
@@ -90,6 +90,8 @@ fn sample_cluster(speech_ms: i64, quality: f64) -> MeetingSpeaker {
         superseded_by: Vec::new(),
         created_at: AT.to_string(),
         updated_at: None,
+        exclusive_turns: Vec::new(),
+        active_turns: Vec::new(),
     }
 }
 
@@ -304,9 +306,46 @@ fn short_clusters_never_produce_candidates() {
         ProfileStatus::Active,
     )];
     let result = match_cluster(&unknown, &profiles, &settings, &active).expect("match");
-    assert_eq!(result.decision, MatchDecision::Unknown);
+    assert_eq!(result.decision, MatchDecision::New);
     assert_eq!(result.reasons, vec![MatchReason::ClusterShortForAuto]);
     assert!(result.candidates.is_empty());
+    assert!(result.auto_profile_allowed);
+}
+
+#[test]
+fn reconcile_promotes_an_unknown_cluster_from_ten_seconds() {
+    let db = Database::open_in_memory().expect("open");
+    seed_meeting(&db);
+    db.with_conn(|conn| SettingsRepo::set_active_model_in(conn, Some(&active_model())))
+        .expect("active model");
+    let cluster = store_cluster(&db, "SPK_03", vec![1.0, 0.0], 25_000, 0.9, 2);
+    link_cluster(
+        &db,
+        &cluster,
+        SpeakerStatus::Unknown,
+        None,
+        None,
+        Vec::new(),
+    );
+
+    let changed = reconcile_unknown_clusters(&db, "meeting_01", AT).expect("reconcile");
+    assert_eq!(changed, 1);
+    db.with_conn(|conn| {
+        let stored =
+            MeetingSpeakersRepo::get_by_label(conn, "meeting_01", "SPK_03")?.expect("cluster");
+        assert_eq!(stored.status, SpeakerStatus::New);
+        assert!(stored.person_id.is_some());
+        assert!(stored.profile_id.is_some());
+        assert_eq!(PeopleRepo::list(conn, false)?.len(), 1);
+        assert_eq!(VoiceProfilesRepo::list_all(conn)?.len(), 1);
+        Ok(())
+    })
+    .expect("inspect");
+
+    assert_eq!(
+        reconcile_unknown_clusters(&db, "meeting_01", AT).expect("idempotent"),
+        0
+    );
 }
 
 #[test]
@@ -375,7 +414,7 @@ fn foreign_embedding_model_is_not_matched() {
     let mut short = sample_cluster(20_000, 0.90);
     short.model_version = "0".to_string();
     let result = match_cluster(&short, &profiles, &settings, &active).expect("match");
-    assert_eq!(result.decision, MatchDecision::Unknown);
+    assert_eq!(result.decision, MatchDecision::NeedsReview);
     assert_eq!(result.reasons, vec![MatchReason::ClusterModelMismatch]);
 }
 
@@ -660,6 +699,8 @@ fn diarize_cluster(
         dim,
         quality,
         samples,
+        exclusive_turns: Vec::new(),
+        active_turns: Vec::new(),
     }
 }
 
@@ -768,7 +809,7 @@ fn first_meeting_creates_a_person_profile_and_history() {
 }
 
 #[test]
-fn medium_cluster_without_a_candidate_creates_a_person_without_a_profile() {
+fn medium_cluster_without_a_candidate_creates_a_profile() {
     let db = Database::open_in_memory().expect("open");
     create_meeting(&db, "meeting_01");
     let first = diarization(vec![diarize_cluster(
@@ -799,13 +840,13 @@ fn medium_cluster_without_a_candidate_creates_a_person_without_a_profile() {
         assert!(people[1].display_name.is_none());
         assert_eq!(
             VoiceProfilesRepo::list_all(conn)?.len(),
-            1,
-            "a 30-120 s cluster must not create a profile"
+            2,
+            "a cluster from 10 s must create a profile"
         );
         let clusters = MeetingSpeakersRepo::list_by_meeting(conn, "meeting_02")?;
         assert_eq!(clusters[0].status, SpeakerStatus::New);
         assert_eq!(clusters[0].person_id.as_deref(), Some("spk_0002"));
-        assert!(clusters[0].profile_id.is_none());
+        assert!(clusters[0].profile_id.is_some());
         Ok(())
     })
     .expect("inspect");
@@ -1249,6 +1290,8 @@ fn store_cluster(
                 model_version: VERSION.to_string(),
                 quality,
                 created_at: AT.to_string(),
+                exclusive_turns: Vec::new(),
+                active_turns: Vec::new(),
             },
         )
         .map(|cluster| cluster.id)
@@ -1457,7 +1500,11 @@ fn create_person_writes_profile_and_history_by_gates() {
 
 #[test]
 fn create_person_skips_profile_when_speech_or_quality_is_low() {
-    for (speech_ms, quality, expected) in [(20_000, 0.9, false), (130_000, 0.5, false)] {
+    for (speech_ms, quality, expected) in [
+        (20_000, 0.9, true),
+        (5_000, 0.9, false),
+        (130_000, 0.5, false),
+    ] {
         let db = Database::open_in_memory().expect("open");
         seed_meeting(&db);
         let cluster = store_cluster(&db, "SPK_00", vec![1.0, 0.0], speech_ms, quality, 3);
@@ -1476,11 +1523,14 @@ fn create_person_skips_profile_when_speech_or_quality_is_low() {
             assert_eq!(!profiles.is_empty(), expected);
             let stored =
                 MeetingSpeakersRepo::get_by_label(conn, "meeting_01", "SPK_00")?.expect("cluster");
-            assert!(stored.profile_id.is_none());
+            assert_eq!(stored.profile_id.is_some(), expected);
             let events = HistoryRepo::list_by_meeting_speaker(conn, &stored.id, 10)?;
-            assert_eq!(events.len(), 1);
+            assert_eq!(events.len(), if expected { 2 } else { 1 });
             assert_eq!(events[0].action, HistoryAction::NewPerson);
             assert!(events[0].actor == HistoryActor::User);
+            if expected {
+                assert_eq!(events[1].action, HistoryAction::ProfileCreate);
+            }
             let people = PeopleRepo::list(conn, false)?;
             assert!(people[0].display_name.is_none());
             Ok(())
@@ -1768,6 +1818,8 @@ fn manual_apply_auto_uses_the_same_match_payload_as_registration() {
                     model_version: VERSION.to_string(),
                     quality: 0.9,
                     created_at: AT.to_string(),
+                    exclusive_turns: Vec::new(),
+                    active_turns: Vec::new(),
                 },
             )
         })

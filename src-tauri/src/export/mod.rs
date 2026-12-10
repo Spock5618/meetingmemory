@@ -1,4 +1,4 @@
-//! Build and write a `transcript.json` v1 plus its Markdown rendering.
+//! Build and write a `transcript.json` v2 plus its Markdown rendering.
 //!
 //! The export is read-only: it takes one consistent database snapshot, builds
 //! the whole document in memory, and only then writes files. `superseded`
@@ -27,6 +27,7 @@ use crate::db::models::{
 };
 use crate::db::name_visibility::NameVisibilityRepo;
 use crate::db::people::PeopleRepo;
+use crate::db::profiles::VoiceProfilesRepo;
 use crate::db::segments::SegmentsRepo;
 use crate::db::settings::SettingsRepo;
 use crate::queue::time::parse_rfc3339_ms;
@@ -36,7 +37,7 @@ pub use files::{ExportFiles, write_pair};
 pub use markdown::render_markdown;
 pub use transcript::{
     AsrInfo, DiarizationInfo, EmbeddingInfo, Generator, MeetingExport, SegmentExport,
-    SpeakerExport, TranscriptExport, WordExport,
+    SegmentSpeakerExport, SegmentStatus, SpeakerExport, TranscriptExport, WordExport,
 };
 
 /// Language used by the Markdown renderer. JSON is locale independent.
@@ -113,16 +114,58 @@ fn build_export_with_conn(
     let generator = build_generator(conn, &meeting, &clusters)?;
     let hidden_people = NameVisibilityRepo::hidden_person_ids_for_meeting(conn, meeting_id)?;
     let speakers = build_speakers(conn, &clusters, &hidden_people)?;
-    let segments = build_segments(conn, meeting_id, &speakers)?;
+    let score_review = SettingsRepo::identity_settings(conn)?.score_review;
+    let similarity_by_label = build_similarity_map(conn, &clusters)?;
+    let segments = build_segments(
+        conn,
+        meeting_id,
+        &speakers,
+        &similarity_by_label,
+        &hidden_people,
+        score_review,
+    )?;
 
     Ok(TranscriptExport {
-        version: 1,
+        version: 2,
         exported_at: exported_at.to_string(),
         generator,
         meeting: build_meeting(&meeting),
         speakers,
         segments,
     })
+}
+
+/// Effective cosine similarity per local label, including clusters whose
+/// confidence was not stored because their profile came from the same cluster.
+fn build_similarity_map(
+    conn: &Connection,
+    clusters: &[MeetingSpeaker],
+) -> ExportResult<std::collections::HashMap<String, Option<f64>>> {
+    let mut map = std::collections::HashMap::with_capacity(clusters.len());
+    for cluster in clusters {
+        let mut similarity = valid_confidence(cluster.confidence);
+        if similarity.is_none()
+            && let Some(profile_id) = cluster.profile_id.as_deref()
+        {
+            let profile = VoiceProfilesRepo::get(conn, profile_id)?;
+            if let Some(profile) = profile
+                && profile.model == cluster.model
+                && profile.model_version == cluster.model_version
+                && profile.dim == cluster.dim
+            {
+                if profile.source_meeting_id.as_deref() == Some(cluster.meeting_id.as_str()) {
+                    similarity = valid_confidence(Some(cluster.quality));
+                } else {
+                    similarity =
+                        crate::identity::math::cosine(&cluster.embedding, &profile.embedding)
+                            .ok()
+                            .and_then(|value| valid_confidence(Some(value)));
+                }
+            }
+        }
+        map.insert(cluster.local_label.clone(), similarity);
+    }
+    Ok(map)
 }
 
 fn build_generator(
@@ -340,12 +383,9 @@ fn build_speaker(
         None
     };
 
-    let person_id = id.clone();
-
     Ok(SpeakerExport {
         local_label: cluster.local_label.clone(),
         id,
-        person_id,
         name,
         status: cluster.status,
         speech_ms: cluster.speech_ms,
@@ -359,10 +399,13 @@ fn build_segments(
     conn: &Connection,
     meeting_id: &str,
     speakers: &[SpeakerExport],
+    similarity_by_label: &std::collections::HashMap<String, Option<f64>>,
+    hidden_people: &std::collections::BTreeSet<String>,
+    score_review: f64,
 ) -> ExportResult<Vec<SegmentExport>> {
-    let ids_by_label: std::collections::HashMap<&str, Option<&str>> = speakers
+    let by_label: std::collections::HashMap<&str, &SpeakerExport> = speakers
         .iter()
-        .map(|speaker| (speaker.local_label.as_str(), speaker.id.as_deref()))
+        .map(|speaker| (speaker.local_label.as_str(), speaker))
         .collect();
 
     let mut segments = SegmentsRepo::list_by_meeting(conn, meeting_id)?;
@@ -375,46 +418,123 @@ fn build_segments(
 
     let mut exported = Vec::with_capacity(segments.len());
     for segment in segments {
-        let Some(speaker_id) = ids_by_label.get(segment.local_label.as_str()) else {
-            return Err(ExportError::Inconsistent(
-                "segment references an unknown speaker label",
-            ));
-        };
         if segment.start_ms < 0 || segment.end_ms <= segment.start_ms {
             return Err(ExportError::Inconsistent("invalid segment range"));
         }
 
-        let mut words = Vec::with_capacity(segment.words.len());
-        for word in segment.words {
-            if word.start_ms < segment.start_ms
-                || word.end_ms > segment.end_ms
-                || word.start_ms > word.end_ms
-            {
-                return Err(ExportError::Inconsistent(
-                    "word timestamps fall outside the segment",
-                ));
-            }
-            let confidence = match word.confidence {
-                Some(value) => Some(
-                    valid_confidence(Some(value))
-                        .ok_or(ExportError::Inconsistent("word confidence is out of range"))?,
-                ),
-                None => None,
+        let source_speakers = if segment.speakers.is_empty() {
+            vec![crate::db::models::WordSpeaker {
+                local_label: segment.local_label.clone(),
+                similarity: similarity_by_label
+                    .get(segment.local_label.as_str())
+                    .copied()
+                    .flatten(),
+            }]
+        } else {
+            segment.speakers.clone()
+        };
+
+        let mut attributed = Vec::with_capacity(source_speakers.len());
+        let mut linked = 0;
+        for item in &source_speakers {
+            let speaker =
+                by_label
+                    .get(item.local_label.as_str())
+                    .ok_or(ExportError::Inconsistent(
+                        "segment references an unknown speaker label",
+                    ))?;
+            let similarity = item
+                .similarity
+                .or_else(|| {
+                    similarity_by_label
+                        .get(item.local_label.as_str())
+                        .copied()
+                        .flatten()
+                })
+                .or(speaker.confidence)
+                .and_then(|value| valid_confidence(Some(value)));
+            let suggested = speaker.id.is_none() && speaker.suggested_id.is_some();
+            let (person_id, name) = if let Some(person_id) = speaker.id.clone() {
+                linked += 1;
+                (Some(person_id), speaker.name.clone())
+            } else if let Some(person_id) = speaker.suggested_id.clone() {
+                let person = load_person(conn, &person_id)?;
+                let name = if hidden_people.contains(&person_id) {
+                    None
+                } else {
+                    person
+                        .display_name
+                        .as_deref()
+                        .map(|value| truncate(value.trim(), MAX_NAME_CHARS))
+                        .filter(|value| !value.is_empty())
+                };
+                (Some(person_id), name)
+            } else {
+                (None, None)
             };
-            words.push(WordExport {
-                text: word.text,
-                start_ms: word.start_ms,
-                end_ms: word.end_ms,
-                confidence,
+            let below_threshold = similarity.is_some_and(|score| score < score_review);
+            attributed.push(SegmentSpeakerExport {
+                person_id,
+                name,
+                similarity,
+                suggested,
+                below_threshold,
             });
+        }
+        attributed.dedup_by(|left, right| {
+            left.person_id.is_some()
+                && left.person_id == right.person_id
+                && left.similarity == right.similarity
+        });
+
+        let unintelligible = segment.text.trim().is_empty();
+        let status = if unintelligible {
+            SegmentStatus::Unintelligible
+        } else if linked == 0 {
+            SegmentStatus::UnknownSpeaker
+        } else {
+            SegmentStatus::Ok
+        };
+        let overlap = source_speakers.len() > 1;
+
+        let mut words = Vec::with_capacity(segment.words.len());
+        if !unintelligible {
+            for word in segment.words {
+                if word.start_ms < segment.start_ms
+                    || word.end_ms > segment.end_ms
+                    || word.start_ms > word.end_ms
+                {
+                    return Err(ExportError::Inconsistent(
+                        "word timestamps fall outside the segment",
+                    ));
+                }
+                let confidence = match word.confidence {
+                    Some(value) => Some(
+                        valid_confidence(Some(value))
+                            .ok_or(ExportError::Inconsistent("word confidence is out of range"))?,
+                    ),
+                    None => None,
+                };
+                words.push(WordExport {
+                    text: word.text,
+                    start_ms: word.start_ms,
+                    end_ms: word.end_ms,
+                    confidence,
+                });
+            }
         }
 
         exported.push(SegmentExport {
             start_ms: segment.start_ms,
             end_ms: segment.end_ms,
-            speaker_local_label: segment.local_label,
-            speaker_id: speaker_id.map(str::to_string),
-            text: segment.text,
+            text: if unintelligible {
+                String::new()
+            } else {
+                segment.text
+            },
+            speakers: attributed,
+            overlap,
+            status,
             words,
         });
     }

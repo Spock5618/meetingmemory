@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::align::{align_transcription, persist_alignment};
+use crate::align::{SpeakerAttribution, align_transcription_attributed, persist_alignment};
 use crate::asr::{Transcriber, Transcription};
 use crate::db::Database;
 use crate::db::meeting_speakers::MeetingSpeakersRepo;
@@ -161,7 +161,8 @@ pub(crate) fn execute(
         turns,
         ..diarization.clone()
     };
-    let alignment = align_transcription(&transcription, &effective)?;
+    let attribution = speaker_attribution(db, meeting_id)?;
+    let alignment = align_transcription_attributed(&transcription, &effective, &attribution)?;
     let segments = persist_alignment(db, meeting_id, &alignment)?;
 
     // Best-effort: examples must exist before `ready` (and before retention may
@@ -177,6 +178,30 @@ pub(crate) fn execute(
         segments,
         registration,
     })
+}
+
+/// Short-window activity of every live cluster for word attribution.
+///
+/// Pre-UX-003 meetings have no `active_turns`; their stored turns are used so
+/// alignment keeps the old monotone assignment instead of dropping words.
+fn speaker_attribution(
+    db: &Database,
+    meeting_id: &str,
+) -> Result<Vec<SpeakerAttribution>, PipelineError> {
+    let clusters = db.with_conn(|conn| MeetingSpeakersRepo::list_by_meeting(conn, meeting_id))?;
+    Ok(clusters
+        .into_iter()
+        .filter(|cluster| cluster.status != crate::db::models::SpeakerStatus::Superseded)
+        .map(|cluster| SpeakerAttribution {
+            local_label: cluster.local_label,
+            similarity: cluster.confidence,
+            active_turns: if cluster.active_turns.is_empty() {
+                cluster.turns
+            } else {
+                cluster.active_turns
+            },
+        })
+        .collect())
 }
 
 fn load_meeting(db: &Database, meeting_id: &str) -> Result<Meeting, PipelineError> {

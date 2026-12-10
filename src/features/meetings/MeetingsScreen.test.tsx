@@ -172,6 +172,18 @@ describe("MeetingsScreen", () => {
           speakerId: "spk_0001",
           speakerName: null,
           text: "Synthetic line.",
+          speakers: [
+            {
+              localLabel: "SPK_00",
+              personId: "spk_0001",
+              name: null,
+              similarity: 0.9,
+              suggested: false,
+              belowThreshold: false,
+            },
+          ],
+          overlap: false,
+          status: "ok",
         },
       ],
     });
@@ -186,7 +198,7 @@ describe("MeetingsScreen", () => {
     render(<MeetingsScreen />);
 
     expect(await screen.findByText("Synthetic line.")).toBeInTheDocument();
-    expect(screen.getAllByText("spk_0001").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/spk_0001/).length).toBeGreaterThan(0);
     expect(screen.queryByText("Person A")).not.toBeInTheDocument();
   });
 
@@ -321,6 +333,18 @@ describe("MeetingsScreen", () => {
           speakerId: "spk_0001",
           speakerName: "Person A",
           text: "Synthetic transcript text",
+          speakers: [
+            {
+              localLabel: "SPK_00",
+              personId: "spk_0001",
+              name: "Person A",
+              similarity: 0.93,
+              suggested: false,
+              belowThreshold: false,
+            },
+          ],
+          overlap: false,
+          status: "ok",
         },
       ],
     });
@@ -335,7 +359,7 @@ describe("MeetingsScreen", () => {
     render(<MeetingsScreen />);
 
     expect(
-      (await screen.findAllByText("Person A")).length,
+      (await screen.findAllByText(/Person A/)).length,
     ).toBeGreaterThan(0);
     expect(screen.getByText("Synthetic transcript text")).toBeInTheDocument();
     expect(screen.getByLabelText("Аудио встречи")).toBeInTheDocument();
@@ -351,6 +375,9 @@ describe("MeetingsScreen", () => {
       speakerId: null,
       speakerName: null,
       text: "Synthetic transcript text",
+      speakers: [],
+      overlap: false,
+      status: "ok",
     };
     const detail = detailFor(item, { segments: [segment] });
     const play = vi.fn().mockResolvedValue(undefined);
@@ -405,6 +432,9 @@ describe("MeetingsScreen", () => {
           speakerId: null,
           speakerName: null,
           text: "Synthetic transcript text",
+          speakers: [],
+          overlap: false,
+          status: "ok",
         },
       ],
     });

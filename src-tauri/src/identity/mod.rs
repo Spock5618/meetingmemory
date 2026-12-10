@@ -17,4 +17,4 @@ pub use clusters::{
 };
 pub use error::{IdentityError, IdentityResult};
 pub use matching::{Candidate, MatchDecision, MatchReason, MatchResult, match_cluster};
-pub use registry::{RegistrationSummary, register_diarization};
+pub use registry::{RegistrationSummary, reconcile_unknown_clusters, register_diarization};

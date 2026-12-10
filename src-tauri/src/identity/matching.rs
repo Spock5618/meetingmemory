@@ -238,7 +238,7 @@ pub fn match_cluster(
         return Ok(empty(
             MatchDecision::New,
             vec![MatchReason::ClusterShortForAuto],
-            false,
+            cluster.quality >= settings.quality_profile_min,
         ));
     }
 
@@ -336,8 +336,8 @@ pub fn match_cluster(
     Ok(empty(
         MatchDecision::New,
         vec![MatchReason::NoCandidate],
-        cluster.speech_ms >= settings.min_speech_auto_ms
-            && cluster.quality >= settings.quality_auto_min,
+        cluster.speech_ms >= settings.min_speech_profile_ms
+            && cluster.quality >= settings.quality_profile_min,
     ))
 }
 

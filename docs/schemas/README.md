@@ -1,4 +1,4 @@
-# JSON Schema — идентичность спикеров v1
+# JSON Schema — идентичность спикеров v2
 
 Схемы описывают два внешних контракта MeetingMemory:
 
@@ -62,37 +62,42 @@ JSON Schema не умеет сравнивать поля между собой 
 `src-tauri/src/identity/` и репозиториях `src-tauri/src/db/` (а для
 `transcript.json` — в тестах экспорта):
 
-1. `transcript.speakers[].person_id` равен `transcript.speakers[].id`
-   (устаревший псевдоним; в v2 удаляется).
-2. `transcript.speakers[].local_label` уникален внутри файла.
-3. `transcript.segments[].speaker_local_label` существует в `speakers[]`;
-   `speaker_id` совпадает с `speakers[].id` для этой метки (или оба `null`).
-4. `segment.end_ms > segment.start_ms`; слова лежат внутри сегмента.
-5. `embedding.length == dim`; вектор L2-нормализован; значения конечны.
-6. `registry.profiles[].person_id` и `registry.meetings[].local_speakers[].person_id`
+1. `transcript.speakers[].local_label` уникален внутри файла.
+2. `transcript.segments[].speakers[]` содержит только активных спикеров
+   интервала; `overlap = speakers.length > 1`.
+3. `segments[].speakers[]` содержит назначенного Человека (`suggested =
+   false`) или лучшего кандидата (`suggested = true`). `similarity` — косинус,
+   не вероятность. Если сходство ниже `score_review`, ставится
+   `below_threshold = true`, а Markdown/UI добавляют «ниже порога, может быть
+   ошибочно». `Не определён` остаётся только когда кандидата нет совсем.
+4. `status = "unintelligible"` только при пустом `text`; Markdown тогда не
+   печатает текст.
+5. `segment.end_ms > segment.start_ms`; слова лежат внутри сегмента.
+6. `embedding.length == dim`; вектор L2-нормализован; значения конечны.
+7. `registry.profiles[].person_id` и `registry.meetings[].local_speakers[].person_id`
    ссылаются на существующего человека; `profile_id`, `candidates[]`,
    `superseded_by[]` — на существующие профили/кластеры.
-7. `active_model` задаёт модель и версию, с которой работают новые встречи.
+8. `active_model` задаёт модель и версию, с которой работают новые встречи.
    Активный профиль обязан совпадать с ней по `model`/`model_version`/`dim`;
    профили других версий имеют `status = "stale"`.
-8. Все ID в реестре уникальны; `counters.next_*` больше максимального
+9. Все ID в реестре уникальны; `counters.next_*` больше максимального
    использованного номера; ID не переиспользуются.
-9. `history[].id` уникальны и возрастают; история только дописывается,
+10. `history[].id` уникальны и возрастают; история только дописывается,
    записи не изменяются и не удаляются.
-10. `people[].merged_into` не образует циклов; у слитого человека не остаётся
+11. `people[].merged_into` не образует циклов; у слитого человека не остаётся
     профилей, его кластеры переназначены целевому человеку.
-11. У человека не больше `settings.max_profiles_per_person` активных профилей.
-12. `registry.meetings[].local_speakers[].meeting_id` совпадает с `id` встречи;
+12. У человека не больше `settings.max_profiles_per_person` активных профилей.
+13. `registry.meetings[].local_speakers[].meeting_id` совпадает с `id` встречи;
     `local_label` уникален внутри встречи.
-13. `quality` — средняя косинусная согласованность сегментов с центроидом;
+14. `quality` — средняя косинусная согласованность сегментов с центроидом;
     это всегда число `[0, 1]` и у профиля, и у кластера.
-14. `confidence`, `runner_up`, `margin` — косинусы; `margin = confidence -
+15. `confidence`, `runner_up`, `margin` — косинусы; `margin = confidence -
     runner_up`, если второй человек есть, иначе `null`.
-15. Статусы и экспорт согласованы: `auto`/`confirmed`/`new` имеют `id`,
+16. Статусы и экспорт согласованы: `auto`/`confirmed`/`new` имеют `id`,
     `needs_review`/`unknown`/`rejected` — `id = null`; `superseded` не
     попадает в экспорт.
 
-Пункты 1–4 и 15 для `transcript.json` проверяются Rust-тестами модуля
+Пункты 1–5 и 16 для `transcript.json` проверяются Rust-тестами модуля
 `src-tauri/src/export/` (`cargo test`): `id = person_id`, уникальность и
 формат `local_label`, существование метки реплики в `speakers[]`, границы
 слов и отсутствие `superseded`. Схема проверяет форму; ссылочная целостность —

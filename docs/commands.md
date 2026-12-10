@@ -58,7 +58,7 @@
 | `delete_meeting` | `meeting_id: String`, `delete_speakers: bool` | `DeleteMeetingResult` | `invalid_meeting_id`, `meeting_not_found`, `meeting_busy`, `job_in_progress` | `deleteMeeting()` | Удаляет встречу, транскрипт, кластеры и аудио; при `delete_speakers` — ещё профили и карточки людей, которые говорили только в этой встрече. |
 | `get_meeting_deletion_info` | `meeting_id: String` | `MeetingDeletionInfo` | `invalid_meeting_id`, `meeting_not_found` | `getMeetingDeletionInfo()` | Какие профили и люди можно удалить вместе с записью. |
 | `meeting_audio_source` | `meeting_id: String` | `Option<String>` | `invalid_meeting_id` | `meetingAudioSource()` | Путь к WAV для `convertFileSrc` или `null`. |
-| `export_meeting` | `meeting_id: String`, `directory: String`, `locale: String` | `ExportResult` | `invalid_meeting_id`, `meeting_not_found`, `meeting_busy`, `meeting_not_ready`, `export_inconsistent`, `export_directory_invalid`, `export_write_failed` | `exportMeeting()` | Пишет `transcript.json` и `transcript.md`; возвращает только имена файлов. |
+| `export_meeting` | `meeting_id: String`, `directory: String`, `locale: String` | `ExportResult` | `invalid_meeting_id`, `meeting_not_found`, `meeting_busy`, `meeting_not_ready`, `export_inconsistent`, `export_directory_invalid`, `export_write_failed` | `exportMeeting()` | Пишет `transcript.json` v2 (`speakers[]`, `overlap`, `status`) и Markdown из одного снимка; возвращает только имена файлов. |
 
 ### 2.2. Спикеры и идентичность — `src/features/meetings/api.ts`
 
@@ -117,7 +117,8 @@
 (`progress`, `createdAt`, `updatedAt`).
 
 - Встречи: `MeetingListItem`, `JobView`, `MeetingView`, `SpeakerView`,
-  `CandidateView`, `ExcerptView`, `TurnView`, `SegmentView`, `MeetingDetail`,
+  `CandidateView`, `ExcerptView`, `TurnView`, `SegmentView` + `SegmentSpeakerView` (`similarity`, `suggested`,
+  `belowThreshold`; `SegmentStatusView`: `ok`/`unknown_speaker`/`unintelligible`), `MeetingDetail`,
   `ClusterEditResult`, `ReprocessResult`, `MeetingDeletionInfo`,
   `DeletionPersonView`, `DeleteMeetingResult`, `ExportResult`; люди:
   `PersonListItem`, `PersonView`, `VoiceProfileView` (без эмбеддинга),

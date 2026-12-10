@@ -9,6 +9,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Honest speaker attribution in transcripts (UX-003 / ADR 0016). Diarization
+  now keeps short-window `exclusive_turns` and `active_turns` per cluster
+  (schema v5, additive migration `0005_speaker_attribution.sql`) instead of
+  trusting one long turn. Words are attributed by overlapping active ranges;
+  a speaker change or the start/end of overlap starts a new block, pauses up
+  to 700 ms are joined. A block can have several speakers only during
+  simultaneous speech and is marked “overlap”; UI and Markdown show cosine
+  `similarity`, “Не определён” below `score_review`, and “Не разборчиво” when
+  ASR confidence is too low or the text is empty. Voice examples, meeting
+  excerpts and people clips prefer the clean short-window ranges. Meetings
+  processed before UX-003 are upgraded lazily on the first card open: stored
+  centroids and turns are reused to recompute short windows, transcript
+  attribution is rebuilt without re-running ASR, and dirty examples are
+  replaced when audio is still available. Clips also require a
+  single-speaker segment, and voice examples additionally exclude any audio
+  range overlapping a transcript segment with a second speaker or
+  `SPK_UNKNOWN` — this removes short backchannels like “угу” that embedding
+  windows alone can miss. Short-window thresholds are stricter, and similarity
+  is derived from the linked voice profile when no stored confidence exists;
+  Low-confidence blocks now show the best candidate with its similarity and a
+  “below threshold, may be wrong” warning instead of a bare “Не определён”;
+  `suggested`/`below_threshold` are part of `transcript.json` v2 and the
+  source separation boundary is unchanged. The voice-profile
+  gate is lowered from 30 s to 10 s (schema v6 data update for the shipped
+  default): clusters from 10 s get a **Человек** and a profile, and existing
+  `unknown` clusters are reconciled lazily on card open without rerunning ASR. `transcript.json` moves to
+  v2 (`speakers[]`, `overlap`, `status`; deprecated `person_id` removed);
+  Markdown is rendered from the same snapshot as blocks of time, speaker(s)
+  with similarity, and text.
+
 - Clean voice examples in the People directory (UX-021 / UX-019): during every
   successful processing the app stores up to three 3–8 s WAV fragments per
   person, one per “clear”, “good” and “poor” cluster-quality bucket. Fragments

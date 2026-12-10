@@ -20,6 +20,8 @@ pub struct NewMeetingSpeaker {
     pub meeting_id: String,
     pub local_label: String,
     pub turns: Vec<TimeRange>,
+    pub exclusive_turns: Vec<TimeRange>,
+    pub active_turns: Vec<TimeRange>,
     pub speech_ms: i64,
     pub samples: i64,
     pub embedding: Vec<f32>,
@@ -60,14 +62,18 @@ impl MeetingSpeakersRepo {
         let id = ids::allocate(conn, IdEntity::MeetingSpeaker)?;
         conn.execute(
             "INSERT INTO meeting_speakers
-                (id, meeting_id, local_label, turns_json, speech_ms, samples, embedding, dim, model,
-                 model_version, quality, candidates_json, status, superseded_by_json, created_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, '[]', 'unknown', '[]', ?12)",
+                (id, meeting_id, local_label, turns_json, exclusive_turns_json, active_turns_json,
+                 speech_ms, samples, embedding, dim, model, model_version, quality,
+                 candidates_json, status, superseded_by_json, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13,
+                     '[]', 'unknown', '[]', ?14)",
             rusqlite::params![
                 id,
                 new.meeting_id,
                 new.local_label,
                 encode_json(&new.turns)?,
+                encode_json(&new.exclusive_turns)?,
+                encode_json(&new.active_turns)?,
                 new.speech_ms,
                 new.samples,
                 encode_embedding(&new.embedding)?,
@@ -87,7 +93,8 @@ impl MeetingSpeakersRepo {
 
     pub fn list_by_meeting(conn: &Connection, meeting_id: &str) -> DbResult<Vec<MeetingSpeaker>> {
         let mut statement = conn.prepare(
-            "SELECT id, meeting_id, local_label, turns_json, speech_ms, samples, embedding, dim,
+            "SELECT id, meeting_id, local_label, turns_json, exclusive_turns_json,
+                    active_turns_json, speech_ms, samples, embedding, dim,
                     model, model_version, quality, profile_id, person_id, confidence, runner_up,
                     margin, candidates_json, status, link_source, superseded_by_json,
                     created_at, updated_at
@@ -109,7 +116,8 @@ impl MeetingSpeakersRepo {
     ) -> DbResult<Option<MeetingSpeaker>> {
         Ok(conn
             .query_row(
-                "SELECT id, meeting_id, local_label, turns_json, speech_ms, samples, embedding, dim,
+                "SELECT id, meeting_id, local_label, turns_json, exclusive_turns_json,
+                        active_turns_json, speech_ms, samples, embedding, dim,
                         model, model_version, quality, profile_id, person_id, confidence, runner_up,
                         margin, candidates_json, status, link_source, superseded_by_json,
                         created_at, updated_at
@@ -211,13 +219,15 @@ impl MeetingSpeakersRepo {
         include_superseded: bool,
     ) -> DbResult<Vec<MeetingSpeaker>> {
         let sql = if include_superseded {
-            "SELECT id, meeting_id, local_label, turns_json, speech_ms, samples, embedding, dim,
+            "SELECT id, meeting_id, local_label, turns_json, exclusive_turns_json,
+                    active_turns_json, speech_ms, samples, embedding, dim,
                     model, model_version, quality, profile_id, person_id, confidence, runner_up,
                     margin, candidates_json, status, link_source, superseded_by_json,
                     created_at, updated_at
              FROM meeting_speakers WHERE person_id = ?1 ORDER BY meeting_id, local_label"
         } else {
-            "SELECT id, meeting_id, local_label, turns_json, speech_ms, samples, embedding, dim,
+            "SELECT id, meeting_id, local_label, turns_json, exclusive_turns_json,
+                    active_turns_json, speech_ms, samples, embedding, dim,
                     model, model_version, quality, profile_id, person_id, confidence, runner_up,
                     margin, candidates_json, status, link_source, superseded_by_json,
                     created_at, updated_at
@@ -333,6 +343,36 @@ impl MeetingSpeakersRepo {
             .transpose()
     }
 
+    /// Replace short-window attribution after a lazy UX-003 backfill.
+    pub fn update_attribution_in(
+        conn: &Connection,
+        id: &str,
+        exclusive_turns: &[TimeRange],
+        active_turns: &[TimeRange],
+    ) -> DbResult<()> {
+        for range in exclusive_turns.iter().chain(active_turns.iter()) {
+            if range.start_ms < 0 || range.end_ms <= range.start_ms {
+                return Err(DbError::invalid(
+                    "attribution ranges must satisfy 0 <= start < end",
+                ));
+            }
+        }
+        let changed = conn.execute(
+            "UPDATE meeting_speakers
+             SET exclusive_turns_json = ?1, active_turns_json = ?2
+             WHERE id = ?3",
+            rusqlite::params![
+                encode_json(exclusive_turns)?,
+                encode_json(active_turns)?,
+                id,
+            ],
+        )?;
+        if changed == 0 {
+            return Err(DbError::not_found("meeting speaker", id));
+        }
+        Ok(())
+    }
+
     /// Mark a cluster as a historical source of merge/split without a history
     /// event. The caller appends the structural event itself inside the same
     /// transaction. All person/profile links and scores are cleared so a
@@ -413,6 +453,13 @@ fn validate_cluster(new: &NewMeetingSpeaker) -> DbResult<i64> {
         }
         previous_start = turn.start_ms;
     }
+    for range in new.exclusive_turns.iter().chain(new.active_turns.iter()) {
+        if range.start_ms < 0 || range.end_ms <= range.start_ms {
+            return Err(DbError::invalid(
+                "attribution ranges must satisfy 0 <= start < end",
+            ));
+        }
+    }
     let dim = i64::try_from(new.embedding.len())
         .map_err(|_| DbError::invalid("embedding length does not fit in i64"))?;
     if !(1..=4096).contains(&dim) {
@@ -489,7 +536,8 @@ fn validate_event_target(event: &SpeakerLinkEventDraft, id: &str) -> DbResult<()
 fn get(conn: &Connection, id: &str) -> DbResult<Option<MeetingSpeaker>> {
     Ok(conn
         .query_row(
-            "SELECT id, meeting_id, local_label, turns_json, speech_ms, samples, embedding, dim,
+            "SELECT id, meeting_id, local_label, turns_json, exclusive_turns_json,
+                    active_turns_json, speech_ms, samples, embedding, dim,
                     model, model_version, quality, profile_id, person_id, confidence, runner_up,
                     margin, candidates_json, status, link_source, superseded_by_json,
                     created_at, updated_at
@@ -501,30 +549,32 @@ fn get(conn: &Connection, id: &str) -> DbResult<Option<MeetingSpeaker>> {
 }
 
 fn cluster_from_row(row: &Row<'_>) -> rusqlite::Result<MeetingSpeaker> {
-    let dim: i64 = row.get(7)?;
+    let dim: i64 = row.get(9)?;
     Ok(MeetingSpeaker {
         id: row.get(0)?,
         meeting_id: row.get(1)?,
         local_label: row.get(2)?,
         turns: row_json(row, 3)?,
-        speech_ms: row.get(4)?,
-        samples: row.get(5)?,
-        embedding: row_embedding(row, 6, dim)?,
+        exclusive_turns: row_json(row, 4)?,
+        active_turns: row_json(row, 5)?,
+        speech_ms: row.get(6)?,
+        samples: row.get(7)?,
+        embedding: row_embedding(row, 8, dim)?,
         dim,
-        model: row.get(8)?,
-        model_version: row.get(9)?,
-        quality: row.get(10)?,
-        profile_id: row.get(11)?,
-        person_id: row.get(12)?,
-        confidence: row.get(13)?,
-        runner_up: row.get(14)?,
-        margin: row.get(15)?,
-        candidates: row_json(row, 16)?,
-        status: row_enum(row, 17)?,
-        link_source: row_optional_enum(row, 18)?,
-        superseded_by: row_json(row, 19)?,
-        created_at: row.get(20)?,
-        updated_at: row.get(21)?,
+        model: row.get(10)?,
+        model_version: row.get(11)?,
+        quality: row.get(12)?,
+        profile_id: row.get(13)?,
+        person_id: row.get(14)?,
+        confidence: row.get(15)?,
+        runner_up: row.get(16)?,
+        margin: row.get(17)?,
+        candidates: row_json(row, 18)?,
+        status: row_enum(row, 19)?,
+        link_source: row_optional_enum(row, 20)?,
+        superseded_by: row_json(row, 21)?,
+        created_at: row.get(22)?,
+        updated_at: row.get(23)?,
     })
 }
 
@@ -540,6 +590,8 @@ mod tests {
                 start_ms: 0,
                 end_ms: 1_000,
             }],
+            exclusive_turns: Vec::new(),
+            active_turns: Vec::new(),
             speech_ms: 1_000,
             samples: 3,
             embedding: vec![1.0, 0.0],

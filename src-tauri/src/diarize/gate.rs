@@ -179,6 +179,8 @@ pub(crate) fn apply_speech_gate_report(
             dim: entry.dim,
             quality: entry.quality,
             samples: entry.samples,
+            exclusive_turns: Vec::new(),
+            active_turns: Vec::new(),
         });
     }
 
@@ -192,6 +194,8 @@ pub(crate) fn apply_speech_gate_report(
             dim,
             quality: 0.0,
             samples: 0,
+            exclusive_turns: Vec::new(),
+            active_turns: Vec::new(),
         });
         entry.speech_ms += folded_speech_ms;
         entry.samples += folded_samples;
@@ -413,6 +417,8 @@ mod tests {
         Cluster {
             local_label: label.to_string(),
             turns: vec![range(start_ms, end_ms)],
+            exclusive_turns: Vec::new(),
+            active_turns: Vec::new(),
             speech_ms,
             dim: embedding.len(),
             embedding,
@@ -921,6 +927,8 @@ mod tests {
                 dim: 2,
                 quality: 0.9,
                 samples: 5,
+                exclusive_turns: Vec::new(),
+                active_turns: Vec::new(),
             }],
             Vec::new(),
         );

@@ -161,6 +161,8 @@ mod tests {
             model_version: VERSION.to_string(),
             quality: 0.9,
             created_at: AT.to_string(),
+            exclusive_turns: Vec::new(),
+            active_turns: Vec::new(),
         }
     }
 
@@ -189,7 +191,7 @@ mod tests {
     #[test]
     fn schema_has_all_tables_and_version() {
         let db = Database::open_in_memory().expect("open");
-        assert_eq!(db.schema_version().expect("version"), 4);
+        assert_eq!(db.schema_version().expect("version"), 6);
         db.with_conn(|conn| {
             let foreign_keys: i64 = conn.query_row("PRAGMA foreign_keys", [], |row| row.get(0))?;
             assert_eq!(foreign_keys, 1);
@@ -437,7 +439,9 @@ mod tests {
                         start_ms: 0,
                         end_ms: 500,
                         confidence: None,
+                        speakers: Vec::new(),
                     }],
+                    speakers: Vec::new(),
                 }],
             )?;
             assert_eq!(SegmentsRepo::list_by_meeting(conn, "meeting_01")?.len(), 1);
@@ -598,7 +602,7 @@ mod tests {
         }
         {
             let db = Database::open(&path).expect("reopen");
-            assert_eq!(db.schema_version().expect("version"), 4);
+            assert_eq!(db.schema_version().expect("version"), 6);
             db.with_conn(|conn| {
                 let people = PeopleRepo::list(conn, false)?;
                 assert_eq!(people.len(), 1);

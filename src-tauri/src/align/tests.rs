@@ -19,6 +19,7 @@ fn word(text: &str, start_ms: i64, end_ms: i64) -> Word {
         start_ms,
         end_ms,
         confidence: Some(0.9),
+        speakers: Vec::new(),
     }
 }
 
@@ -266,7 +267,7 @@ fn assignments_keep_the_original_word_index() {
 #[test]
 fn pause_at_the_threshold_stays_in_one_segment() {
     let alignment = align_words(
-        &[word("one", 0, 100), word("two", 1_600, 1_700)],
+        &[word("one", 0, 100), word("two", 800, 900)],
         &[turn("SPK_00", 0, 3_000)],
     )
     .expect("align");
@@ -277,7 +278,7 @@ fn pause_at_the_threshold_stays_in_one_segment() {
 #[test]
 fn pause_over_the_threshold_starts_a_new_segment() {
     let alignment = align_words(
-        &[word("one", 0, 100), word("two", 1_601, 1_700)],
+        &[word("one", 0, 100), word("two", 801, 900)],
         &[turn("SPK_00", 0, 3_000)],
     )
     .expect("align");
@@ -299,12 +300,108 @@ fn speaker_change_splits_even_without_a_pause() {
 #[test]
 fn changing_turn_with_the_same_label_does_not_split() {
     let alignment = align_words(
-        &[word("one", 100, 200), word("two", 1_100, 1_200)],
+        &[word("one", 100, 200), word("two", 700, 800)],
         &[turn("SPK_00", 0, 1_000), turn("SPK_00", 1_000, 2_000)],
     )
     .expect("align");
     assert_eq!(alignment.segments.len(), 1);
     assert_eq!(alignment.segments[0].text, "one two");
+}
+
+fn attribution(label: &str, similarity: f64, ranges: &[(i64, i64)]) -> SpeakerAttribution {
+    SpeakerAttribution {
+        local_label: label.to_string(),
+        similarity: Some(similarity),
+        active_turns: ranges
+            .iter()
+            .map(|(start_ms, end_ms)| TimeRange {
+                start_ms: *start_ms,
+                end_ms: *end_ms,
+            })
+            .collect(),
+    }
+}
+
+#[test]
+fn simultaneous_speakers_make_one_overlap_segment() {
+    let words = vec![word("both", 100, 300), word("here", 300, 500)];
+    let diarization = diarization(vec![turn("SPK_00", 0, 1_000)]);
+    let speakers = vec![
+        attribution("SPK_00", 0.93, &[(0, 1_000)]),
+        attribution("SPK_01", 0.76, &[(0, 600)]),
+    ];
+    let alignment = align_transcription_attributed(
+        &transcription("both here", words, Vec::new()),
+        &diarization,
+        &speakers,
+    )
+    .expect("align");
+
+    assert_eq!(alignment.segments.len(), 1);
+    let segment = &alignment.segments[0];
+    assert_eq!(segment.speakers.len(), 2);
+    assert!(segment.overlap);
+    assert!(segment.words.iter().all(|word| word.speakers.len() == 2));
+}
+
+#[test]
+fn overlap_start_splits_a_segment_even_without_a_pause() {
+    let words = vec![word("only", 100, 300), word("both", 400, 600)];
+    let diarization = diarization(vec![turn("SPK_00", 0, 1_000)]);
+    let speakers = vec![
+        attribution("SPK_00", 0.93, &[(0, 1_000)]),
+        attribution("SPK_01", 0.76, &[(400, 1_000)]),
+    ];
+    let alignment = align_transcription_attributed(
+        &transcription("only both", words, Vec::new()),
+        &diarization,
+        &speakers,
+    )
+    .expect("align");
+
+    assert_eq!(alignment.segments.len(), 2);
+    assert_eq!(alignment.segments[0].speakers.len(), 1);
+    assert_eq!(alignment.segments[1].speakers.len(), 2);
+    assert!(!alignment.segments[0].overlap);
+    assert!(alignment.segments[1].overlap);
+}
+
+#[test]
+fn low_confidence_words_produce_no_text() {
+    let mut unreliable = word("noise", 100, 400);
+    unreliable.confidence = Some(0.1);
+    let diarization = diarization(vec![turn("SPK_00", 0, 1_000)]);
+    let speakers = vec![attribution("SPK_00", 0.93, &[(0, 1_000)])];
+    let alignment = align_transcription_attributed(
+        &transcription("noise", vec![unreliable], Vec::new()),
+        &diarization,
+        &speakers,
+    )
+    .expect("align");
+
+    assert_eq!(alignment.segments.len(), 1);
+    assert!(alignment.segments[0].text.is_empty());
+}
+
+#[test]
+fn reattribution_splits_a_persisted_segment_at_overlap() {
+    let segment = persisted_segment(
+        "SPK_00",
+        0,
+        1_000,
+        "one two",
+        vec![word("one", 100, 200), word("two", 400, 600)],
+    );
+    let turns = [turn("SPK_00", 0, 1_000)];
+    let speakers = vec![
+        attribution("SPK_00", 0.93, &[(0, 1_000)]),
+        attribution("SPK_01", 0.76, &[(400, 1_000)]),
+    ];
+    let alignment = reattribute_segments(&[segment], &turns, &speakers).expect("reattribute");
+    assert_eq!(alignment.segments.len(), 2);
+    assert_eq!(alignment.segments[0].speakers.len(), 1);
+    assert_eq!(alignment.segments[1].speakers.len(), 2);
+    assert!(alignment.segments[1].overlap);
 }
 
 #[test]
@@ -343,12 +440,14 @@ fn text_words_and_confidence_are_preserved() {
             start_ms: 100,
             end_ms: 200,
             confidence: None,
+            speakers: Vec::new(),
         },
         Word {
             text: " bravo ".to_string(),
             start_ms: 200,
             end_ms: 300,
             confidence: Some(1.0),
+            speakers: Vec::new(),
         },
     ];
     let alignment = align_words(&words, &[turn("SPK_00", 0, 1_000)]).expect("align");
@@ -534,6 +633,8 @@ fn new_cluster(local_label: &str, index: i64) -> NewMeetingSpeaker {
         model_version: VERSION.to_string(),
         quality: 0.9,
         created_at: AT.to_string(),
+        exclusive_turns: Vec::new(),
+        active_turns: Vec::new(),
     }
 }
 
@@ -557,6 +658,11 @@ fn aligned(label: &str, start_ms: i64, end_ms: i64, text: &str) -> AlignedSegmen
         local_label: label.to_string(),
         text: text.to_string(),
         words: vec![word(text, start_ms, end_ms)],
+        speakers: vec![crate::db::models::WordSpeaker {
+            local_label: label.to_string(),
+            similarity: None,
+        }],
+        overlap: false,
     }
 }
 
@@ -758,6 +864,7 @@ fn persisted_segment(
         local_label: local_label.to_string(),
         text: text.to_string(),
         words,
+        speakers: Vec::new(),
     }
 }
 

@@ -24,7 +24,10 @@ pub use create::{
 };
 pub use error::{VoiceExamplesError, VoiceExamplesResult};
 pub use manifest::{MANIFEST_VERSION, VoiceExample, VoiceExampleCategory, VoiceExamplesManifest};
-pub use select::{Candidate, best_candidates, category_for_quality, clean_window};
+pub use select::{
+    Candidate, best_candidates, best_candidates_with_blocks, blocked_intervals,
+    category_for_quality, clean_window, clean_window_with_blocks,
+};
 pub use wav::slice_wav;
 
 /// Longest stored example, in milliseconds.

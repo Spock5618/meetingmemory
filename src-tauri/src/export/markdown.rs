@@ -7,10 +7,8 @@
 //! The Markdown intentionally omits `exported_at` and `generator`; the JSON is
 //! the provenance source. It also never prints absolute paths.
 
-use std::collections::HashMap;
-
 use super::ExportLocale;
-use super::transcript::{SegmentExport, SpeakerExport, TranscriptExport};
+use super::transcript::{SegmentExport, SegmentStatus, SpeakerExport, TranscriptExport};
 
 /// Render one meeting as Markdown.
 pub fn render_markdown(transcript: &TranscriptExport, locale: ExportLocale) -> String {
@@ -71,13 +69,13 @@ pub fn render_markdown(transcript: &TranscriptExport, locale: ExportLocale) -> S
 
     lines.push(format!("## {}", labels.transcript));
     lines.push(String::new());
-    let speakers_by_label: HashMap<&str, &SpeakerExport> = transcript
-        .speakers
-        .iter()
-        .map(|speaker| (speaker.local_label.as_str(), speaker))
-        .collect();
+    let mut first_block = true;
     for segment in &transcript.segments {
-        lines.push(segment_line(segment, &speakers_by_label, locale));
+        if !first_block {
+            lines.push(String::new());
+        }
+        first_block = false;
+        lines.extend(segment_block(segment, locale));
     }
 
     while lines.last().is_some_and(|line| line.is_empty()) {
@@ -147,27 +145,85 @@ fn speaker_legend(speaker: &SpeakerExport, locale: ExportLocale) -> String {
     }
 }
 
-fn segment_line(
-    segment: &SegmentExport,
-    speakers: &HashMap<&str, &SpeakerExport>,
-    locale: ExportLocale,
-) -> String {
-    let name = speakers
-        .get(segment.speaker_local_label.as_str())
-        .map(|speaker| speaker_display_name(speaker, locale))
-        .unwrap_or_else(|| {
-            let labels = Labels::for_locale(locale);
-            format!(
-                "{} ({})",
-                labels.unknown_speaker, segment.speaker_local_label
-            )
-        });
-    let text = escape_markdown(&segment.text);
-    if text.is_empty() {
-        format!("[{}] {name}:", render_timestamp(segment.start_ms))
-    } else {
-        format!("[{}] {name}: {text}", render_timestamp(segment.start_ms))
+fn segment_block(segment: &SegmentExport, locale: ExportLocale) -> Vec<String> {
+    let labels = Labels::for_locale(locale);
+    let mut lines = Vec::new();
+    let timestamp = render_timestamp(segment.start_ms);
+
+    if segment.status == SegmentStatus::Unintelligible {
+        lines.push(format!("[{timestamp}] {}", labels.unintelligible));
+        return lines;
     }
+
+    let mut entries = Vec::new();
+    let mut below_threshold = false;
+    for speaker in &segment.speakers {
+        let Some(name) = attributed_name(speaker) else {
+            continue;
+        };
+        let similarity = speaker
+            .similarity
+            .map(|score| {
+                format!(
+                    " · {}",
+                    labels.similarity.replace("{value}", &format!("{score:.2}"))
+                )
+            })
+            .unwrap_or_default();
+        below_threshold |= speaker.below_threshold;
+        entries.push(format!("{name}{similarity}"));
+    }
+
+    let mut header = if entries.is_empty() {
+        let best = segment
+            .speakers
+            .iter()
+            .filter_map(|speaker| speaker.similarity)
+            .fold(None, |best: Option<f64>, value| {
+                Some(best.map_or(value, |current| current.max(value)))
+            });
+        let similarity = best
+            .map(|score| {
+                format!(
+                    " · {}",
+                    labels.similarity.replace("{value}", &format!("{score:.2}"))
+                )
+            })
+            .unwrap_or_default();
+        format!("{}{similarity}", labels.unknown_speaker)
+    } else {
+        entries.join(" + ")
+    };
+
+    if segment.overlap && !entries.is_empty() {
+        header.push_str(" · ");
+        header.push_str(labels.overlap);
+    }
+    if below_threshold {
+        header.push_str(" · ");
+        header.push_str(labels.below_threshold);
+    }
+    lines.push(format!("[{timestamp}] {header}"));
+
+    let text = escape_markdown(&segment.text);
+    if !text.is_empty() {
+        lines.push(text);
+    }
+    lines
+}
+
+fn attributed_name(speaker: &super::transcript::SegmentSpeakerExport) -> Option<String> {
+    if let Some(name) = speaker.name.as_deref() {
+        let escaped = escape_markdown(name);
+        if !escaped.is_empty() {
+            return Some(escaped);
+        }
+    }
+    speaker
+        .person_id
+        .as_deref()
+        .map(escape_markdown)
+        .filter(|value| !value.is_empty())
 }
 
 fn speaker_display_name(speaker: &SpeakerExport, locale: ExportLocale) -> String {
@@ -197,6 +253,10 @@ struct Labels {
     speakers: &'static str,
     transcript: &'static str,
     unknown_speaker: &'static str,
+    unintelligible: &'static str,
+    similarity: &'static str,
+    overlap: &'static str,
+    below_threshold: &'static str,
     empty: &'static str,
 }
 
@@ -211,7 +271,11 @@ impl Labels {
                 language: "Язык",
                 speakers: "Спикеры",
                 transcript: "Транскрипт",
-                unknown_speaker: "Неизвестный спикер",
+                unknown_speaker: "Не определён",
+                unintelligible: "Не разборчиво",
+                similarity: "сходство {value}",
+                overlap: "одновременно",
+                below_threshold: "ниже порога, может быть ошибочно",
                 empty: "—",
             },
             ExportLocale::En => Self {
@@ -222,7 +286,11 @@ impl Labels {
                 language: "Language",
                 speakers: "Speakers",
                 transcript: "Transcript",
-                unknown_speaker: "Unknown speaker",
+                unknown_speaker: "Unidentified speaker",
+                unintelligible: "Unintelligible",
+                similarity: "similarity {value}",
+                overlap: "simultaneous",
+                below_threshold: "below threshold, may be wrong",
                 empty: "—",
             },
         }
