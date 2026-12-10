@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::db::models::{MeetingSpeaker, SpeakerStatus};
+use crate::db::models::{MeetingSpeaker, Segment, SpeakerStatus, TimeRange};
 
 use super::manifest::VoiceExampleCategory;
 use super::{EXAMPLE_MAX_MS, EXAMPLE_MIN_MS, EXCELLENT_MIN_QUALITY, GOOD_MIN_QUALITY};
@@ -47,6 +47,25 @@ pub fn category_for_quality(quality: f64) -> Option<VoiceExampleCategory> {
 /// of another live cluster. A long part is cropped to the central 8 seconds.
 /// Several short turns are never joined.
 pub fn clean_window(target: &MeetingSpeaker, all: &[MeetingSpeaker]) -> Option<(i64, i64)> {
+    clean_window_with_blocks(target, all, &[])
+}
+
+/// Longest clean sub-range that also avoids transcript segments with another
+/// speaker or `SPK_UNKNOWN` (short backchannels like “угу” may not appear in
+/// the embedding windows but are already attributed in `segments`).
+pub fn clean_window_with_blocks(
+    target: &MeetingSpeaker,
+    all: &[MeetingSpeaker],
+    blocked: &[TimeRange],
+) -> Option<(i64, i64)> {
+    let blocks: Vec<(i64, i64)> = blocked
+        .iter()
+        .map(|range| (range.start_ms, range.end_ms))
+        .collect();
+    if let Some(window) = longest_exclusive(target) {
+        return carve(window, &blocks);
+    }
+
     let others: Vec<(i64, i64)> = all
         .iter()
         .filter(|cluster| {
@@ -58,6 +77,7 @@ pub fn clean_window(target: &MeetingSpeaker, all: &[MeetingSpeaker]) -> Option<(
                 .iter()
                 .map(|turn| (turn.start_ms, turn.end_ms))
         })
+        .chain(blocks.iter().copied())
         .collect();
 
     let mut best: Option<(i64, i64)> = None;
@@ -84,13 +104,79 @@ pub fn clean_window(target: &MeetingSpeaker, all: &[MeetingSpeaker]) -> Option<(
         }
     }
 
-    let (start, end) = best?;
+    crop(best)
+}
+
+/// Remove blocked transcript intervals and keep the longest remaining part.
+fn carve(window: (i64, i64), blocks: &[(i64, i64)]) -> Option<(i64, i64)> {
+    let mut pieces = vec![window];
+    for (block_start, block_end) in blocks {
+        pieces = subtract(pieces, *block_start, *block_end);
+    }
+    let best = pieces
+        .into_iter()
+        .filter(|(start, end)| end - start >= EXAMPLE_MIN_MS)
+        .max_by(|left, right| {
+            (left.1 - left.0)
+                .cmp(&(right.1 - right.0))
+                .then_with(|| right.0.cmp(&left.0))
+        });
+    crop(best)
+}
+
+fn crop(range: Option<(i64, i64)>) -> Option<(i64, i64)> {
+    let (start, end) = range?;
     let length = end - start;
     if length <= EXAMPLE_MAX_MS {
         Some((start, end))
     } else {
-        // Crop long speech from the middle so the fragment does not start or
-        // end on a cut word.
+        let start_ms = start + (length - EXAMPLE_MAX_MS) / 2;
+        Some((start_ms, start_ms + EXAMPLE_MAX_MS))
+    }
+}
+
+/// Intervals that must not enter a voice example: a segment with more than one
+/// speaker, any `SPK_UNKNOWN` participation, or empty/unreliable text.
+pub fn blocked_intervals(segments: &[Segment]) -> Vec<TimeRange> {
+    let mut blocked = Vec::new();
+    for segment in segments {
+        let speakers = if segment.speakers.is_empty() {
+            vec![segment.local_label.as_str()]
+        } else {
+            segment
+                .speakers
+                .iter()
+                .map(|speaker| speaker.local_label.as_str())
+                .collect()
+        };
+        let unreliable = segment.text.trim().is_empty();
+        let foreign = speakers.len() > 1 || speakers.contains(&crate::diarize::UNKNOWN_LABEL);
+        if foreign || unreliable {
+            blocked.push(TimeRange {
+                start_ms: segment.start_ms,
+                end_ms: segment.end_ms,
+            });
+        }
+    }
+    blocked
+}
+
+/// Longest short-window range of the target cropped to the example limit.
+fn longest_exclusive(target: &MeetingSpeaker) -> Option<(i64, i64)> {
+    let (start, end) = target
+        .exclusive_turns
+        .iter()
+        .filter(|turn| turn.end_ms - turn.start_ms >= EXAMPLE_MIN_MS)
+        .map(|turn| (turn.start_ms, turn.end_ms))
+        .max_by(|left, right| {
+            (left.1 - left.0)
+                .cmp(&(right.1 - right.0))
+                .then_with(|| right.0.cmp(&left.0))
+        })?;
+    let length = end - start;
+    if length <= EXAMPLE_MAX_MS {
+        Some((start, end))
+    } else {
         let start_ms = start + (length - EXAMPLE_MAX_MS) / 2;
         Some((start_ms, start_ms + EXAMPLE_MAX_MS))
     }
@@ -115,6 +201,14 @@ fn subtract(pieces: Vec<(i64, i64)>, block_start: i64, block_end: i64) -> Vec<(i
 
 /// Best candidate per category among the clusters of one person.
 pub fn best_candidates(clusters: &[MeetingSpeaker], all: &[MeetingSpeaker]) -> Vec<Candidate> {
+    best_candidates_with_blocks(clusters, all, &[])
+}
+
+pub fn best_candidates_with_blocks(
+    clusters: &[MeetingSpeaker],
+    all: &[MeetingSpeaker],
+    blocked: &[TimeRange],
+) -> Vec<Candidate> {
     let mut by_category: BTreeMap<VoiceExampleCategory, Candidate> = BTreeMap::new();
     for cluster in clusters {
         let Some(person_id) = cluster.person_id.as_deref() else {
@@ -123,7 +217,7 @@ pub fn best_candidates(clusters: &[MeetingSpeaker], all: &[MeetingSpeaker]) -> V
         let Some(category) = category_for_quality(cluster.quality) else {
             continue;
         };
-        let Some((start_ms, end_ms)) = clean_window(cluster, all) else {
+        let Some((start_ms, end_ms)) = clean_window_with_blocks(cluster, all, blocked) else {
             continue;
         };
         let candidate = Candidate {

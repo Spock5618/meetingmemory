@@ -80,6 +80,7 @@ fn word(text: &str, start_ms: i64, end_ms: i64) -> Word {
         start_ms,
         end_ms,
         confidence: Some(0.9),
+        speakers: Vec::new(),
     }
 }
 
@@ -127,6 +128,8 @@ fn diarization() -> Diarization {
                 dim: 2,
                 quality: 0.9,
                 samples: 1,
+                exclusive_turns: Vec::new(),
+                active_turns: Vec::new(),
             },
             Cluster {
                 local_label: "SPK_01".to_string(),
@@ -139,6 +142,8 @@ fn diarization() -> Diarization {
                 dim: 2,
                 quality: 0.9,
                 samples: 1,
+                exclusive_turns: Vec::new(),
+                active_turns: Vec::new(),
             },
         ],
         model: DiarizationModel {
@@ -175,6 +180,8 @@ fn speaker_cluster(
         dim: 2,
         quality,
         samples,
+        exclusive_turns: Vec::new(),
+        active_turns: Vec::new(),
     }
 }
 
@@ -897,7 +904,6 @@ fn run_next_never_matches_aggregated_unknown() {
         .find(|speaker| speaker.local_label == UNKNOWN_LABEL)
         .expect("unknown speaker in export");
     assert!(exported.id.is_none());
-    assert!(exported.person_id.is_none());
     assert!(exported.profile_id.is_none());
     assert!(exported.suggested_id.is_none());
     assert_eq!(exported.status, SpeakerStatus::Unknown);
@@ -1097,6 +1103,8 @@ fn registered_turns_ignore_superseded_clusters() {
                 model_version: "1".to_string(),
                 quality: 0.9,
                 created_at: AT.to_string(),
+                exclusive_turns: Vec::new(),
+                active_turns: Vec::new(),
             },
         )?;
         let retired = MeetingSpeakersRepo::create(
@@ -1115,6 +1123,8 @@ fn registered_turns_ignore_superseded_clusters() {
                 model_version: "1".to_string(),
                 quality: 0.9,
                 created_at: AT.to_string(),
+                exclusive_turns: Vec::new(),
+                active_turns: Vec::new(),
             },
         )?;
         MeetingSpeakersRepo::supersede_in(conn, &retired.id, std::slice::from_ref(&live.id), AT)?;

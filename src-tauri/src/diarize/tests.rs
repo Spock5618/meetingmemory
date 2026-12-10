@@ -195,6 +195,66 @@ fn short_spans_fall_back_to_the_nearest_centroid() {
 }
 
 #[test]
+fn short_windows_are_exclusive_to_their_own_cluster() {
+    let audio = amplitude_audio(8_000, 8_000);
+    let spans = vec![span(0, 8_000, 0, false), span(8_000, 16_000, 1, false)];
+    let config = DiarizeConfig::new("seg.onnx", "emb.onnx");
+    let mut embedder = MeanEmbedder;
+    let (_, clusters) = cluster_spans(&spans, &audio, &mut embedder, &config).expect("clusters");
+
+    let first = clusters
+        .iter()
+        .find(|cluster| cluster.turns[0].start_ms == 0)
+        .expect("first cluster");
+    let second = clusters
+        .iter()
+        .find(|cluster| cluster.turns[0].start_ms == 8_000)
+        .expect("second cluster");
+    assert!(!first.exclusive_turns.is_empty());
+    assert!(!second.exclusive_turns.is_empty());
+    assert!(
+        first
+            .exclusive_turns
+            .iter()
+            .all(|range| range.end_ms <= 8_000)
+    );
+    assert!(
+        second
+            .exclusive_turns
+            .iter()
+            .all(|range| range.start_ms >= 8_000)
+    );
+}
+
+#[test]
+fn short_windows_mark_overlap_for_a_mixed_window() {
+    let mut samples = vec![16_384_i16; wav::ms_to_samples(4_000)];
+    samples.extend(std::iter::repeat_n(0_i16, wav::ms_to_samples(4_000)));
+    samples.extend(std::iter::repeat_n(-16_384_i16, wav::ms_to_samples(8_000)));
+    let audio = WavAudio {
+        samples,
+        sample_rate: SAMPLE_RATE,
+    };
+    let spans = vec![span(0, 8_000, 0, false), span(8_000, 16_000, 1, false)];
+    let config = DiarizeConfig::new("seg.onnx", "emb.onnx");
+    let mut embedder = MeanEmbedder;
+    let (_, clusters) = cluster_spans(&spans, &audio, &mut embedder, &config).expect("clusters");
+
+    let overlap = clusters.iter().enumerate().any(|(index, left)| {
+        clusters.iter().enumerate().any(|(other_index, right)| {
+            index != other_index
+                && left.active_turns.iter().any(|l| {
+                    right
+                        .active_turns
+                        .iter()
+                        .any(|r| l.start_ms.max(r.start_ms) < l.end_ms.min(r.end_ms))
+                })
+        })
+    });
+    assert!(overlap, "a mixed window must be active for both clusters");
+}
+
+#[test]
 fn cluster_debug_redacts_embeddings() {
     let cluster = Cluster {
         local_label: "SPK_00".to_string(),
@@ -207,6 +267,8 @@ fn cluster_debug_redacts_embeddings() {
         dim: 2,
         quality: 0.9,
         samples: 3,
+        exclusive_turns: Vec::new(),
+        active_turns: Vec::new(),
     };
     let debug = format!("{cluster:?}");
     assert!(debug.contains("redacted"));

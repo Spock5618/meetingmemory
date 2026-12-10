@@ -176,6 +176,16 @@ fn merge_in(
         .flat_map(|cluster| cluster.turns.iter().copied())
         .collect();
     turns.sort_by_key(|turn| (turn.start_ms, turn.end_ms));
+    let mut exclusive_turns: Vec<TimeRange> = sources
+        .iter()
+        .flat_map(|cluster| cluster.exclusive_turns.iter().copied())
+        .collect();
+    exclusive_turns.sort_by_key(|turn| (turn.start_ms, turn.end_ms));
+    let mut active_turns: Vec<TimeRange> = sources
+        .iter()
+        .flat_map(|cluster| cluster.active_turns.iter().copied())
+        .collect();
+    active_turns.sort_by_key(|turn| (turn.start_ms, turn.end_ms));
     let mut previous_end = None;
     for turn in &turns {
         if let Some(end) = previous_end
@@ -205,6 +215,8 @@ fn merge_in(
             meeting_id: meeting_id.to_string(),
             local_label: target_label.clone(),
             turns: turns.clone(),
+            exclusive_turns,
+            active_turns,
             speech_ms,
             samples,
             embedding,
@@ -415,6 +427,25 @@ fn validate_plan(plan: &SplitPlan, embeddings: &[RangeEmbedding]) -> IdentityRes
     Ok(())
 }
 
+/// Intersect short-window attribution with the turns of one split range.
+fn clip_ranges(ranges: &[TimeRange], turns: &[TimeRange]) -> Vec<TimeRange> {
+    let mut clipped = Vec::new();
+    for range in ranges {
+        for turn in turns {
+            let start = range.start_ms.max(turn.start_ms);
+            let end = range.end_ms.min(turn.end_ms);
+            if end > start {
+                clipped.push(TimeRange {
+                    start_ms: start,
+                    end_ms: end,
+                });
+            }
+        }
+    }
+    clipped.sort_by_key(|range| (range.start_ms, range.end_ms));
+    clipped
+}
+
 fn apply_split_in(
     conn: &mut Connection,
     plan: &SplitPlan,
@@ -452,6 +483,8 @@ fn apply_split_in(
                 meeting_id: plan.meeting_id.clone(),
                 local_label: labels[new_ids.len()].clone(),
                 turns: range.clone(),
+                exclusive_turns: clip_ranges(&source.exclusive_turns, range),
+                active_turns: clip_ranges(&source.active_turns, range),
                 speech_ms,
                 samples: embedding.samples,
                 embedding: embedding.embedding.clone(),
@@ -761,6 +794,8 @@ mod tests {
             model_version: VERSION.to_string(),
             quality,
             created_at: AT.to_string(),
+            exclusive_turns: Vec::new(),
+            active_turns: Vec::new(),
         }
     }
 
@@ -793,6 +828,7 @@ mod tests {
                     local_label: label.to_string(),
                     text,
                     words,
+                    speakers: Vec::new(),
                 },
             )
         })
@@ -805,6 +841,7 @@ mod tests {
             start_ms,
             end_ms,
             confidence: Some(0.9),
+            speakers: Vec::new(),
         }
     }
 

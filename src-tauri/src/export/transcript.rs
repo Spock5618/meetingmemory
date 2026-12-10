@@ -1,4 +1,4 @@
-//! External transcript contract (schema v1).
+//! External transcript contract (schema v2).
 //!
 //! These types are the on-disk JSON format, not a WebView DTO. They are
 //! serialized with snake_case names and deliberately never contain audio
@@ -77,8 +77,6 @@ pub struct MeetingExport {
 pub struct SpeakerExport {
     pub local_label: String,
     pub id: Option<String>,
-    /// Deprecated alias of `id`, kept for compatibility. Removed in v2.
-    pub person_id: Option<String>,
     pub name: Option<String>,
     pub status: SpeakerStatus,
     pub speech_ms: i64,
@@ -93,10 +91,35 @@ pub struct SpeakerExport {
 pub struct SegmentExport {
     pub start_ms: i64,
     pub end_ms: i64,
-    pub speaker_local_label: String,
-    pub speaker_id: Option<String>,
     pub text: String,
+    pub speakers: Vec<SegmentSpeakerExport>,
+    /// Two or more voices were active in this interval.
+    pub overlap: bool,
+    pub status: SegmentStatus,
     pub words: Vec<WordExport>,
+}
+
+/// One speaker attributed to a segment.
+#[derive(Clone, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub struct SegmentSpeakerExport {
+    /// Linked person or the best review candidate. `null` only when neither
+    /// exists.
+    pub person_id: Option<String>,
+    pub name: Option<String>,
+    pub similarity: Option<f64>,
+    /// The person is a review candidate, not an assigned identity.
+    pub suggested: bool,
+    /// Similarity is below `score_review`; the consumer should warn.
+    pub below_threshold: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SegmentStatus {
+    Ok,
+    UnknownSpeaker,
+    Unintelligible,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -150,8 +173,9 @@ impl fmt::Debug for SegmentExport {
         f.debug_struct("SegmentExport")
             .field("start_ms", &self.start_ms)
             .field("end_ms", &self.end_ms)
-            .field("speaker_local_label", &self.speaker_local_label)
-            .field("speaker_id", &self.speaker_id)
+            .field("speakers", &self.speakers.len())
+            .field("overlap", &self.overlap)
+            .field("status", &self.status)
             .field("words", &self.words.len())
             .finish()
     }

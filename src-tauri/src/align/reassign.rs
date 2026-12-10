@@ -7,7 +7,7 @@
 //! range with the largest overlap as a whole.
 
 use crate::asr::AsrSegment;
-use crate::db::models::{Segment, Word};
+use crate::db::models::{Segment, Word, WordSpeaker};
 use crate::db::segments::NewSegment;
 use crate::diarize::Turn;
 
@@ -55,6 +55,13 @@ fn reassign_words(
         let Some(label) = label else {
             continue;
         };
+        let mut word = word.clone();
+        // Split changes speaker labels; keep only the label this word now
+        // belongs to so per-word attribution never points to a retired cluster.
+        word.speakers = vec![WordSpeaker {
+            local_label: label.clone(),
+            similarity: word.speakers.first().and_then(|speaker| speaker.similarity),
+        }];
         let starts_new = match &current {
             None => true,
             Some(part) => {
@@ -71,13 +78,15 @@ fn reassign_words(
                 local_label: label.clone(),
                 text: String::new(),
                 words: Vec::new(),
+                speakers: word.speakers.clone(),
             });
         }
+        let word_end_ms = word.end_ms;
         if let Some(part) = current.as_mut() {
-            part.end_ms = part.end_ms.max(word.end_ms);
-            part.words.push(word.clone());
+            part.end_ms = part.end_ms.max(word_end_ms);
+            part.words.push(word);
         }
-        previous_end_ms = word.end_ms;
+        previous_end_ms = word_end_ms;
     }
 
     if let Some(part) = current.take() {
@@ -111,12 +120,37 @@ fn reassign_fallback(
         local_label: label.clone(),
         text: segment.text.clone(),
         words: Vec::new(),
+        speakers: vec![WordSpeaker {
+            local_label: label.clone(),
+            similarity: segment
+                .speakers
+                .first()
+                .and_then(|speaker| speaker.similarity),
+        }],
     });
     Ok(())
 }
 
 fn finish_part(mut part: NewSegment) -> NewSegment {
     part.text = join_words(&part.words);
+    let mut labels: Vec<String> = part
+        .words
+        .iter()
+        .flat_map(|word| {
+            word.speakers
+                .iter()
+                .map(|speaker| speaker.local_label.clone())
+        })
+        .collect();
+    labels.sort();
+    labels.dedup();
+    part.speakers = labels
+        .into_iter()
+        .map(|local_label| WordSpeaker {
+            local_label,
+            similarity: None,
+        })
+        .collect();
     if part.end_ms <= part.start_ms {
         part.end_ms = part.start_ms.saturating_add(1);
     }

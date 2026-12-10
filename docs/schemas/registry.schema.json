@@ -168,7 +168,7 @@
         "min_speech_profile_ms": {
           "type": "integer",
           "minimum": 0,
-          "description": "По умолчанию 30000. Минимум речи для создания профиля вручную."
+          "description": "По умолчанию 10000. Минимум речи для создания профиля и нового Человека."
         },
         "min_speech_match_ms": {
           "type": "integer",

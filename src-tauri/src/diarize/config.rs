@@ -56,6 +56,24 @@ pub struct DiarizeConfig {
     /// AHC average-linkage cosine distance threshold.
     pub cluster_threshold: f32,
 
+    /// UX-003 short windows used to keep clean ranges and word attribution.
+    /// A window this long is embedded and compared with cluster centroids.
+    pub clean_window_ms: i64,
+    /// Step between short windows inside a turn.
+    pub clean_hop_ms: i64,
+    /// Speech is kept this far from a turn edge so a window never mixes with
+    /// the neighbouring segment.
+    pub clean_edge_ms: i64,
+    /// A clean range must be at least this long to be useful.
+    pub clean_min_ms: i64,
+    /// Minimal cosine to the best centroid for the window to count as speech.
+    pub clean_min_score: f32,
+    /// Minimal lead of the best centroid over the second one for the window to
+    /// be exclusive to that cluster.
+    pub clean_margin: f32,
+    /// Two close centroids above this margin are treated as overlapping speech.
+    pub overlap_margin: f32,
+
     pub segmentation_model_id: String,
     pub embedding_model_id: String,
     pub model_version: String,
@@ -83,6 +101,13 @@ impl DiarizeConfig {
             assign_window_ms: 5_000,
             assign_threshold: 0.5,
             cluster_threshold: 0.5,
+            clean_window_ms: 2_000,
+            clean_hop_ms: 1_000,
+            clean_edge_ms: 200,
+            clean_min_ms: 1_500,
+            clean_min_score: 0.60,
+            clean_margin: 0.20,
+            overlap_margin: 0.10,
             segmentation_model_id: SEGMENTATION_MODEL_ID.to_string(),
             embedding_model_id: EMBEDDING_MODEL_ID.to_string(),
             model_version: MODEL_VERSION.to_string(),
@@ -154,9 +179,23 @@ impl DiarizeConfig {
         if !unit(self.activity_threshold)
             || !unit(self.max_overlap_ratio)
             || !unit(self.assign_threshold)
+            || !unit(self.clean_min_score)
+            || !unit(self.clean_margin)
+            || !unit(self.overlap_margin)
         {
             return Err(DiarizeError::invalid_config(
                 "activity, overlap and assignment thresholds must be between 0.0 and 1.0",
+            ));
+        }
+        if self.clean_window_ms <= 0
+            || self.clean_hop_ms <= 0
+            || self.clean_hop_ms > self.clean_window_ms
+            || self.clean_edge_ms < 0
+            || self.clean_min_ms <= 0
+            || self.clean_min_ms > self.clean_window_ms
+        {
+            return Err(DiarizeError::invalid_config(
+                "clean window timings are out of range",
             ));
         }
         if !(0.0..=2.0).contains(&self.cluster_threshold) {
@@ -216,6 +255,13 @@ impl fmt::Debug for DiarizeConfig {
             .field("assign_window_ms", &self.assign_window_ms)
             .field("assign_threshold", &self.assign_threshold)
             .field("cluster_threshold", &self.cluster_threshold)
+            .field("clean_window_ms", &self.clean_window_ms)
+            .field("clean_hop_ms", &self.clean_hop_ms)
+            .field("clean_edge_ms", &self.clean_edge_ms)
+            .field("clean_min_ms", &self.clean_min_ms)
+            .field("clean_min_score", &self.clean_min_score)
+            .field("clean_margin", &self.clean_margin)
+            .field("overlap_margin", &self.overlap_margin)
             .field("segmentation_model_id", &self.segmentation_model_id)
             .field("embedding_model_id", &self.embedding_model_id)
             .field("model_version", &self.model_version)

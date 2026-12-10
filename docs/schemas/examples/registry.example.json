@@ -15,7 +15,7 @@
     "margin_auto": 0.1,
     "score_review": 0.7,
     "min_speech_auto_ms": 120000,
-    "min_speech_profile_ms": 30000,
+    "min_speech_profile_ms": 10000,
     "min_speech_match_ms": 10000,
     "quality_profile_min": 0.55,
     "quality_auto_min": 0.6,

@@ -13,6 +13,7 @@ use std::sync::Arc;
 use serde_json::json;
 
 use crate::AppPaths;
+use crate::align::{SpeakerAttribution, persist_alignment, reattribute_segments};
 use crate::asr::{AsrProbe, catalog as asr_catalog, from_clients, local as local_asr};
 use crate::audio::AudioImporter;
 use crate::db::codec::validate_meeting_id;
@@ -30,7 +31,7 @@ use crate::db::profiles::VoiceProfilesRepo;
 use crate::db::segments::SegmentsRepo;
 use crate::db::settings::SettingsRepo;
 use crate::db::{Database, DbResult};
-use crate::diarize::{DiarizeError, Diarizer};
+use crate::diarize::{AttributionTarget, DiarizeError, Diarizer, Turn};
 use crate::export::{self, ExportLocale};
 use crate::identity::clusters;
 use crate::identity::manual;
@@ -54,8 +55,9 @@ use super::dto::{
     ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView,
     PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
     PersonView, ProfileAddStatus, ProfileEligibility, ReprocessResult, RetentionApplyReport,
-    RetentionPreview, RetentionSettingsView, RuntimeStatus, SegmentView, SettingsView, SpeakerView,
-    TimeRangeInput, TurnView, VoiceExampleView, VoiceExamplesView, VoiceProfileView,
+    RetentionPreview, RetentionSettingsView, RuntimeStatus, SegmentSpeakerView, SegmentStatusView,
+    SegmentView, SettingsView, SpeakerView, TimeRangeInput, TurnView, VoiceExampleView,
+    VoiceExamplesView, VoiceProfileView,
 };
 use super::error::{UiError, UiErrorCode};
 
@@ -73,6 +75,161 @@ pub fn list_meetings(db: &Database) -> Result<Vec<MeetingListItem>, UiError> {
 }
 
 /// Load the meeting card with speakers, transcript, and latest job.
+/// Lazily recompute short-window attribution for a meeting processed before
+/// UX-003. Stored centroids and turns are reused; only short windows are
+/// embedded. Best-effort: a missing diarizer or audio leaves the meeting as is.
+pub fn ensure_attribution(
+    db: &Database,
+    audio: &AudioImporter,
+    diarizer: Option<&Diarizer>,
+    meeting_id: &str,
+    now: &str,
+) -> Result<bool, UiError> {
+    ensure_valid_id(meeting_id)?;
+    let meeting = db.with_conn(|conn| MeetingsRepo::get(conn, meeting_id))?;
+    let Some(meeting) = meeting else {
+        return Ok(false);
+    };
+    if meeting.status != MeetingStatus::Ready {
+        return Ok(false);
+    }
+
+    let reconciled = crate::identity::reconcile_unknown_clusters(db, meeting_id, now)? != 0;
+
+    let clusters = db.with_conn(|conn| MeetingSpeakersRepo::list_by_meeting(conn, meeting_id))?;
+    let live: Vec<MeetingSpeaker> = clusters
+        .into_iter()
+        .filter(|cluster| cluster.status != crate::db::models::SpeakerStatus::Superseded)
+        .collect();
+    let needs_backfill = live.iter().any(|cluster| {
+        cluster.active_turns.is_empty()
+            && cluster.local_label != crate::diarize::UNKNOWN_LABEL
+            && !cluster.embedding.is_empty()
+    });
+    if !needs_backfill {
+        return Ok(reconciled);
+    }
+    let Some(diarizer) = diarizer else {
+        return Ok(reconciled);
+    };
+
+    let audio_dir = audio.audio_dir();
+    let path = audio_dir.join(format!("{meeting_id}.wav"));
+    if path.parent() != Some(audio_dir.as_path()) {
+        return Ok(false);
+    }
+    match fs::symlink_metadata(&path) {
+        Ok(metadata) if metadata.file_type().is_file() => {}
+        _ => return Ok(reconciled),
+    }
+
+    let targets: Vec<AttributionTarget> = live
+        .iter()
+        .filter(|cluster| {
+            cluster.local_label != crate::diarize::UNKNOWN_LABEL && !cluster.embedding.is_empty()
+        })
+        .map(|cluster| AttributionTarget {
+            local_label: cluster.local_label.clone(),
+            turns: cluster.turns.clone(),
+            embedding: cluster.embedding.clone(),
+            dim: usize::try_from(cluster.dim).unwrap_or(0),
+        })
+        .collect();
+    let ranges = match diarizer.attribute_ranges(&path, &targets) {
+        Ok(ranges) => ranges,
+        Err(error) => {
+            eprintln!("speaker attribution backfill skipped: {error}");
+            return Ok(false);
+        }
+    };
+    let by_label: HashMap<&str, &crate::diarize::AttributionRanges> = ranges
+        .iter()
+        .map(|ranges| (ranges.local_label.as_str(), ranges))
+        .collect();
+    db.with_conn(|conn| {
+        for cluster in &live {
+            if let Some(ranges) = by_label.get(cluster.local_label.as_str()) {
+                MeetingSpeakersRepo::update_attribution_in(
+                    conn,
+                    &cluster.id,
+                    &ranges.exclusive_turns,
+                    &ranges.active_turns,
+                )?;
+            }
+        }
+        Ok(())
+    })?;
+
+    // Rebuild transcript attribution from existing words without touching ASR.
+    let clusters = db.with_conn(|conn| MeetingSpeakersRepo::list_by_meeting(conn, meeting_id))?;
+    let live: Vec<MeetingSpeaker> = clusters
+        .into_iter()
+        .filter(|cluster| cluster.status != crate::db::models::SpeakerStatus::Superseded)
+        .collect();
+    let mut turns = Vec::new();
+    let mut attribution = Vec::new();
+    for cluster in &live {
+        for range in &cluster.turns {
+            turns.push(Turn {
+                start_ms: range.start_ms,
+                end_ms: range.end_ms,
+                local_label: cluster.local_label.clone(),
+            });
+        }
+        attribution.push(SpeakerAttribution {
+            local_label: cluster.local_label.clone(),
+            similarity: cluster.confidence,
+            active_turns: if cluster.active_turns.is_empty() {
+                cluster.turns.clone()
+            } else {
+                cluster.active_turns.clone()
+            },
+        });
+    }
+    turns.sort_by(|left, right| {
+        left.start_ms
+            .cmp(&right.start_ms)
+            .then_with(|| left.end_ms.cmp(&right.end_ms))
+            .then_with(|| left.local_label.cmp(&right.local_label))
+    });
+    if !turns.is_empty() {
+        let segments = db.with_conn(|conn| SegmentsRepo::list_by_meeting(conn, meeting_id))?;
+        if !segments.is_empty() {
+            let alignment = reattribute_segments(&segments, &turns, &attribution)?;
+            persist_alignment(db, meeting_id, &alignment)?;
+        }
+    }
+
+    if let Err(error) = voices::create_for_meeting(db, audio.app_data_dir(), meeting_id, now, &path)
+    {
+        eprintln!("voice examples skipped: {}", error.code());
+    }
+    Ok(true)
+}
+
+/// Run [`ensure_attribution`] for every meeting where a person has a cluster.
+pub fn ensure_person_attribution(
+    db: &Database,
+    audio: &AudioImporter,
+    diarizer: Option<&Diarizer>,
+    person_id: &str,
+    now: &str,
+) -> Result<usize, UiError> {
+    let clusters =
+        db.with_conn(|conn| MeetingSpeakersRepo::list_by_person(conn, person_id, false))?;
+    let mut meetings = BTreeSet::new();
+    for cluster in clusters {
+        meetings.insert(cluster.meeting_id);
+    }
+    let mut changed = 0;
+    for meeting_id in meetings {
+        if ensure_attribution(db, audio, diarizer, &meeting_id, now)? {
+            changed += 1;
+        }
+    }
+    Ok(changed)
+}
+
 pub fn meeting_detail(db: &Database, meeting_id: &str) -> Result<MeetingDetail, UiError> {
     ensure_valid_id(meeting_id)?;
     let detail = db.with_conn(|conn| build_meeting_detail(conn, meeting_id))?;
@@ -550,6 +707,9 @@ fn clips_for_cluster(
         .filter(|segment| {
             segment.local_label == cluster.local_label
                 && !segment.text.trim().is_empty()
+                && (cluster.exclusive_turns.is_empty()
+                    || inside_exclusive(cluster, segment.start_ms, segment.end_ms))
+                && (cluster.exclusive_turns.is_empty() || segment.speakers.len() <= 1)
                 && !overlaps_other_cluster(
                     segment.start_ms,
                     segment.end_ms,
@@ -585,35 +745,54 @@ fn clips_for_cluster(
         });
     }
 
-    if clips.is_empty()
-        && let Some(turn) = cluster
-            .turns
-            .iter()
-            .filter(|turn| {
-                !overlaps_other_cluster(
-                    turn.start_ms,
-                    turn.end_ms,
-                    &cluster.local_label,
-                    all_clusters,
-                )
-            })
-            .max_by(|left, right| {
+    if clips.is_empty() {
+        let turn = if cluster.exclusive_turns.is_empty() {
+            cluster
+                .turns
+                .iter()
+                .filter(|turn| {
+                    !overlaps_other_cluster(
+                        turn.start_ms,
+                        turn.end_ms,
+                        &cluster.local_label,
+                        all_clusters,
+                    )
+                })
+                .max_by(|left, right| {
+                    let left_len = left.end_ms - left.start_ms;
+                    let right_len = right.end_ms - right.start_ms;
+                    left_len
+                        .cmp(&right_len)
+                        .then_with(|| right.start_ms.cmp(&left.start_ms))
+                })
+        } else {
+            cluster.exclusive_turns.iter().max_by(|left, right| {
                 let left_len = left.end_ms - left.start_ms;
                 let right_len = right.end_ms - right.start_ms;
                 left_len
                     .cmp(&right_len)
                     .then_with(|| right.start_ms.cmp(&left.start_ms))
             })
-    {
-        clips.push(ClipView {
-            start_ms: turn.start_ms,
-            end_ms: turn.end_ms.min(turn.start_ms + CLIP_MAX_MS),
-            text: None,
-        });
+        };
+        if let Some(turn) = turn {
+            clips.push(ClipView {
+                start_ms: turn.start_ms,
+                end_ms: turn.end_ms.min(turn.start_ms + CLIP_MAX_MS),
+                text: None,
+            });
+        }
     }
 
     clips.sort_by_key(|clip| clip.start_ms);
     clips
+}
+
+/// Whether a range lies entirely inside one short-window exclusive range.
+fn inside_exclusive(cluster: &MeetingSpeaker, start_ms: i64, end_ms: i64) -> bool {
+    cluster
+        .exclusive_turns
+        .iter()
+        .any(|range| range.start_ms <= start_ms && end_ms <= range.end_ms)
 }
 
 /// Whether a range of one cluster intersects any turn of another live cluster.
@@ -632,6 +811,44 @@ fn overlaps_other_cluster(
                 .iter()
                 .any(|turn| turn.start_ms < end_ms && start_ms < turn.end_ms)
     })
+}
+
+/// Cosine similarity with the cluster's voice profile.
+///
+/// Auto clusters already store it. New/confirmed clusters often have no
+/// stored confidence because their profile was created from this very cluster;
+/// fall back to the profile vector, and use the cluster quality when the
+/// profile was built from the same meeting (mean cosine of its source windows).
+fn effective_similarity(cluster: &MeetingSpeaker, profiles: &[VoiceProfile]) -> Option<f64> {
+    if let Some(value) = cluster.confidence
+        && (0.0..=1.0).contains(&value)
+    {
+        return Some(value);
+    }
+    let profile_id = cluster.profile_id.as_deref()?;
+    let profile = profiles.iter().find(|profile| {
+        profile.id == profile_id
+            && profile.model == cluster.model
+            && profile.model_version == cluster.model_version
+            && profile.dim == cluster.dim
+    })?;
+    if profile.source_meeting_id.as_deref() == Some(cluster.meeting_id.as_str()) {
+        return (0.0..=1.0)
+            .contains(&cluster.quality)
+            .then_some(cluster.quality);
+    }
+    cosine(&cluster.embedding, &profile.embedding)
+        .ok()
+        .filter(|value| (0.0..=1.0).contains(value))
+}
+
+/// Resolved link of one cluster for transcript attribution.
+struct ResolvedSpeakerLink {
+    person_id: Option<String>,
+    name: Option<String>,
+    similarity: Option<f64>,
+    linked: bool,
+    suggested: bool,
 }
 
 fn build_meeting_detail(
@@ -655,7 +872,7 @@ fn build_meeting_detail(
     });
 
     let mut speakers = Vec::new();
-    let mut speaker_links: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
+    let mut speaker_links: HashMap<String, ResolvedSpeakerLink> = HashMap::new();
     let hidden_people = NameVisibilityRepo::hidden_person_ids_for_meeting(conn, meeting_id)?;
     for cluster in clusters {
         let person = match cluster.person_id.as_deref() {
@@ -670,14 +887,12 @@ fn build_meeting_detail(
             .as_deref()
             .is_some_and(|person_id| hidden_people.contains(person_id));
         let color = person.as_ref().and_then(|person| person.color.clone());
-        speaker_links.insert(
-            cluster.local_label.clone(),
-            (
-                cluster.person_id.clone(),
-                if name_hidden { None } else { name.clone() },
-            ),
+        let linked = matches!(
+            cluster.status,
+            crate::db::models::SpeakerStatus::Auto
+                | crate::db::models::SpeakerStatus::Confirmed
+                | crate::db::models::SpeakerStatus::New
         );
-
         let mut candidates = Vec::new();
         for candidate in &cluster.candidates {
             let candidate_person = PeopleRepo::get(conn, &candidate.person_id)?;
@@ -689,6 +904,26 @@ fn build_meeting_detail(
                 score: candidate.score,
             });
         }
+
+        let suggestion = if linked { None } else { candidates.first() };
+        speaker_links.insert(
+            cluster.local_label.clone(),
+            ResolvedSpeakerLink {
+                person_id: if linked {
+                    cluster.person_id.clone()
+                } else {
+                    suggestion.map(|candidate| candidate.person_id.clone())
+                },
+                name: if linked {
+                    if name_hidden { None } else { name.clone() }
+                } else {
+                    suggestion.and_then(|candidate| candidate.name.clone())
+                },
+                similarity: effective_similarity(&cluster, &all_profiles),
+                linked,
+                suggested: suggestion.is_some(),
+            },
+        );
 
         let excerpt = excerpt_for(&cluster);
         let profile_eligibility = profile_eligibility(&cluster, &settings, active_model.as_ref());
@@ -730,10 +965,58 @@ fn build_meeting_detail(
 
     let mut segments = Vec::new();
     for segment in SegmentsRepo::list_by_meeting(conn, meeting_id)? {
-        let (speaker_id, speaker_name) = speaker_links
-            .get(&segment.local_label)
-            .cloned()
-            .unwrap_or((None, None));
+        let source = if segment.speakers.is_empty() {
+            let confidence = speaker_links
+                .get(&segment.local_label)
+                .and_then(|link| link.similarity);
+            vec![(segment.local_label.clone(), confidence)]
+        } else {
+            segment
+                .speakers
+                .iter()
+                .map(|speaker| (speaker.local_label.clone(), speaker.similarity))
+                .collect()
+        };
+
+        let mut attributed = Vec::with_capacity(source.len());
+        let mut linked_count = 0;
+        let mut first_named: Option<(Option<String>, Option<String>)> = None;
+        for (local_label, similarity) in &source {
+            let link = speaker_links.get(local_label);
+            let similarity = (*similarity).or_else(|| link.and_then(|link| link.similarity));
+            let suggested = link.is_some_and(|link| link.suggested);
+            let below_threshold = similarity.is_some_and(|score| score < settings.score_review);
+            let person_id = link.and_then(|link| link.person_id.clone());
+            let name = link.and_then(|link| link.name.clone());
+            if link.is_some_and(|link| link.linked) {
+                linked_count += 1;
+            }
+            if first_named.is_none() && person_id.is_some() {
+                first_named = Some((person_id.clone(), name.clone()));
+            }
+            attributed.push(SegmentSpeakerView {
+                local_label: local_label.clone(),
+                person_id,
+                name,
+                similarity,
+                suggested,
+                below_threshold,
+            });
+        }
+        attributed.dedup_by(|left, right| {
+            left.person_id.is_some()
+                && left.person_id == right.person_id
+                && left.similarity == right.similarity
+        });
+
+        let status = if segment.text.trim().is_empty() {
+            SegmentStatusView::Unintelligible
+        } else if linked_count == 0 {
+            SegmentStatusView::UnknownSpeaker
+        } else {
+            SegmentStatusView::Ok
+        };
+        let (speaker_id, speaker_name) = first_named.unwrap_or((None, None));
         segments.push(SegmentView {
             start_ms: segment.start_ms,
             end_ms: segment.end_ms,
@@ -741,6 +1024,9 @@ fn build_meeting_detail(
             speaker_id,
             speaker_name,
             text: segment.text,
+            overlap: source.len() > 1,
+            speakers: attributed,
+            status,
         });
     }
 
@@ -765,7 +1051,12 @@ fn first_turn_start(cluster: &MeetingSpeaker) -> i64 {
 }
 
 fn excerpt_for(cluster: &MeetingSpeaker) -> Option<ExcerptView> {
-    let turn = cluster.turns.iter().max_by(|left, right| {
+    let source = if cluster.exclusive_turns.is_empty() {
+        &cluster.turns
+    } else {
+        &cluster.exclusive_turns
+    };
+    let turn = source.iter().max_by(|left, right| {
         let left_len = left.end_ms - left.start_ms;
         let right_len = right.end_ms - right.start_ms;
         left_len

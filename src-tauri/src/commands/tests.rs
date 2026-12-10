@@ -486,6 +486,8 @@ fn cluster(label: &str, embedding: Vec<f32>) -> NewMeetingSpeaker {
         model_version: "1".to_string(),
         quality: 0.9,
         created_at: AT.to_string(),
+        exclusive_turns: Vec::new(),
+        active_turns: Vec::new(),
     }
 }
 
@@ -500,7 +502,9 @@ fn segment(label: &str, text: &str) -> NewSegment {
             start_ms: 0,
             end_ms: 1_000,
             confidence: None,
+            speakers: Vec::new(),
         }],
+        speakers: Vec::new(),
     }
 }
 
@@ -917,6 +921,8 @@ fn cluster_with_turns(
         model_version: "1".to_string(),
         quality,
         created_at: AT.to_string(),
+        exclusive_turns: Vec::new(),
+        active_turns: Vec::new(),
     }
 }
 
@@ -1036,7 +1042,7 @@ fn speaker_view_has_excerpt_candidates_and_deterministic_order() {
     assert!((speaker.candidates[0].score - 0.91).abs() < 1e-9);
     assert_eq!(
         speaker.profile_eligibility,
-        super::dto::ProfileEligibility::SpeechTooShort
+        super::dto::ProfileEligibility::Eligible
     );
     assert_eq!(speaker.margin, Some(0.15));
     assert_eq!(speaker.quality, 0.9);
@@ -1617,6 +1623,7 @@ fn merge_speakers_returns_a_safe_detail_and_relabels_segments() {
                     local_label: "SPK_00".to_string(),
                     text: "first".to_string(),
                     words: Vec::new(),
+                    speakers: Vec::new(),
                 },
                 NewSegment {
                     start_ms: 10_000,
@@ -1624,6 +1631,7 @@ fn merge_speakers_returns_a_safe_detail_and_relabels_segments() {
                     local_label: "SPK_01".to_string(),
                     text: "second".to_string(),
                     words: Vec::new(),
+                    speakers: Vec::new(),
                 },
             ],
         )
@@ -1886,7 +1894,7 @@ fn export_meeting_writes_both_files_for_a_ready_meeting() {
     let json_text =
         std::fs::read_to_string(directory.path().join(&result.json_file)).expect("json");
     let parsed: serde_json::Value = serde_json::from_str(&json_text).expect("parse");
-    assert_eq!(parsed["version"], 1);
+    assert_eq!(parsed["version"], 2);
     assert_eq!(parsed["meeting"]["id"], MEETING);
     assert!(parsed.get("audio_path").is_none());
     assert!(parsed.get("embedding").is_none());
@@ -1894,7 +1902,8 @@ fn export_meeting_writes_both_files_for_a_ready_meeting() {
     let markdown =
         std::fs::read_to_string(directory.path().join(&result.markdown_file)).expect("markdown");
     assert!(markdown.starts_with("# Synthetic meeting\\_01"));
-    assert!(markdown.contains("[00:00:00] Unknown speaker (SPK_00): Synthetic line."));
+    assert!(markdown.contains("[00:00:00] Unidentified speaker"));
+    assert!(markdown.contains("Synthetic line."));
 
     let dto = serde_json::to_value(&result).expect("dto");
     assert_eq!(
@@ -2301,6 +2310,8 @@ fn meeting_cluster(meeting_id: &str, label: &str) -> NewMeetingSpeaker {
         model_version: "1".to_string(),
         quality: 0.9,
         created_at: AT.to_string(),
+        exclusive_turns: Vec::new(),
+        active_turns: Vec::new(),
     }
 }
 
@@ -2760,6 +2771,7 @@ fn hidden_name_hides_segment_speaker_and_marks_the_cluster() {
                     local_label: "SPK_00".to_string(),
                     text: "Synthetic text".to_string(),
                     words: Vec::new(),
+                    speakers: Vec::new(),
                 }],
             )?;
             Ok(person.id)
@@ -2852,6 +2864,7 @@ fn person_card_lists_playable_clips_and_audio_availability() {
                         local_label: "SPK_00".to_string(),
                         text: "Short".to_string(),
                         words: Vec::new(),
+                        speakers: Vec::new(),
                     },
                     NewSegment {
                         start_ms: 3_000,
@@ -2859,6 +2872,7 @@ fn person_card_lists_playable_clips_and_audio_availability() {
                         local_label: "SPK_00".to_string(),
                         text: "A longer synthetic sentence".to_string(),
                         words: Vec::new(),
+                        speakers: Vec::new(),
                     },
                     NewSegment {
                         start_ms: 16_000,
@@ -2866,6 +2880,7 @@ fn person_card_lists_playable_clips_and_audio_availability() {
                         local_label: "SPK_00".to_string(),
                         text: "Another".to_string(),
                         words: Vec::new(),
+                        speakers: Vec::new(),
                     },
                     NewSegment {
                         start_ms: 18_000,
@@ -2873,6 +2888,7 @@ fn person_card_lists_playable_clips_and_audio_availability() {
                         local_label: "SPK_00".to_string(),
                         text: "   ".to_string(),
                         words: Vec::new(),
+                        speakers: Vec::new(),
                     },
                     // Overlaps SPK_01 and must never be offered as a clip.
                     NewSegment {
@@ -2881,6 +2897,7 @@ fn person_card_lists_playable_clips_and_audio_availability() {
                         local_label: "SPK_00".to_string(),
                         text: "overlapping synthetic speech".to_string(),
                         words: Vec::new(),
+                        speakers: Vec::new(),
                     },
                 ],
             )?;

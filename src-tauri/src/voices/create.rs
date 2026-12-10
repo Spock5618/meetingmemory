@@ -13,12 +13,13 @@ use crate::db::codec::validate_meeting_id;
 use crate::db::meeting_speakers::MeetingSpeakersRepo;
 use crate::db::meetings::MeetingsRepo;
 use crate::db::models::{MeetingSpeaker, SpeakerStatus};
+use crate::db::segments::SegmentsRepo;
 
 use super::error::{VoiceExamplesError, VoiceExamplesResult};
 use super::manifest::{
     MANIFEST_VERSION, VoiceExample, VoiceExampleCategory, VoiceExamplesManifest, new_example_id,
 };
-use super::select::{Candidate, best_candidates};
+use super::select::{Candidate, best_candidates_with_blocks, blocked_intervals};
 use super::wav::slice_wav;
 use super::{
     ensure_person_dir, example_path, load_manifest, person_dir, remove_person_dir, save_manifest,
@@ -55,12 +56,15 @@ pub fn create_for_meeting(
         }
     }
 
+    let segments = db.with_conn(|conn| SegmentsRepo::list_by_meeting(conn, meeting_id))?;
+    let blocked = blocked_intervals(&segments);
+
     let mut written = 0;
     for (person_id, clusters) in by_person {
         if validate_person_id(&person_id).is_err() {
             continue;
         }
-        let candidates = best_candidates(&clusters, &live);
+        let candidates = best_candidates_with_blocks(&clusters, &live, &blocked);
         if candidates.is_empty() {
             continue;
         }
@@ -130,6 +134,37 @@ pub fn ensure_for_person(
         return Ok(0);
     }
 
+    let mut by_meeting: BTreeMap<String, Vec<MeetingSpeaker>> = BTreeMap::new();
+    for cluster in &clusters {
+        by_meeting
+            .entry(cluster.meeting_id.clone())
+            .or_default()
+            .push(cluster.clone());
+    }
+
+    // UX-003: re-create examples from a meeting only when a stored fragment is
+    // missing its source range or no longer lies inside a clean/exclusive range.
+    // Fresh examples are left untouched, so repeated calls stay idempotent.
+    let before = load_manifest(base_dir, person_id).unwrap_or_default();
+    let mut stale_meetings: BTreeSet<String> = BTreeSet::new();
+    for example in &before.examples {
+        if !by_meeting.contains_key(&example.source_meeting_id) {
+            continue;
+        }
+        let segments =
+            db.with_conn(|conn| SegmentsRepo::list_by_meeting(conn, &example.source_meeting_id))?;
+        if example_is_stale(example, &clusters, &segments) {
+            stale_meetings.insert(example.source_meeting_id.clone());
+        }
+    }
+
+    let mut refreshed = 0;
+    for meeting_id in &stale_meetings {
+        if let Some(audio) = meeting_audio(db, meeting_id)? {
+            refreshed += create_for_meeting(db, base_dir, meeting_id, at, &audio).unwrap_or(0);
+        }
+    }
+
     let mut manifest = load_manifest(base_dir, person_id).unwrap_or_default();
     let mut missing: BTreeSet<VoiceExampleCategory> = [
         VoiceExampleCategory::Excellent,
@@ -140,15 +175,7 @@ pub fn ensure_for_person(
     .filter(|category| manifest.example_for(*category).is_none())
     .collect();
     if missing.is_empty() {
-        return Ok(0);
-    }
-
-    let mut by_meeting: BTreeMap<String, Vec<MeetingSpeaker>> = BTreeMap::new();
-    for cluster in clusters {
-        by_meeting
-            .entry(cluster.meeting_id.clone())
-            .or_default()
-            .push(cluster);
+        return Ok(refreshed);
     }
 
     let mut candidates: Vec<(Candidate, PathBuf)> = Vec::new();
@@ -161,7 +188,9 @@ pub fn ensure_for_person(
             .into_iter()
             .filter(|cluster| cluster.status != SpeakerStatus::Superseded)
             .collect();
-        for candidate in best_candidates(&person_clusters, &live) {
+        let segments = db.with_conn(|conn| SegmentsRepo::list_by_meeting(conn, &meeting_id))?;
+        let blocked = blocked_intervals(&segments);
+        for candidate in best_candidates_with_blocks(&person_clusters, &live, &blocked) {
             if missing.contains(&candidate.category) {
                 candidates.push((candidate, audio.clone()));
             }
@@ -203,7 +232,7 @@ pub fn ensure_for_person(
     if written > 0 {
         save_manifest(base_dir, person_id, &manifest)?;
     }
-    Ok(written)
+    Ok(refreshed + written)
 }
 
 /// Drop examples whose source cluster was superseded or relinked by a manual
@@ -392,6 +421,36 @@ fn profile_is_novel(
         .any(|existing| existing == profile_id)
 }
 
+/// Whether a stored example points outside the current clean speech ranges of
+/// its source cluster, or predates source-range tracking.
+fn example_is_stale(
+    example: &VoiceExample,
+    clusters: &[MeetingSpeaker],
+    segments: &[crate::db::models::Segment],
+) -> bool {
+    let Some(cluster) = clusters
+        .iter()
+        .find(|cluster| cluster.id == example.source_cluster_id)
+    else {
+        return true;
+    };
+    let (Some(start), Some(end)) = (example.source_start_ms, example.source_end_ms) else {
+        return true;
+    };
+    let ranges = if cluster.exclusive_turns.is_empty() {
+        &cluster.turns
+    } else {
+        &cluster.exclusive_turns
+    };
+    let clean = ranges
+        .iter()
+        .any(|range| range.start_ms <= start && end <= range.end_ms);
+    let blocked = blocked_intervals(segments)
+        .iter()
+        .any(|range| range.start_ms < end && start < range.end_ms);
+    !clean || blocked
+}
+
 fn write_example(
     base_dir: &Path,
     person_id: &str,
@@ -421,6 +480,8 @@ fn write_example(
         quality: candidate.quality,
         duration_ms: candidate.duration_ms(),
         created_at: at.to_string(),
+        source_start_ms: Some(candidate.start_ms),
+        source_end_ms: Some(candidate.end_ms),
     };
     let example = VoiceExample {
         file: example.file_name(),

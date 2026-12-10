@@ -23,7 +23,7 @@ use crate::db::models::{
 use crate::db::people::{NewPerson, PeopleRepo};
 use crate::db::profiles::{NewVoiceProfile, VoiceProfilesRepo};
 use crate::db::settings::SettingsRepo;
-use crate::diarize::{Cluster, Diarization};
+use crate::diarize::{Cluster, Diarization, UNKNOWN_LABEL};
 
 use super::apply::{apply_auto, apply_review, apply_unknown};
 use super::error::{IdentityError, IdentityResult};
@@ -96,6 +96,8 @@ fn register_in(
                 model_version: model.version.clone(),
                 quality: cluster.quality,
                 created_at: at.to_string(),
+                exclusive_turns: cluster.exclusive_turns.clone(),
+                active_turns: cluster.active_turns.clone(),
             },
         )?;
 
@@ -125,6 +127,84 @@ fn register_in(
 
     tx.commit().map_err(DbError::from)?;
     Ok(summary)
+}
+
+/// Re-evaluate eligible `unknown` clusters after a threshold change.
+///
+/// Only clusters with a concrete local label (not `SPK_UNKNOWN`), enough
+/// speech for a profile and sufficient quality are considered. The stored
+/// embedding is reused, so ASR and diarization are not rerun.
+pub fn reconcile_unknown_clusters(
+    db: &Database,
+    meeting_id: &str,
+    at: &str,
+) -> IdentityResult<usize> {
+    if at.trim().is_empty() {
+        return Err(IdentityError::invalid("registration timestamp is required"));
+    }
+    db.with_conn(|conn| Ok(reconcile_unknown_in(conn, meeting_id, at)))?
+}
+
+fn reconcile_unknown_in(
+    conn: &mut Connection,
+    meeting_id: &str,
+    at: &str,
+) -> IdentityResult<usize> {
+    if MeetingsRepo::get(conn, meeting_id)?.is_none() {
+        return Err(IdentityError::MeetingNotFound);
+    }
+
+    let tx = conn.transaction().map_err(DbError::from)?;
+    let settings = SettingsRepo::identity_settings(&tx)?;
+    let mut profiles = VoiceProfilesRepo::list_all(&tx)?;
+    let Some(active_model) = SettingsRepo::active_model(&tx)? else {
+        return Ok(0);
+    };
+    let clusters = MeetingSpeakersRepo::list_by_meeting(&tx, meeting_id)?;
+    let mut changed = 0;
+    for cluster in clusters {
+        if cluster.status != SpeakerStatus::Unknown
+            || cluster.local_label == UNKNOWN_LABEL
+            || cluster.speech_ms < settings.min_speech_profile_ms
+            || cluster.quality < settings.quality_profile_min
+        {
+            continue;
+        }
+        let Ok(dim) = usize::try_from(cluster.dim) else {
+            continue;
+        };
+        let result = match_cluster(&cluster, &profiles, &settings, &active_model)?;
+        match result.decision {
+            MatchDecision::Auto => {
+                apply_auto(&tx, &cluster, &result, at)?;
+                changed += 1;
+            }
+            MatchDecision::New => {
+                let source = Cluster {
+                    local_label: cluster.local_label.clone(),
+                    turns: cluster.turns.clone(),
+                    exclusive_turns: cluster.exclusive_turns.clone(),
+                    active_turns: cluster.active_turns.clone(),
+                    speech_ms: cluster.speech_ms,
+                    embedding: cluster.embedding.clone(),
+                    dim,
+                    quality: cluster.quality,
+                    samples: cluster.samples,
+                };
+                if let Some(profile) = apply_new(&tx, &cluster, &source, &result, at)? {
+                    profiles.push(profile);
+                }
+                changed += 1;
+            }
+            MatchDecision::NeedsReview => {
+                apply_review(&tx, &cluster, &result, at)?;
+                changed += 1;
+            }
+            MatchDecision::Unknown => {}
+        }
+    }
+    tx.commit().map_err(DbError::from)?;
+    Ok(changed)
 }
 
 fn apply_new(

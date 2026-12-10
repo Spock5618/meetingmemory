@@ -215,6 +215,8 @@ pub fn cluster_spans(
         clusters.push(Cluster {
             local_label,
             turns: entry.turns,
+            exclusive_turns: Vec::new(),
+            active_turns: Vec::new(),
             speech_ms: entry.speech_ms,
             embedding: entry.embedding,
             dim,
@@ -226,6 +228,8 @@ pub fn cluster_spans(
         clusters.push(Cluster {
             local_label: UNKNOWN_LABEL.to_string(),
             turns: entry.turns,
+            exclusive_turns: Vec::new(),
+            active_turns: Vec::new(),
             speech_ms: entry.speech_ms,
             embedding: entry.embedding,
             dim,
@@ -256,7 +260,137 @@ pub fn cluster_spans(
             .then(left.local_label.cmp(&right.local_label))
     });
 
+    mark_short_windows(&mut clusters, audio, embedder, config)?;
+
     Ok((turns, clusters))
+}
+
+/// Fill `exclusive_turns` and `active_turns` from short windows (UX-003).
+///
+/// Each window is embedded once and compared with every known centroid. The
+/// best centroid marks the window as active; a close runner-up above the same
+/// score threshold marks both clusters as active, which is how overlap is
+/// detected. Only a confident lead makes the window exclusive to one cluster.
+/// `SPK_UNKNOWN` has no centroid and therefore no short-window attribution.
+pub(crate) fn mark_short_windows(
+    clusters: &mut [Cluster],
+    audio: &WavAudio,
+    embedder: &mut dyn Embedder,
+    config: &DiarizeConfig,
+) -> DiarizeResult<()> {
+    let known: Vec<(usize, Vec<f32>)> = clusters
+        .iter()
+        .enumerate()
+        .filter(|(_, cluster)| {
+            cluster.local_label != UNKNOWN_LABEL
+                && !cluster.embedding.is_empty()
+                && cluster.embedding.iter().any(|value| *value != 0.0)
+        })
+        .map(|(index, cluster)| (index, cluster.embedding.clone()))
+        .collect();
+    if known.is_empty() {
+        return Ok(());
+    }
+
+    let mut windows: Vec<TimeRange> = Vec::new();
+    for cluster in clusters.iter().filter(|cluster| {
+        cluster.local_label != UNKNOWN_LABEL
+            && !cluster.embedding.is_empty()
+            && cluster.embedding.iter().any(|value| *value != 0.0)
+    }) {
+        windows.extend(short_windows(&cluster.turns, config));
+    }
+    windows.sort_by_key(|window| (window.start_ms, window.end_ms));
+    windows.dedup();
+
+    let mut exclusive: BTreeMap<usize, Vec<TimeRange>> = BTreeMap::new();
+    let mut active: BTreeMap<usize, Vec<TimeRange>> = BTreeMap::new();
+
+    for window in windows {
+        let start = ms_to_samples(window.start_ms);
+        let end = ms_to_samples(window.end_ms);
+        if end <= start || end > audio.samples.len() {
+            continue;
+        }
+        let samples = audio.samples_f32(start, end);
+        let embedding = embedder.embed(&samples)?;
+
+        let mut best: Option<(usize, f32)> = None;
+        let mut second: Option<(usize, f32)> = None;
+        for (index, centroid) in &known {
+            let score = cosine(&embedding, centroid);
+            match best {
+                None => best = Some((*index, score)),
+                Some((_, best_score)) if score > best_score => {
+                    second = best;
+                    best = Some((*index, score));
+                }
+                _ => {
+                    if second.is_none_or(|(_, second_score)| score > second_score) {
+                        second = Some((*index, score));
+                    }
+                }
+            }
+        }
+
+        let Some((best_index, best_score)) = best else {
+            continue;
+        };
+        if best_score < config.clean_min_score {
+            continue;
+        }
+        active.entry(best_index).or_default().push(window);
+
+        if let Some((second_index, second_score)) = second
+            && second_score >= config.clean_min_score
+        {
+            let margin = best_score - second_score;
+            if margin < config.overlap_margin {
+                active.entry(second_index).or_default().push(window);
+            }
+            if margin >= config.clean_margin {
+                exclusive.entry(best_index).or_default().push(window);
+            }
+        } else {
+            exclusive.entry(best_index).or_default().push(window);
+        }
+    }
+
+    for (index, ranges) in exclusive {
+        clusters[index].exclusive_turns = merge_ranges(ranges);
+    }
+    for (index, ranges) in active {
+        clusters[index].active_turns = merge_ranges(ranges);
+    }
+    Ok(())
+}
+
+fn short_windows(turns: &[TimeRange], config: &DiarizeConfig) -> Vec<TimeRange> {
+    let edge = config.clean_edge_ms.max(0);
+    let min_ms = config.clean_min_ms;
+    let mut windows = Vec::new();
+    for turn in turns {
+        let start_limit = turn.start_ms.saturating_add(edge);
+        let end_limit = turn.end_ms.saturating_sub(edge);
+        if end_limit - start_limit < min_ms {
+            continue;
+        }
+        let mut start = start_limit;
+        loop {
+            let end = (start + config.clean_window_ms).min(end_limit);
+            if end - start >= min_ms {
+                windows.push(TimeRange {
+                    start_ms: start,
+                    end_ms: end,
+                });
+            }
+            if end >= end_limit {
+                break;
+            }
+            start += config.clean_hop_ms;
+        }
+    }
+    windows
 }
 
 fn span_samples<'a>(audio: &'a WavAudio, span: &SegmentSpan) -> Option<&'a [i16]> {

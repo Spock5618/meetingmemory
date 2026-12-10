@@ -181,6 +181,8 @@ mod tests {
                 model_version: "1".to_string(),
                 quality: 0.9,
                 created_at: AT.to_string(),
+                exclusive_turns: Vec::new(),
+                active_turns: Vec::new(),
             },
         )
         .expect("cluster");

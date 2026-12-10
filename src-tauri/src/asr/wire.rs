@@ -111,6 +111,7 @@ fn convert_word(raw: &WireWord) -> Option<Word> {
         confidence: raw
             .probability
             .filter(|value| value.is_finite() && (0.0..=1.0).contains(value)),
+        speakers: Vec::new(),
     })
 }
 

@@ -326,3 +326,15 @@ impl From<ExportError> for UiError {
         Self::from_export(error)
     }
 }
+
+impl From<crate::identity::IdentityError> for UiError {
+    fn from(error: crate::identity::IdentityError) -> Self {
+        Self::from_identity(error)
+    }
+}
+
+impl From<crate::align::AlignError> for UiError {
+    fn from(_: crate::align::AlignError) -> Self {
+        Self::internal()
+    }
+}

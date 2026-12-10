@@ -145,6 +145,8 @@ fn fixture(audio_present: bool) -> Fixture {
                     model_version: old_model().version,
                     quality: 0.9,
                     created_at: AT.to_string(),
+                    exclusive_turns: Vec::new(),
+                    active_turns: Vec::new(),
                 },
             )?;
             HistoryRepo::append(
@@ -175,7 +177,9 @@ fn fixture(audio_present: bool) -> Fixture {
                         start_ms: 0,
                         end_ms: 500,
                         confidence: None,
+                        speakers: Vec::new(),
                     }],
+                    speakers: Vec::new(),
                 }],
             )?;
             Ok((profile.id, cluster.id))

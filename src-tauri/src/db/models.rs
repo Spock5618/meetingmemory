@@ -183,6 +183,15 @@ pub struct MeetingSpeaker {
     pub meeting_id: String,
     pub local_label: String,
     pub turns: Vec<TimeRange>,
+    /// Ranges where short-window embeddings say only this cluster's voice is
+    /// present. Empty for meetings processed before UX-003; consumers then fall
+    /// back to streamed turns.
+    #[serde(default)]
+    pub exclusive_turns: Vec<TimeRange>,
+    /// Ranges where this cluster is the best or second-best match for a short
+    /// window. Used to attribute words and to detect overlap.
+    #[serde(default)]
+    pub active_turns: Vec<TimeRange>,
     pub speech_ms: i64,
     pub samples: i64,
     pub embedding: Vec<f32>,
@@ -210,6 +219,8 @@ impl std::fmt::Debug for MeetingSpeaker {
             .field("meeting_id", &self.meeting_id)
             .field("local_label", &self.local_label)
             .field("turns", &self.turns)
+            .field("exclusive_turns", &self.exclusive_turns)
+            .field("active_turns", &self.active_turns)
             .field("speech_ms", &self.speech_ms)
             .field("samples", &self.samples)
             .field("embedding", &format_args!("[redacted; dim={}]", self.dim))
@@ -259,6 +270,21 @@ pub struct Segment {
     pub local_label: String,
     pub text: String,
     pub words: Vec<Word>,
+    /// Active speakers of the segment. For segments with words this mirrors
+    /// the union of word attribution; for provider segments without words it
+    /// is the only attribution. Empty on pre-UX-003 rows.
+    #[serde(default)]
+    pub speakers: Vec<WordSpeaker>,
+}
+
+/// One speaker attributed to a timed unit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WordSpeaker {
+    pub local_label: String,
+    /// Cosine similarity with the matched voice profile. `None` when the
+    /// cluster has no scored profile (e.g. a new person).
+    #[serde(default)]
+    pub similarity: Option<f64>,
 }
 
 /// A single timestamped word from an ASR response.
@@ -269,6 +295,9 @@ pub struct Word {
     pub end_ms: i64,
     #[serde(default)]
     pub confidence: Option<f64>,
+    /// Additive attribution from UX-003. Old rows decode to an empty list.
+    #[serde(default)]
+    pub speakers: Vec<WordSpeaker>,
 }
 
 /// A background processing job. The queue loop is implemented later.
@@ -354,7 +383,7 @@ impl Default for IdentitySettings {
             margin_auto: 0.10,
             score_review: 0.70,
             min_speech_auto_ms: 120_000,
-            min_speech_profile_ms: 30_000,
+            min_speech_profile_ms: 10_000,
             min_speech_match_ms: 10_000,
             quality_profile_min: 0.55,
             quality_auto_min: 0.60,

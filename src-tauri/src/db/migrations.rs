@@ -7,6 +7,8 @@ const INIT_SQL: &str = include_str!("../../migrations/0001_init.sql");
 const SAMPLES_SQL: &str = include_str!("../../migrations/0002_speaker_samples.sql");
 const PROVENANCE_SQL: &str = include_str!("../../migrations/0003_meeting_provenance.sql");
 const NAME_HIDDEN_SQL: &str = include_str!("../../migrations/0004_meeting_person_name_hidden.sql");
+const ATTRIBUTION_SQL: &str = include_str!("../../migrations/0005_speaker_attribution.sql");
+const PROFILE_10S_SQL: &str = include_str!("../../migrations/0006_profile_speech_10s.sql");
 
 /// All schema migrations, embedded in the binary. Never edit an applied
 /// migration; append a new one instead.
@@ -16,6 +18,8 @@ fn migrations() -> Migrations<'static> {
         M::up(SAMPLES_SQL),
         M::up(PROVENANCE_SQL),
         M::up(NAME_HIDDEN_SQL),
+        M::up(ATTRIBUTION_SQL),
+        M::up(PROFILE_10S_SQL),
     ])
 }
 
@@ -38,9 +42,9 @@ mod tests {
     fn migration_is_idempotent() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply(&mut conn).expect("first apply");
-        assert_eq!(schema_version(&conn).expect("version"), 4);
+        assert_eq!(schema_version(&conn).expect("version"), 6);
         apply(&mut conn).expect("second apply");
-        assert_eq!(schema_version(&conn).expect("version"), 4);
+        assert_eq!(schema_version(&conn).expect("version"), 6);
     }
 
     #[test]
@@ -69,7 +73,7 @@ mod tests {
         .expect("v1 cluster");
 
         apply(&mut conn).expect("upgrade");
-        assert_eq!(schema_version(&conn).expect("version"), 4);
+        assert_eq!(schema_version(&conn).expect("version"), 6);
         let samples: i64 = conn
             .query_row(
                 "SELECT samples FROM meeting_speakers WHERE id = 'ms_0001'",
@@ -96,7 +100,7 @@ mod tests {
         .expect("meeting");
 
         apply(&mut conn).expect("upgrade");
-        assert_eq!(schema_version(&conn).expect("version"), 4);
+        assert_eq!(schema_version(&conn).expect("version"), 6);
         let (model, version): (Option<String>, Option<String>) = conn
             .query_row(
                 "SELECT diarization_model, diarization_version
@@ -107,6 +111,97 @@ mod tests {
             .expect("provenance");
         assert!(model.is_none());
         assert!(version.is_none());
+    }
+
+    #[test]
+    fn upgrade_from_v5_lowers_the_shipped_profile_threshold() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        Migrations::new(vec![
+            M::up(INIT_SQL),
+            M::up(SAMPLES_SQL),
+            M::up(PROVENANCE_SQL),
+            M::up(NAME_HIDDEN_SQL),
+            M::up(ATTRIBUTION_SQL),
+        ])
+        .to_latest(&mut conn)
+        .expect("v5");
+        let updated = conn
+            .execute(
+                "UPDATE settings SET value_json = '30000' WHERE key = 'min_speech_profile_ms'",
+                [],
+            )
+            .expect("setting");
+        if updated == 0 {
+            conn.execute(
+                "INSERT INTO settings (key, value_json) VALUES ('min_speech_profile_ms', '30000')",
+                [],
+            )
+            .expect("insert setting");
+        }
+        apply(&mut conn).expect("upgrade");
+        assert_eq!(schema_version(&conn).expect("version"), 6);
+        let value: String = conn
+            .query_row(
+                "SELECT value_json FROM settings WHERE key = 'min_speech_profile_ms'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("value");
+        assert_eq!(value, "10000");
+    }
+
+    #[test]
+    fn upgrade_from_v4_adds_empty_speaker_attribution() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        Migrations::new(vec![
+            M::up(INIT_SQL),
+            M::up(SAMPLES_SQL),
+            M::up(PROVENANCE_SQL),
+            M::up(NAME_HIDDEN_SQL),
+        ])
+        .to_latest(&mut conn)
+        .expect("v4");
+        assert_eq!(schema_version(&conn).expect("version"), 4);
+
+        conn.execute(
+            "INSERT INTO meetings (id, started_at, duration_ms, status)
+             VALUES ('meeting_01', '2026-12-04T00:00:00Z', 1000, 'ready')",
+            [],
+        )
+        .expect("meeting");
+        conn.execute(
+            "INSERT INTO meeting_speakers
+                (id, meeting_id, local_label, turns_json, speech_ms, embedding, dim, model,
+                 model_version, quality, status, created_at)
+             VALUES ('ms_0001', 'meeting_01', 'SPK_00', '[{\"start_ms\":0,\"end_ms\":1000}]',
+                     1000, x'0000803f00000000', 2, 'synthetic', '1', 0.9, 'unknown',
+                     '2026-12-04T00:00:00Z')",
+            [],
+        )
+        .expect("cluster");
+        conn.execute(
+            "INSERT INTO segments (meeting_id, start_ms, end_ms, local_label, text, words_json)
+             VALUES ('meeting_01', 0, 1000, 'SPK_00', 'Synthetic', '[]')",
+            [],
+        )
+        .expect("segment");
+
+        apply(&mut conn).expect("upgrade");
+        assert_eq!(schema_version(&conn).expect("version"), 6);
+        let (exclusive, active): (String, String) = conn
+            .query_row(
+                "SELECT exclusive_turns_json, active_turns_json
+                 FROM meeting_speakers WHERE id = 'ms_0001'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .expect("attribution columns");
+        assert_eq!(exclusive, "[]");
+        assert_eq!(active, "[]");
+        let speakers: String = conn
+            .query_row("SELECT speakers_json FROM segments", [], |row| row.get(0))
+            .expect("segment speakers");
+        assert_eq!(speakers, "[]");
     }
 
     #[test]
@@ -145,7 +240,7 @@ mod tests {
         .expect("cluster");
 
         apply(&mut conn).expect("upgrade");
-        assert_eq!(schema_version(&conn).expect("version"), 4);
+        assert_eq!(schema_version(&conn).expect("version"), 6);
 
         let hidden: i64 = conn
             .query_row(

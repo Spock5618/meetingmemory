@@ -31,6 +31,7 @@ impl PipelineExecutor for FakeExecutor {
                 start_ms: 100,
                 end_ms: 500,
                 confidence: None,
+                speakers: Vec::new(),
             }],
             segments: Vec::new(),
             provider: "synthetic-asr".to_string(),
@@ -58,6 +59,8 @@ impl PipelineExecutor for FakeExecutor {
                 dim: 2,
                 quality: 0.9,
                 samples: 1,
+                exclusive_turns: Vec::new(),
+                active_turns: Vec::new(),
             }],
             model: DiarizationModel {
                 segmentation_model: "synthetic-segmentation".to_string(),

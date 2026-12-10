@@ -109,6 +109,8 @@ fn cluster() -> NewMeetingSpeaker {
         model_version: "1".to_string(),
         quality: 0.9,
         created_at: AT.to_string(),
+        exclusive_turns: Vec::new(),
+        active_turns: Vec::new(),
     }
 }
 
@@ -123,7 +125,9 @@ fn segment() -> NewSegment {
             start_ms: 0,
             end_ms: 500,
             confidence: None,
+            speakers: Vec::new(),
         }],
+        speakers: Vec::new(),
     }
 }
 
