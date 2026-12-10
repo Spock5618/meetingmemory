@@ -44,6 +44,7 @@ use crate::settings::{
     self, AppSettings, AsrMode, AsrSettingsInput, EnvSettings, IdentitySettingsInput, SecretStore,
     models as model_catalog,
 };
+use crate::voices;
 
 use super::dto::{
     AddSpeakerProfileResult, AsrModelOptionView, AsrModelsView, AsrProbeInput, AsrSettingsView,
@@ -54,7 +55,7 @@ use super::dto::{
     PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
     PersonView, ProfileAddStatus, ProfileEligibility, ReprocessResult, RetentionApplyReport,
     RetentionPreview, RetentionSettingsView, RuntimeStatus, SegmentView, SettingsView, SpeakerView,
-    TimeRangeInput, TurnView, VoiceProfileView,
+    TimeRangeInput, TurnView, VoiceExampleView, VoiceExamplesView, VoiceProfileView,
 };
 use super::error::{UiError, UiErrorCode};
 
@@ -135,6 +136,7 @@ pub fn mark_speaker_unknown(
 /// Merge two or more clusters of one meeting and return the refreshed card.
 pub fn merge_speakers(
     db: &Database,
+    audio: &AudioImporter,
     meeting_id: &str,
     local_labels: &[String],
     now: &str,
@@ -142,6 +144,7 @@ pub fn merge_speakers(
     ensure_valid_id(meeting_id)?;
     let outcome = clusters::merge_clusters(db, meeting_id, local_labels, now)
         .map_err(UiError::from_identity)?;
+    prune_voice_examples(db, audio, meeting_id);
     let detail = meeting_detail(db, meeting_id)?;
     Ok(ClusterEditResult {
         detail,
@@ -209,6 +212,7 @@ pub fn split_speaker(
 
     let outcome =
         clusters::apply_split(db, &plan, &embeddings, now).map_err(UiError::from_identity)?;
+    prune_voice_examples(db, audio, meeting_id);
     let detail = meeting_detail(db, meeting_id)?;
     Ok(ClusterEditResult {
         detail,
@@ -219,13 +223,22 @@ pub fn split_speaker(
 /// Detach a cluster from its person and profile without touching either.
 pub fn unmatch_speaker(
     db: &Database,
+    audio: &AudioImporter,
     meeting_id: &str,
     local_label: &str,
     now: &str,
 ) -> Result<MeetingDetail, UiError> {
     ensure_valid_id(meeting_id)?;
     clusters::unmatch_cluster(db, meeting_id, local_label, now).map_err(UiError::from_identity)?;
+    prune_voice_examples(db, audio, meeting_id);
     meeting_detail(db, meeting_id)
+}
+
+/// Best-effort removal of examples tied to superseded or relinked clusters.
+fn prune_voice_examples(db: &Database, audio: &AudioImporter, meeting_id: &str) {
+    if let Err(error) = voices::prune_meeting_clusters(db, audio.app_data_dir(), meeting_id) {
+        eprintln!("voice examples prune skipped: {}", error.code());
+    }
 }
 
 /// Search compatible people for manual assignment.
@@ -281,6 +294,88 @@ pub fn get_person(db: &Database, person_id: &str) -> Result<PersonDetail, UiErro
         .map_err(UiError::from)
 }
 
+/// Stored voice examples of a person, without lazy creation.
+pub fn list_voice_examples(
+    db: &Database,
+    audio: &AudioImporter,
+    person_id: &str,
+) -> Result<VoiceExamplesView, UiError> {
+    build_voice_examples(db, audio.app_data_dir(), person_id)
+}
+
+/// Fill missing quality categories from meetings whose audio still exists.
+pub fn ensure_voice_examples(
+    db: &Database,
+    audio: &AudioImporter,
+    person_id: &str,
+    now: &str,
+) -> Result<VoiceExamplesView, UiError> {
+    voices::ensure_for_person(db, audio.app_data_dir(), person_id, now).map_err(voice_error)?;
+    build_voice_examples(db, audio.app_data_dir(), person_id)
+}
+
+/// Safe path of one example WAV for `convertFileSrc`.
+pub fn voice_example_source(
+    audio: &AudioImporter,
+    person_id: &str,
+    example_id: &str,
+) -> Result<Option<String>, UiError> {
+    let path =
+        voices::example_source(audio.app_data_dir(), person_id, example_id).map_err(voice_error)?;
+    Ok(path.and_then(|path| path.to_str().map(str::to_string)))
+}
+
+fn build_voice_examples(
+    db: &Database,
+    voices_dir: &Path,
+    person_id: &str,
+) -> Result<VoiceExamplesView, UiError> {
+    voices::validate_person_id(person_id).map_err(voice_error)?;
+    let manifest = voices::load_manifest(voices_dir, person_id).unwrap_or_default();
+    let person = db
+        .with_conn(|conn| PeopleRepo::get(conn, person_id))?
+        .ok_or_else(|| UiError::new(UiErrorCode::PersonNotFound))?;
+
+    let mut examples = Vec::with_capacity(manifest.examples.len());
+    for example in manifest.examples {
+        let audio_available = matches!(
+            voices::example_path(voices_dir, person_id, &example),
+            Ok(Some(_))
+        );
+        let meeting = db.with_conn(|conn| MeetingsRepo::get(conn, &example.source_meeting_id))?;
+        let (title, started_at) = meeting
+            .map(|meeting| (meeting.title, meeting.started_at))
+            .unwrap_or((None, String::new()));
+        examples.push(VoiceExampleView {
+            id: example.id,
+            category: example.category,
+            quality: example.quality,
+            duration_ms: example.duration_ms,
+            source_meeting_id: example.source_meeting_id,
+            source_meeting_title: title,
+            source_meeting_started_at: (!started_at.is_empty()).then_some(started_at),
+            source_profile_id: example.source_profile_id,
+            created_at: example.created_at,
+            audio_available,
+        });
+    }
+
+    Ok(VoiceExamplesView {
+        person_id: person_id.to_string(),
+        name: person.display_name,
+        examples,
+    })
+}
+
+fn voice_error(error: voices::VoiceExamplesError) -> UiError {
+    match error {
+        voices::VoiceExamplesError::InvalidPersonId
+        | voices::VoiceExamplesError::ExampleNotFound => UiError::new(UiErrorCode::PersonNotFound),
+        voices::VoiceExamplesError::Db(_) => UiError::new(UiErrorCode::DatabaseError),
+        _ => UiError::new(UiErrorCode::InternalError),
+    }
+}
+
 /// Update the editable person fields and return the refreshed card.
 pub fn update_person(
     db: &Database,
@@ -305,12 +400,18 @@ pub fn update_person(
 /// Merge the source person into the target and return the target card.
 pub fn merge_people(
     db: &Database,
+    audio: &AudioImporter,
     source_person_id: &str,
     target_person_id: &str,
     now: &str,
 ) -> Result<MergePeopleResult, UiError> {
     let summary = people_directory::merge_people(db, source_person_id, target_person_id, now)
         .map_err(UiError::from_identity)?;
+    if let Err(error) =
+        voices::merge_people_dirs(audio.app_data_dir(), source_person_id, target_person_id)
+    {
+        eprintln!("voice examples merge skipped: {}", error.code());
+    }
     let person = get_person(db, target_person_id)?;
     Ok(MergePeopleResult {
         person,
@@ -321,11 +422,19 @@ pub fn merge_people(
     })
 }
 
-/// Delete a person: profiles are removed and clusters are depersonalized.
-pub fn delete_person(db: &Database, person_id: &str, now: &str) -> Result<(), UiError> {
-    people_directory::delete_person(db, person_id, now)
-        .map(|_| ())
-        .map_err(UiError::from_identity)
+/// Delete a person: profiles are removed, clusters are depersonalized and the
+/// person's voice-example directory is deleted.
+pub fn delete_person(
+    db: &Database,
+    audio: &AudioImporter,
+    person_id: &str,
+    now: &str,
+) -> Result<(), UiError> {
+    people_directory::delete_person(db, person_id, now).map_err(UiError::from_identity)?;
+    if let Err(error) = voices::remove_person_dir(audio.app_data_dir(), person_id) {
+        eprintln!("voice examples delete skipped: {}", error.code());
+    }
+    Ok(())
 }
 
 /// Record the linked cluster as an additional profile and return the card.
@@ -386,6 +495,7 @@ fn build_person_detail(
         let name_hidden = NameVisibilityRepo::is_hidden(conn, &appearance.meeting.id, &person_id)?;
         let audio_available = appearance.meeting.audio_path.is_some();
         let segments = SegmentsRepo::list_by_meeting(conn, &appearance.meeting.id)?;
+        let all_clusters = MeetingSpeakersRepo::list_by_meeting(conn, &appearance.meeting.id)?;
         let clusters = appearance
             .clusters
             .into_iter()
@@ -394,7 +504,7 @@ fn build_person_detail(
                 status: cluster.status,
                 speech_ms: cluster.speech_ms,
                 confidence: cluster.confidence,
-                clips: clips_for_cluster(&segments, &cluster),
+                clips: clips_for_cluster(&segments, &cluster, &all_clusters),
             })
             .collect();
         meetings.push(PersonMeetingView {
@@ -425,17 +535,27 @@ fn build_person_detail(
 const CLIP_MAX_MS: i64 = 8_000;
 const CLIPS_PER_CLUSTER: usize = 3;
 
-/// Up to three playable segments of a cluster, longest text first. When the
-/// cluster has no transcribed segments, its longest turn is returned without
-/// text so the user can still listen.
+/// Up to three playable segments of a cluster, longest text first. Segments
+/// that overlap a turn of another live cluster are skipped: a fragment with two
+/// voices is worse than no fragment. When the cluster has no transcribed
+/// segments, its longest turn is returned without text so the user can still
+/// listen.
 fn clips_for_cluster(
     segments: &[crate::db::models::Segment],
     cluster: &MeetingSpeaker,
+    all_clusters: &[MeetingSpeaker],
 ) -> Vec<ClipView> {
     let mut candidates: Vec<&crate::db::models::Segment> = segments
         .iter()
         .filter(|segment| {
-            segment.local_label == cluster.local_label && !segment.text.trim().is_empty()
+            segment.local_label == cluster.local_label
+                && !segment.text.trim().is_empty()
+                && !overlaps_other_cluster(
+                    segment.start_ms,
+                    segment.end_ms,
+                    &cluster.local_label,
+                    all_clusters,
+                )
         })
         .collect();
     candidates.sort_by(|left, right| {
@@ -466,13 +586,24 @@ fn clips_for_cluster(
     }
 
     if clips.is_empty()
-        && let Some(turn) = cluster.turns.iter().max_by(|left, right| {
-            let left_len = left.end_ms - left.start_ms;
-            let right_len = right.end_ms - right.start_ms;
-            left_len
-                .cmp(&right_len)
-                .then_with(|| right.start_ms.cmp(&left.start_ms))
-        })
+        && let Some(turn) = cluster
+            .turns
+            .iter()
+            .filter(|turn| {
+                !overlaps_other_cluster(
+                    turn.start_ms,
+                    turn.end_ms,
+                    &cluster.local_label,
+                    all_clusters,
+                )
+            })
+            .max_by(|left, right| {
+                let left_len = left.end_ms - left.start_ms;
+                let right_len = right.end_ms - right.start_ms;
+                left_len
+                    .cmp(&right_len)
+                    .then_with(|| right.start_ms.cmp(&left.start_ms))
+            })
     {
         clips.push(ClipView {
             start_ms: turn.start_ms,
@@ -483,6 +614,24 @@ fn clips_for_cluster(
 
     clips.sort_by_key(|clip| clip.start_ms);
     clips
+}
+
+/// Whether a range of one cluster intersects any turn of another live cluster.
+/// Superseded rows are history and must not block playback.
+fn overlaps_other_cluster(
+    start_ms: i64,
+    end_ms: i64,
+    local_label: &str,
+    all_clusters: &[MeetingSpeaker],
+) -> bool {
+    all_clusters.iter().any(|other| {
+        other.local_label != local_label
+            && other.status != crate::db::models::SpeakerStatus::Superseded
+            && other
+                .turns
+                .iter()
+                .any(|turn| turn.start_ms < end_ms && start_ms < turn.end_ms)
+    })
 }
 
 fn build_meeting_detail(
@@ -918,7 +1067,7 @@ pub fn delete_meeting(
     }
 
     let result = runtime
-        .try_with_pipeline_write(|| -> Result<DeleteMeetingResult, UiError> {
+        .try_with_pipeline_write(|| -> Result<(DeleteMeetingResult, Vec<String>), UiError> {
             let meeting = db.with_conn(|conn| MeetingsRepo::get(conn, meeting_id))?;
             if meeting.is_none() {
                 return Err(UiError::new(UiErrorCode::MeetingNotFound));
@@ -928,17 +1077,19 @@ pub fn delete_meeting(
                 return Err(UiError::new(UiErrorCode::JobInProgress));
             }
 
-            let summary = db.with_conn(|conn| {
+            let (summary, deleted_people) = db.with_conn(|conn| {
                 let tx = conn.transaction()?;
                 let plan = deletion_plan(&tx, meeting_id)?;
                 MeetingSpeakersRepo::delete_by_meeting(&tx, meeting_id)?;
                 SegmentsRepo::delete_by_meeting(&tx, meeting_id)?;
                 JobsRepo::delete_by_meeting(&tx, meeting_id)?;
+                let mut deleted_people = Vec::new();
                 let (profiles_deleted, people_deleted) = if delete_speakers {
                     let profiles_deleted = VoiceProfilesRepo::delete_many(&tx, &plan.profile_ids)?;
                     for person in &plan.people_deletable {
                         PeopleRepo::soft_delete(&tx, &person.person_id, now)?;
                         NameVisibilityRepo::delete_by_person(&tx, &person.person_id)?;
+                        deleted_people.push(person.person_id.clone());
                         HistoryRepo::append(
                             &tx,
                             &SpeakerLinkEventDraft {
@@ -965,18 +1116,29 @@ pub fn delete_meeting(
                 };
                 MeetingsRepo::delete(&tx, meeting_id)?;
                 tx.commit()?;
-                Ok(DeleteMeetingResult {
-                    profiles_deleted,
-                    people_deleted,
-                    profiles_kept_shared: plan.profiles_kept_shared,
-                    profiles_kept_by_choice,
-                    audio_removed: false,
-                })
+                Ok((
+                    DeleteMeetingResult {
+                        profiles_deleted,
+                        people_deleted,
+                        profiles_kept_shared: plan.profiles_kept_shared,
+                        profiles_kept_by_choice,
+                        audio_removed: false,
+                    },
+                    deleted_people,
+                ))
             })?;
-            Ok(summary)
+            Ok((summary, deleted_people))
         })
         .ok_or_else(|| pipeline_busy(runtime))?;
-    let summary = result?;
+    let (summary, deleted_people) = result?;
+
+    // Examples belong to the deleted people, not to the meeting: only a
+    // deleted person takes their examples with them.
+    for person_id in deleted_people {
+        if let Err(error) = voices::remove_person_dir(audio.app_data_dir(), &person_id) {
+            eprintln!("voice examples delete skipped: {}", error.code());
+        }
+    }
 
     let audio_removed = matches!(
         retention::remove_audio_file(&audio.audio_dir(), meeting_id),

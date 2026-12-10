@@ -5,6 +5,7 @@ import type {
   PersonDetail,
   PersonListItem,
   PersonUpdateInput,
+  VoiceExamplesView,
 } from "./types";
 
 export function listPeople(query: string | null): Promise<PersonListItem[]> {
@@ -13,6 +14,25 @@ export function listPeople(query: string | null): Promise<PersonListItem[]> {
 
 export function getPerson(personId: string): Promise<PersonDetail> {
   return invoke<PersonDetail>("get_person", { personId });
+}
+
+export function listVoiceExamples(
+  personId: string,
+): Promise<VoiceExamplesView> {
+  return invoke<VoiceExamplesView>("list_voice_examples", { personId });
+}
+
+export function ensureVoiceExamples(
+  personId: string,
+): Promise<VoiceExamplesView> {
+  return invoke<VoiceExamplesView>("ensure_voice_examples", { personId });
+}
+
+export function voiceExampleSource(
+  personId: string,
+  exampleId: string,
+): Promise<string | null> {
+  return invoke<string | null>("voice_example_source", { personId, exampleId });
 }
 
 export function updatePerson(

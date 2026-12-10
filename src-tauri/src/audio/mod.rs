@@ -145,6 +145,12 @@ impl AudioImporter {
         self.base_dir.join("audio")
     }
 
+    /// Application data root. Voice examples live in `voices/` under it, but
+    /// retention never scans or deletes that directory.
+    pub fn app_data_dir(&self) -> &Path {
+        &self.base_dir
+    }
+
     /// Probe the source, normalize it to mono/16 kHz PCM WAV, verify the
     /// output, and move it into place atomically.
     pub fn import(&self, source: &Path, meeting_id: &str) -> AudioResult<ImportedAudio> {

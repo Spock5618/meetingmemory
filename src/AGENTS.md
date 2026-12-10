@@ -24,7 +24,7 @@
 - В UI не должны попадать: абсолютные пути, `audio_path`, эмбеддинги, SQL,
   URL ASR, ключи, release notes как HTML, сырой JSON updater.
 - Аудио воспроизводится только через `convertFileSrc` и разрешённый asset
-  scope `$APPDATA/audio/**`.
+  scope `$APPDATA/audio/**`; примеры голоса — через `$APPDATA/voices/**`.
 - Новые команды и DTO — см. `docs/commands.md`; команду сначала добавляют в
   Rust и регистрируют в `invoke_handler`, потом обёртку в `api.ts`.
 

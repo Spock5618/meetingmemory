@@ -129,13 +129,17 @@ real meeting data, names, or audio are shown in the repository.*
   **Rust queue** persists pipeline jobs with progress, retries, and restart
   recovery. The **Rust retention module** deletes expired normalized WAVs
   from the app-data `audio/` directory (7-day default, `0` disables) and
-  clears `audio_path` without touching transcripts or embeddings. The **Rust
+  clears `audio_path` without touching transcripts or embeddings. **Voice
+  examples** are separate: up to three clean 3–8 s WAVs per person live in
+  `voices/<spk_XXXX>/` with a versioned JSON manifest, survive audio and
+  meeting deletion, and are removed with the person. The **Rust
   export module** builds `transcript.json` v1 and renders deterministic
   Markdown from the same snapshot, writing both files only to a user-selected
   folder. TASK-015 added a **Tauri command layer** with safe camelCase DTOs and
   stable error codes, a single **background worker thread** that drains the
   queue, the `tauri-plugin-dialog` file picker, `uuid`-based meeting IDs, and
-  the Tauri **asset protocol** scoped to `$APPDATA/audio/**` for playback.
+  the Tauri **asset protocol** scoped to `$APPDATA/audio/**` and
+  `$APPDATA/voices/**` for playback.
 - Everything is designed to run locally; there are no cloud dependencies in
   the core. The database and normalized audio are created in the platform
   app-data directory and are never committed or exported.
@@ -387,6 +391,12 @@ diarizations; real runs need a configured ASR endpoint and ONNX models.
   voice”) when the model, speech, quality, and score gates pass. Repeating the
   command is idempotent; the weakest profile is archived when the limit is
   exceeded.
+- The card lists up to three clean **voice examples** — one per “clear”,
+  “good” and “poor” quality bucket — with play/pause, duration, the cluster
+  quality as a weight, the presumed person and the source meeting. Examples
+  are sliced from non-overlapping speech during processing, backfilled lazily
+  for older meetings that still have audio, stored in `voices/<spk_XXXX>/`,
+  and removed only with the person.
 
 ### Cluster edits
 

@@ -5,7 +5,7 @@
 //! (registration, alignment, persistence) is deterministic SQLite work. Tests
 //! use a synthetic executor; the application can use `LocalPipeline`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::align::{align_transcription, persist_alignment};
 use crate::asr::{Transcriber, Transcription};
@@ -16,6 +16,7 @@ use crate::db::models::{Job, Meeting};
 use crate::db::settings::SettingsRepo;
 use crate::diarize::{Diarization, Diarizer, Turn, apply_speech_gate};
 use crate::identity::{RegistrationSummary, register_diarization};
+use crate::voices;
 
 use super::error::PipelineError;
 use super::{PipelineStage, stage};
@@ -35,6 +36,12 @@ pub trait PipelineExecutor {
     fn transcribe(&self, meeting: &Meeting, audio: &Path) -> Result<Transcription, PipelineError>;
 
     fn diarize(&self, meeting: &Meeting, audio: &Path) -> Result<Diarization, PipelineError>;
+
+    /// Root that holds `voices/<person_id>/`. `None` disables voice examples,
+    /// as in the pipeline unit tests.
+    fn voices_dir(&self) -> Option<&Path> {
+        None
+    }
 }
 
 /// Real executor backed by the configured ASR adapter and local ONNX diarizer.
@@ -44,11 +51,23 @@ pub trait PipelineExecutor {
 pub struct LocalPipeline<'a> {
     asr: Option<&'a dyn Transcriber>,
     diarizer: Option<&'a Diarizer>,
+    voices_dir: Option<PathBuf>,
 }
 
 impl<'a> LocalPipeline<'a> {
     pub fn new(asr: Option<&'a dyn Transcriber>, diarizer: Option<&'a Diarizer>) -> Self {
-        Self { asr, diarizer }
+        Self {
+            asr,
+            diarizer,
+            voices_dir: None,
+        }
+    }
+
+    /// Point the pipeline at the app-data `voices/` root. Examples are created
+    /// after alignment and before the meeting becomes `ready`.
+    pub fn with_voices_dir(mut self, dir: impl Into<PathBuf>) -> Self {
+        self.voices_dir = Some(dir.into());
+        self
     }
 }
 
@@ -63,6 +82,10 @@ impl PipelineExecutor for LocalPipeline<'_> {
     fn diarize(&self, _meeting: &Meeting, audio: &Path) -> Result<Diarization, PipelineError> {
         let diarizer = self.diarizer.ok_or(PipelineError::DiarizerNotConfigured)?;
         diarizer.diarize(audio).map_err(PipelineError::from)
+    }
+
+    fn voices_dir(&self) -> Option<&Path> {
+        self.voices_dir.as_deref()
     }
 }
 
@@ -140,6 +163,15 @@ pub(crate) fn execute(
     };
     let alignment = align_transcription(&transcription, &effective)?;
     let segments = persist_alignment(db, meeting_id, &alignment)?;
+
+    // Best-effort: examples must exist before `ready` (and before retention may
+    // remove the full audio in `after_processing`), but a slicing failure must
+    // not fail the transcript.
+    if let Some(voices_dir) = executor.voices_dir()
+        && let Err(error) = voices::create_for_meeting(db, voices_dir, meeting_id, now, audio)
+    {
+        eprintln!("voice examples skipped: {}", error.code());
+    }
 
     Ok(PipelineOutput {
         segments,

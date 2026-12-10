@@ -33,6 +33,13 @@ const AT: &str = "2026-12-05T00:00:00Z";
 const LATER: &str = "2026-12-05T00:00:30Z";
 const MEETING: &str = "meeting_01";
 
+/// Isolated app-data root for tests that only need the `voices/` location.
+fn test_audio() -> (tempfile::TempDir, AudioImporter) {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let importer = AudioImporter::new(directory.path().join("appdata"));
+    (directory, importer)
+}
+
 fn runtime(asr: bool, diarizer: bool) -> RuntimeStatus {
     RuntimeStatus {
         asr_configured: asr,
@@ -1319,7 +1326,8 @@ fn people_directory_commands_return_safe_dtos() {
     .expect_err("invalid alias");
     assert_eq!(error.code, UiErrorCode::InvalidAlias);
 
-    service::delete_person(&db, &person_id, LATER).expect("delete");
+    let (_directory, importer) = test_audio();
+    service::delete_person(&db, &importer, &person_id, LATER).expect("delete");
     assert!(service::list_people(&db, "").expect("list").is_empty());
     assert_eq!(
         service::get_person(&db, &person_id)
@@ -1376,7 +1384,9 @@ fn merge_people_service_returns_the_target_card() {
         })
         .expect("fixture");
 
-    let result = service::merge_people(&db, &source_id, &target_id, LATER).expect("merge");
+    let (_directory, importer) = test_audio();
+    let result =
+        service::merge_people(&db, &importer, &source_id, &target_id, LATER).expect("merge");
     assert_eq!(result.person.person.id, target_id);
     assert_eq!(result.moved_clusters, 1);
     assert_eq!(result.adopted_name.as_deref(), Some("Person A"));
@@ -1391,7 +1401,7 @@ fn merge_people_service_returns_the_target_card() {
         UiErrorCode::PersonUnavailable
     );
     assert_eq!(
-        service::merge_people(&db, &target_id, &target_id, LATER)
+        service::merge_people(&db, &importer, &target_id, &target_id, LATER)
             .expect_err("same")
             .code,
         UiErrorCode::SamePerson
@@ -1620,8 +1630,10 @@ fn merge_speakers_returns_a_safe_detail_and_relabels_segments() {
     })
     .expect("fixture");
 
+    let (_directory, importer) = test_audio();
     let result = service::merge_speakers(
         &db,
+        &importer,
         MEETING,
         &["SPK_00".to_string(), "SPK_01".to_string()],
         LATER,
@@ -1648,6 +1660,7 @@ fn merge_speakers_returns_a_safe_detail_and_relabels_segments() {
 
 #[test]
 fn unmatch_speaker_keeps_the_person_and_profile() {
+    let (_directory, importer) = test_audio();
     let db = Database::open_in_memory().expect("open db");
     create_meeting(&db, new_meeting(MEETING, AT, MeetingStatus::Ready, None));
     db.with_conn(|conn| {
@@ -1709,7 +1722,8 @@ fn unmatch_speaker_keeps_the_person_and_profile() {
     })
     .expect("fixture");
 
-    let detail = service::unmatch_speaker(&db, MEETING, "SPK_00", LATER).expect("unmatch");
+    let detail =
+        service::unmatch_speaker(&db, &importer, MEETING, "SPK_00", LATER).expect("unmatch");
     assert_eq!(detail.speakers[0].status, SpeakerStatus::Rejected);
     assert!(detail.speakers[0].person_id.is_none());
     db.with_conn(|conn| {
@@ -2860,6 +2874,14 @@ fn person_card_lists_playable_clips_and_audio_availability() {
                         text: "   ".to_string(),
                         words: Vec::new(),
                     },
+                    // Overlaps SPK_01 and must never be offered as a clip.
+                    NewSegment {
+                        start_ms: 35_000,
+                        end_ms: 36_000,
+                        local_label: "SPK_00".to_string(),
+                        text: "overlapping synthetic speech".to_string(),
+                        words: Vec::new(),
+                    },
                 ],
             )?;
             Ok(person.id)
@@ -2883,6 +2905,10 @@ fn person_card_lists_playable_clips_and_audio_availability() {
     assert_eq!(first.clips[1].start_ms, 3_000);
     assert_eq!(first.clips[1].end_ms, 11_000);
     assert_eq!(first.clips[2].start_ms, 16_000);
+    assert!(
+        first.clips.iter().all(|clip| clip.start_ms != 35_000),
+        "a clip overlapping another cluster must be filtered"
+    );
 
     let second = &meeting.clusters[1];
     assert_eq!(second.local_label, "SPK_01");
@@ -2965,4 +2991,100 @@ fn update_person_service_applies_name_scope() {
     .expect("all scope");
     assert_eq!(updated.hidden_meetings, 0);
     assert!(!updated.meetings[0].name_hidden);
+}
+
+// ---------------------------------------------------------------------------
+// Voice examples (UX-019 / UX-021)
+// ---------------------------------------------------------------------------
+
+fn write_normalized_wav(path: &Path) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).expect("audio dir");
+    }
+    let spec = hound::WavSpec {
+        channels: 1,
+        sample_rate: 16_000,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
+    };
+    let mut writer = hound::WavWriter::create(path, spec).expect("wav");
+    for index in 0..(20_000 * 16_000 / 1_000) {
+        let value = ((index as f32 * 0.01).sin() * 800.0) as i16;
+        writer.write_sample(value).expect("sample");
+    }
+    writer.finalize().expect("finalize");
+}
+
+#[test]
+fn voice_examples_are_listed_without_paths_and_have_a_safe_source() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let importer = AudioImporter::new(directory.path().join("appdata"));
+    let db = Database::open_in_memory().expect("open db");
+    let audio = importer.audio_dir().join(format!("{MEETING}.wav"));
+    write_normalized_wav(&audio);
+    create_meeting(
+        &db,
+        new_meeting(MEETING, AT, MeetingStatus::Ready, audio.to_str()),
+    );
+
+    let person_id = db
+        .with_conn(|conn| {
+            let person = PeopleRepo::create(
+                conn,
+                &NewPerson {
+                    display_name: Some("Person A".to_string()),
+                    aliases: Vec::new(),
+                    notes: None,
+                    color: None,
+                    created_at: AT.to_string(),
+                },
+            )?;
+            let cluster = MeetingSpeakersRepo::create(
+                conn,
+                &cluster_with_turns(
+                    "SPK_00",
+                    vec![TimeRange {
+                        start_ms: 0,
+                        end_ms: 10_000,
+                    }],
+                    10_000,
+                    0.80,
+                ),
+            )?;
+            confirm_cluster(conn, &cluster.id, &person.id, None);
+            Ok(person.id)
+        })
+        .expect("fixture");
+
+    let view = service::ensure_voice_examples(&db, &importer, &person_id, LATER)
+        .expect("ensure voice examples");
+    assert_eq!(view.person_id, person_id);
+    assert_eq!(view.name.as_deref(), Some("Person A"));
+    assert_eq!(view.examples.len(), 1);
+    let first = &view.examples[0];
+    assert_eq!(
+        first.category,
+        crate::voices::VoiceExampleCategory::Excellent
+    );
+    assert!(first.audio_available);
+    assert!(first.duration_ms >= 3_000);
+    assert_eq!(
+        first.source_meeting_title.as_deref(),
+        Some("Synthetic meeting_01")
+    );
+
+    let serialized = serde_json::to_string(&view).expect("serialize");
+    assert!(!serialized.contains("embedding"));
+    assert!(!serialized.contains("audioPath"));
+    assert!(!serialized.contains("audio_path"));
+    assert!(!serialized.contains("voices/"));
+
+    let source = service::voice_example_source(&importer, &person_id, &first.id)
+        .expect("source")
+        .expect("present");
+    assert!(source.ends_with(".wav"));
+    assert!(Path::new(&source).is_file());
+
+    let listed = service::list_voice_examples(&db, &importer, &person_id).expect("list");
+    assert_eq!(listed.examples, view.examples);
 }

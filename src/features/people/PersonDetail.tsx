@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
@@ -11,6 +11,8 @@ import {
 import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
 import { useAppStore } from "@/stores/useAppStore";
 
+import { AudioSamplePlayer } from "./AudioSamplePlayer";
+import { voiceExampleSource } from "./api";
 import { ApplyNameDialog } from "./ApplyNameDialog";
 import { DeletePersonDialog } from "./DeletePersonDialog";
 import { MergePersonDialog } from "./MergePersonDialog";
@@ -22,16 +24,13 @@ interface PersonDetailProps {
   people: PersonListItem[];
 }
 
-interface ClipEnd {
-  meetingId: string;
-  endMs: number;
-}
-
 export function PersonDetail({ people }: PersonDetailProps) {
   const { t, i18n } = useTranslation();
   const language = i18n.language === "ru" ? "ru" : "en";
   const detail = usePeopleStore((state) => state.detail);
   const detailLoading = usePeopleStore((state) => state.detailLoading);
+  const voiceExamples = usePeopleStore((state) => state.voiceExamples);
+  const examplesLoading = usePeopleStore((state) => state.examplesLoading);
   const busy = usePeopleStore((state) => state.busy);
   const selectedId = usePeopleStore((state) => state.selectedId);
   const updateSelected = usePeopleStore((state) => state.updateSelected);
@@ -45,11 +44,6 @@ export function PersonDetail({ people }: PersonDetailProps) {
   const [pendingInput, setPendingInput] = useState<PersonUpdateInput | null>(
     null,
   );
-  const [audioUrls, setAudioUrls] = useState<Record<string, string | null>>({});
-  const [audioMissing, setAudioMissing] = useState<Record<string, boolean>>({});
-  const [clipEnd, setClipEnd] = useState<ClipEnd | null>(null);
-  const [playing, setPlaying] = useState<string | null>(null);
-  const audioRef = useRef<HTMLAudioElement>(null);
 
   if (detailLoading && !detail) {
     return (
@@ -69,6 +63,7 @@ export function PersonDetail({ people }: PersonDetailProps) {
 
   const { person, profiles, meetings } = detail;
   const displayName = person.name ?? person.id;
+  const examples = voiceExamples?.examples ?? [];
 
   const commit = async (input: PersonUpdateInput) => {
     setPendingInput(null);
@@ -119,61 +114,6 @@ export function PersonDetail({ people }: PersonDetailProps) {
   const openMeeting = (meetingId: string) => {
     useAppStore.getState().setView("meetings");
     void useMeetingsStore.getState().selectMeeting(meetingId);
-  };
-
-  const playClip = async (
-    meetingId: string,
-    startMs: number,
-    endMs: number,
-    key: string,
-  ) => {
-    if (audioMissing[meetingId]) {
-      return;
-    }
-    let url = audioUrls[meetingId];
-    if (url === undefined) {
-      try {
-        const source = await meetingAudioSource(meetingId);
-        url = source ? toAudioUrl(source) : null;
-      } catch {
-        url = null;
-      }
-      setAudioUrls((current) => ({ ...current, [meetingId]: url ?? null }));
-    }
-    if (!url) {
-      setAudioMissing((current) => ({ ...current, [meetingId]: true }));
-      return;
-    }
-    const audio = audioRef.current;
-    if (!audio) {
-      return;
-    }
-    if (audio.src !== url) {
-      audio.src = url;
-    }
-    audio.currentTime = startMs / 1000;
-    setClipEnd({ meetingId, endMs });
-    setPlaying(key);
-    try {
-      const result = audio.play();
-      if (result) {
-        void result.catch(() => setPlaying(null));
-      }
-    } catch {
-      setPlaying(null);
-    }
-  };
-
-  const handleTimeUpdate = () => {
-    const audio = audioRef.current;
-    if (!audio || !clipEnd) {
-      return;
-    }
-    if (audio.currentTime * 1000 >= clipEnd.endMs) {
-      audio.pause();
-      setClipEnd(null);
-      setPlaying(null);
-    }
   };
 
   return (
@@ -259,6 +199,96 @@ export function PersonDetail({ people }: PersonDetailProps) {
           </Button>
         </div>
       ) : null}
+
+      <section className="flex flex-col gap-2">
+        <div className="flex flex-col gap-1">
+          <h3 className="text-lg font-semibold">
+            {t("people.voiceExamples")}
+          </h3>
+          <p className="text-sm text-muted-foreground">
+            {t("people.voiceExamplesHint")}
+          </p>
+        </div>
+        {examplesLoading && examples.length === 0 ? (
+          <p className="text-sm text-muted-foreground" role="status">
+            {t("people.voiceExamplesLoading")}
+          </p>
+        ) : examples.length === 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {t("people.noVoiceExamples")}
+          </p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {examples.map((example) => (
+              <li
+                key={example.id}
+                className="flex flex-col gap-1 rounded-lg border p-3 text-sm"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-medium">
+                    {t(`voiceExampleCategory.${example.category}`)}
+                  </span>
+                  <span className="text-xs text-muted-foreground">
+                    {formatDuration(example.durationMs, t)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-3 text-xs text-muted-foreground">
+                  <span>
+                    {t("people.exampleQuality", {
+                      percent: Math.round(example.quality * 100),
+                    })}
+                  </span>
+                  <span>
+                    {t("people.exampleGuess", { name: displayName })}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="flex flex-wrap gap-2 text-xs text-muted-foreground">
+                    <span>
+                      {t("people.exampleSource", {
+                        source:
+                          example.sourceMeetingTitle ??
+                          example.sourceMeetingId,
+                      })}
+                    </span>
+                    {example.sourceMeetingStartedAt ? (
+                      <span>
+                        {formatDate(
+                          example.sourceMeetingStartedAt,
+                          language,
+                          t,
+                        )}
+                      </span>
+                    ) : null}
+                  </span>
+                  {example.audioAvailable ? (
+                    <AudioSamplePlayer
+                      durationMs={example.durationMs}
+                      disabled={busy}
+                      label={t("people.playExample", {
+                        category: t(
+                          `voiceExampleCategory.${example.category}`,
+                        ),
+                      })}
+                      source={async () => {
+                        const path = await voiceExampleSource(
+                          person.id,
+                          example.id,
+                        );
+                        return path ? toAudioUrl(path) : null;
+                      }}
+                    />
+                  ) : (
+                    <span className="text-xs text-muted-foreground" role="note">
+                      {t("people.exampleFileMissing")}
+                    </span>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
 
       {editing ? (
         <PersonForm
@@ -395,8 +425,7 @@ export function PersonDetail({ people }: PersonDetailProps) {
         ) : (
           <ul className="flex flex-col gap-2">
             {meetings.map((meeting) => {
-              const audioDeleted =
-                !meeting.audioAvailable || audioMissing[meeting.meetingId];
+              const audioDeleted = !meeting.audioAvailable;
               return (
                 <li key={meeting.meetingId}>
                   <div className="flex flex-col gap-3 rounded-lg border p-3 text-sm">
@@ -447,13 +476,9 @@ export function PersonDetail({ people }: PersonDetailProps) {
                                 return (
                                   <li
                                     key={key}
-                                    className="flex flex-wrap items-start gap-2 rounded bg-muted/40 px-2 py-1"
+                                    className="flex flex-col gap-1 rounded bg-muted/40 px-2 py-1"
                                   >
-                                    <span className="text-xs tabular-nums text-muted-foreground">
-                                      {formatTimestamp(clip.startMs)}–
-                                      {formatTimestamp(clip.endMs)}
-                                    </span>
-                                    <span className="min-w-0 flex-1">
+                                    <span className="min-w-0">
                                       {clip.text ?? t("people.clipWithoutText")}
                                     </span>
                                     {audioDeleted ? (
@@ -464,28 +489,32 @@ export function PersonDetail({ people }: PersonDetailProps) {
                                         {t("people.clipAudioDeleted")}
                                       </span>
                                     ) : (
-                                      <Button
-                                        type="button"
-                                        size="sm"
-                                        variant="outline"
-                                        disabled={busy}
-                                        aria-label={t("people.playClipAt", {
-                                          start: formatTimestamp(clip.startMs),
-                                          end: formatTimestamp(clip.endMs),
-                                        })}
-                                        onClick={() =>
-                                          void playClip(
-                                            meeting.meetingId,
-                                            clip.startMs,
-                                            clip.endMs,
-                                            key,
-                                          )
-                                        }
-                                      >
-                                        {playing === key
-                                          ? t("people.playingClip")
-                                          : t("people.playClip")}
-                                      </Button>
+                                      <div className="flex flex-col gap-1">
+                                        <span className="text-xs tabular-nums text-muted-foreground">
+                                          {formatTimestamp(clip.startMs)}–
+                                          {formatTimestamp(clip.endMs)}
+                                        </span>
+                                        <AudioSamplePlayer
+                                          durationMs={clip.endMs - clip.startMs}
+                                          startMs={clip.startMs}
+                                          disabled={busy}
+                                          label={t("people.playClipAt", {
+                                            start: formatTimestamp(
+                                              clip.startMs,
+                                            ),
+                                            end: formatTimestamp(clip.endMs),
+                                          })}
+                                          source={async () => {
+                                            const path =
+                                              await meetingAudioSource(
+                                                meeting.meetingId,
+                                              );
+                                            return path
+                                              ? toAudioUrl(path)
+                                              : null;
+                                          }}
+                                        />
+                                      </div>
                                     )}
                                   </li>
                                 );
@@ -501,15 +530,6 @@ export function PersonDetail({ people }: PersonDetailProps) {
             })}
           </ul>
         )}
-        <audio
-          ref={audioRef}
-          className="hidden"
-          onTimeUpdate={handleTimeUpdate}
-          onEnded={() => {
-            setClipEnd(null);
-            setPlaying(null);
-          }}
-        />
       </section>
     </article>
   );

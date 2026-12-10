@@ -43,7 +43,7 @@ cargo test  --manifest-path src-tauri/Cargo.toml --all-targets
 - Внешние процессы (`ffmpeg`, `ffprobe`, `meetingmemory-whisper`) запускаются
   напрямую, без shell, с таймаутом и отменой.
 - Tauri capabilities не расширять произвольно: asset protocol — только
-  `$APPDATA/audio/**`.
+  `$APPDATA/audio/**` и `$APPDATA/voices/**`.
 
 ## Зависимости и версии
 
