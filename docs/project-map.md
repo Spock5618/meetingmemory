@@ -51,7 +51,8 @@ MeetingMemory — локальное десктоп-приложение (Tauri 
 
 Ближайшая очередь по UX: `UX-020` (P0, диаризация), затем `UX-012`
 (retention, зависит от UX-021), `UX-018`, `UX-003`–`UX-008`, `UX-014`,
-`UX-015`. `UX-019`/`UX-021` реализованы и ждут ручной проверки. После UX —
+`UX-015`. `UX-019`/`UX-021` проверены и влиты в `main` (merge `45c7298`).
+После UX —
 `TASK-022d` (ASR по API),
 `TASK-022e` (MCP read-only), `TASK-022f` (MCP write и внешний ASR),
 `TASK-022b` (release smoke), `TASK-023` и `TASK-024` (v0.1.0).
