@@ -49,9 +49,10 @@ MeetingMemory — локальное десктоп-приложение (Tauri 
 - `AGENTS.md` — правила агента и указатели на остальные источники;
 - `PROJECT.md` §9 — продуктовая дорожная карта.
 
-Ближайшая очередь по UX: `UX-016` (P0, удаление записи и спикеров), затем
-`UX-017`/`UX-019`, `UX-018`, `UX-007` и остальные `UX-003`–`UX-008`,
-`UX-011`, `UX-012`, `UX-014`, `UX-015`. После UX — `TASK-022d` (ASR по API),
+Ближайшая очередь по UX: `UX-020` (P0, диаризация), затем `UX-012`
+(retention, зависит от UX-021), `UX-018`, `UX-003`–`UX-008`, `UX-014`,
+`UX-015`. `UX-019`/`UX-021` реализованы и ждут ручной проверки. После UX —
+`TASK-022d` (ASR по API),
 `TASK-022e` (MCP read-only), `TASK-022f` (MCP write и внешний ASR),
 `TASK-022b` (release smoke), `TASK-023` и `TASK-024` (v0.1.0).
 
@@ -140,6 +141,7 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 | `align/` | Назначение слов/сегментов turn'ам и запись `segments` | `align_transcription`, `persist_alignment` |
 | `queue/` | `jobs`, стадии, прогресс, ретраи, отмена, восстановление | `enqueue`, `run_next`, `LocalPipeline` |
 | `retention/` | Дедлайны и удаление нормализованного WAV | `cleanup`, `deadline_for` |
+| `voices/` | **Примеры голоса**: чистые окна 3–8 с, категории качества, WAV + JSON-манифест в `voices/<person_id>/`, ленивое досоздание | `create_for_meeting`, `ensure_for_person`, `prune_meeting_clusters`, `slice_wav` |
 | `export/` | `transcript.json` v1 и детерминированный Markdown | `build_export`, `write_export` |
 | `settings/` | Настройки, keychain, каталог моделей, скачивание | `AppSettings`, `save_asr`, `models` |
 | `commands/` | Тонкий Tauri-слой, безопасные DTO и коды ошибок | `commands/mod.rs`, `dto.rs`, `service.rs` |
@@ -171,7 +173,7 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 ### Конфиги Tauri
 
 - `src-tauri/tauri.conf.json` — окно 1100×720, dev-порт 1420, updater,
-  `assetProtocol` со scope `$APPDATA/audio/**`;
+  `assetProtocol` со scope `$APPDATA/audio/**` и `$APPDATA/voices/**`;
 - `src-tauri/tauri.release.conf.json` — базовые модели и `externalBin`
   (`meetingmemory-ffmpeg`, `meetingmemory-ffprobe`, `meetingmemory-whisper`);
 - `tauri.release.linux.conf.json` — ORT в resources, targets AppImage/deb/rpm;
@@ -231,10 +233,14 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 | `models/<file>.onnx` | Опциональные скачанные модели эмбеддингов (CAM++, ERes2NetV2) |
 | `models/asr/<id>.bin` | Скачанные Whisper-модели |
 | `models/asr/<id>.verified` | Кэш-маркер успешной SHA-256-проверки |
+| `voices/<person_id>/manifest.json` | Версионированный JSON с до трёх **Примерами голоса**; без эмбеддингов и путей в DTO |
+| `voices/<person_id>/<example_id>.wav` | Чистый WAV 3–8 с; retention не удаляет, удаляется вместе с **Человеком** |
 
 `audio_path` в БД — путь к нормализованному WAV; WebView его не получает.
 Команда `meeting_audio_source` пересобирает путь из проверенного `meeting_id`
-и отдаёт только регулярный файл внутри `audio/`.
+и отдаёт только регулярный файл внутри `audio/`. **Примеры голоса** лежат в
+`voices/` и отдаются командой `voice_example_source` по проверенным
+`person_id`/`example_id`.
 
 ### Retention
 
@@ -242,8 +248,8 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 автоудаление, максимум 3650. Удаляется только нормализованный WAV у встреч в
 `ready`/терминальном `failed` без активного job; `meetings.audio_path`
 становится `NULL`, `audio_delete_after` остаётся аудитом. Транскрипт,
-`segments`, эмбеддинги, люди, профили и история не меняются. Cleanup также
-убирает осиротевшие `.wav` и старые `.wav.part`, игнорируя symlink, каталоги
+`segments`, эмбеддинги, люди, профили, история и каталог `voices/` с
+**Примерами голоса** не меняются. Cleanup также убирает осиротевшие `.wav` и старые `.wav.part`, игнорируя symlink, каталоги
 и незнакомые имена. Вызывается в `setup` и раз в 6 часов из worker.
 
 ### Секреты
@@ -318,6 +324,8 @@ import → ffmpeg normalize → queue job → ASR → diarize → identity match
    перекрытием (tie-break: раньше `start_ms`, меньше `local_label`, порядок
    входа), без перекрытия — snap до 1000 мс. Реплики — по смене говорящего
    или паузе > 1500 мс. `persist_alignment` заменяет `segments` транзакцией.
+   До перехода в `ready` пайплайн best-effort создаёт **Примеры голоса**
+   (`voices::create_for_meeting`): ошибка нарезки не валит задачу.
 7. **Проверка/люди.** UI: прослушать вырезку, назначить/создать/переименовать
    человека, unknown, merge/split/unmatch, добавить профиль. При merge/split
    люди и профили автоматически не создаются.
@@ -559,9 +567,10 @@ git diff --check
    `meetingmemory-ffmpeg`/`meetingmemory-ffprobe`, а не системные
    `/usr/bin/ffmpeg`. Перед релизом проверять `strings` на отсутствие
    локального build-пути.
-6. **Asset protocol.** WebView играет только `$APPDATA/audio/**`; путь
-   строится из `meeting_id`. Symlink, каталоги и файлы вне `audio/` не
-   отдаются. Не добавлять произвольный `fs` scope в capabilities.
+6. **Asset protocol.** WebView играет только `$APPDATA/audio/**` и
+   `$APPDATA/voices/**`; пути строятся из проверенных `meeting_id`,
+   `person_id` и `example_id`. Symlink, каталоги и файлы вне этих каталогов
+   не отдаются. Не добавлять произвольный `fs` scope в capabilities.
 7. **DTO и утечки.** В WebView не должны попадать `audio_path`, эмбеддинги,
    профильные векторы, SQL, URL ASR, ключи и пути к моделям. Ошибки — только
    `{ code }`. Экспорт — только имена файлов.
@@ -622,8 +631,8 @@ git diff --check
 - `src/AGENTS.md` и `src-tauri/AGENTS.md` — scoped-правила для frontend и
   Rust-ядра;
 - `tasks/TEMPLATE.md` — единый шаблон задачи;
-- `docs/adr/README.md` — индекс 13 ADR с addendum'ами и маршрутизацией;
-- `docs/commands.md` — 41 Tauri-команда, DTO и 75 кодов `UiErrorCode`;
+- `docs/adr/README.md` — индекс 15 ADR с addendum'ами и маршрутизацией;
+- `docs/commands.md` — 44 Tauri-команды, DTO и 75 кодов `UiErrorCode`;
 - `.editorconfig` — базовый стиль (2 пробела, LF, UTF-8; Rust — 4);
 - команда `/scout` — перепроверка этой карты.
 

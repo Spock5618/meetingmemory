@@ -81,12 +81,12 @@
     "reprocessHint": "The current transcript, speaker clusters and processing history will be replaced. The current ASR, diarization and identity settings will be used. People and voice profiles are kept unless you delete the meeting.",
     "reprocessConfirm": "Reprocess",
     "deleteTitle": "Delete “{{title}}”?",
-    "deleteHint": "The meeting, transcript, speaker clusters, processing history and audio file will be deleted. People from other meetings stay in the directory.",
+    "deleteHint": "The meeting, transcript, speaker clusters, processing history and audio file will be deleted. People from other meetings stay in the directory. Voice examples stay with people until the person is deleted.",
     "deleteBusy": "Wait for processing to finish before deleting the meeting.",
     "deleting": "Deleting…",
     "deleteInfoLoading": "Checking speakers…",
     "deleteSpeakersLabel": "Delete speakers who appear only in this meeting",
-    "deleteSpeakersHint": "Their voice profiles and cards will be deleted. People who also appear in other meetings stay and keep being recognized.",
+    "deleteSpeakersHint": "Their voice profiles, cards and voice examples are deleted if they spoke only in this meeting. People who also appear in other meetings stay and keep being recognized.",
     "deleteSpeakersEligible": "To delete: {{count}} speakers and {{profiles}} voice profiles ({{names}}).",
     "deleteSpeakersShared": "Kept because they appear in other meetings: {{names}}.",
     "deleteNoDeletableSpeakers": "Every speaker in this meeting also appears in other meetings. Their cards and voice profiles stay.",
@@ -168,7 +168,19 @@
     "deleteHint": "Voice profiles are deleted, speakers become unknown, and the name, aliases, notes and color disappear. The transcript text stays; history keeps only the ID and counters.",
     "deleteConfirmAction": "Delete person",
     "deleteSuccess": "The person was deleted.",
-    "updateSuccess": "Changes saved."
+    "updateSuccess": "Changes saved.",
+    "voiceExamples": "Voice examples",
+    "voiceExamplesHint": "Clean speech fragments without a second voice. They are stored separately from meeting audio.",
+    "voiceExamplesLoading": "Preparing voice examples…",
+    "noVoiceExamples": "No clean voice examples yet.",
+    "exampleQuality": "Quality: {{percent}}%",
+    "exampleGuess": "Sounds like: {{name}}",
+    "exampleSource": "Source: {{source}}",
+    "exampleFileMissing": "The example file is unavailable",
+    "playExample": "Play example: {{category}}",
+    "playExampleButton": "Play",
+    "pauseExample": "Stop",
+    "seekExample": "Seek: {{label}}"
   },
   "status": {
     "imported": "Imported",
@@ -196,6 +208,11 @@
     "active": "Active",
     "stale": "Stale",
     "rejected": "Rejected"
+  },
+  "voiceExampleCategory": {
+    "excellent": "Clear",
+    "good": "Good",
+    "poor": "Poor"
   },
   "audio": {
     "playerLabel": "Meeting audio",

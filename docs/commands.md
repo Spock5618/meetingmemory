@@ -4,7 +4,7 @@
 какие коды ошибок существуют и где они переводятся. Источники истины —
 `src-tauri/src/lib.rs`, `src-tauri/src/commands/` (`mod.rs`, `dto.rs`,
 `error.rs`, `service.rs`, `tests.rs`) и обёртки `src/features/*/api.ts`.
-В `invoke_handler` зарегистрирована **41 команда**, у каждой есть обёртка во
+В `invoke_handler` зарегистрирована **44 команды**, у каждой есть обёртка во
 фронтенде. Диалоги файла/папки и обновления — плагины (`tauri_plugin_dialog`,
 `tauri_plugin_updater`, `tauri_plugin_process`), а не команды.
 
@@ -35,8 +35,9 @@
   `tauri::async_runtime::spawn_blocking`; при сбое пула возвращается
   `internal_error`.
 - Секреты и пути остаются в Rust. Единственное исключение —
-  `meeting_audio_source`: она отдаёт абсолютный путь к нормализованному WAV
-  для `convertFileSrc`, asset scope ограничен `$APPDATA/audio/**`
+  `meeting_audio_source` и `voice_example_source`: они отдают абсолютные пути
+  к нормализованному WAV и к примеру голоса для `convertFileSrc`, asset scope
+  ограничен `$APPDATA/audio/**` и `$APPDATA/voices/**`
   (`src-tauri/tauri.conf.json`). В DTO путей нет.
 
 ## 2. Команды
@@ -81,7 +82,10 @@
 | `get_person` | `person_id: String` | `PersonDetail` | `person_not_found`, `person_unavailable` | `getPerson()` | Карточка человека: профили и встречи с клипами. |
 | `update_person` | `person_id: String`, `input: PersonUpdateInput` | `PersonDetail` | `person_not_found`, `person_unavailable`, `invalid_name`, `invalid_alias`, `invalid_color`, `invalid_notes` | `updatePerson()` | Меняет имя, алиасы, заметки, цвет; `nameScope` — `all`/`future`. |
 | `merge_people` | `source_person_id: String`, `target_person_id: String` | `MergePeopleResult` | `person_not_found`, `same_person`, `person_unavailable` | `mergePeople()` | Вливает source в target, переносит профили и кластеры. |
-| `delete_person` | `person_id: String` | `()` | `person_not_found`, `person_unavailable` | `deletePerson()` | Soft-delete человека, удаление профилей и деперсонализация кластеров. |
+| `delete_person` | `person_id: String` | `()` | `person_not_found`, `person_unavailable` | `deletePerson()` | Soft-delete человека, удаление профилей, деперсонализация кластеров и удаление `voices/<person_id>/`. |
+| `list_voice_examples` | `person_id: String` | `VoiceExamplesView` | `person_not_found` | `listVoiceExamples()` | Сохранённые **Примеры голоса**: категория, качество, длительность, источник; без путей и эмбеддингов. |
+| `ensure_voice_examples` | `person_id: String` | `VoiceExamplesView` | `person_not_found`, `internal_error` | `ensureVoiceExamples()` | Ленивое досоздание недостающих категорий из встреч, где ещё есть аудио; идемпотентно (`async`, `spawn_blocking`). |
+| `voice_example_source` | `person_id: String`, `example_id: String` | `Option<String>` | `person_not_found` | `voiceExampleSource()` | Безопасный путь к WAV примера для `convertFileSrc` или `null`. |
 
 ### 2.4. Настройки, модели, диагностика — `src/features/settings/api.ts`
 
@@ -118,7 +122,8 @@
   `DeletionPersonView`, `DeleteMeetingResult`, `ExportResult`; люди:
   `PersonListItem`, `PersonView`, `VoiceProfileView` (без эмбеддинга),
   `PersonDetail`, `PersonMeetingView`, `PersonClusterView`, `ClipView`,
-  `MergePeopleResult`, `AddSpeakerProfileResult`.
+  `MergePeopleResult`, `AddSpeakerProfileResult`, `VoiceExampleView`,
+  `VoiceExamplesView`.
 - Настройки: `SettingsView` → `AsrSettingsView`, `RetentionSettingsView`,
   `IdentitySettingsView`, `ModelsView` + `ModelOptionView`, `AsrModelsView` +
   `AsrModelOptionView`, `DiagnosticsView`; отдельно `RuntimeStatus`,
@@ -132,7 +137,8 @@
 эмбеддинги и векторы, SQL и имена таблиц, ASR API key (только
 `apiKeySet: bool`), endpoint и сообщения провайдера в `RuntimeStatus`, сырые
 тексты ошибок, абсолютные пути экспорта (только имена). Исключения:
-`meeting_audio_source` (путь к WAV) и `SettingsView.asr.baseUrl` (своя
+`meeting_audio_source` и `voice_example_source` (путь к WAV),
+`SettingsView.asr.baseUrl` (своя
 настройка, не секрет).
 
 Реэкспорт в `commands/mod.rs` неполный: `AsrSettingsView`, `AsrModelsView`,
@@ -206,14 +212,15 @@
 ## 6. Чего нельзя делать
 
 - Возвращать абсолютные пути, `audio_path`, пути к моделям и ресурсам.
-  Исключение только одно — существующая `meeting_audio_source` для
-  `convertFileSrc`.
+  Исключения только два — существующие `meeting_audio_source` и
+  `voice_example_source` для `convertFileSrc`.
 - Отдавать сырые тексты ошибок, SQL, имена таблиц, сообщения провайдера;
   возвращать эмбеддинги и профили как массивы чисел.
 - Возвращать API-ключи, даже маскированные; только `apiKeySet: bool`.
 - Добавлять URL ASR в новые DTO. `SettingsView.asr.baseUrl` — существующее
   осознанное исключение, расширять его нельзя. Расширять fs scope и Tauri
-  capabilities тоже нельзя: asset protocol — только `$APPDATA/audio/**`.
+  capabilities тоже нельзя: asset protocol — только `$APPDATA/audio/**` и
+  `$APPDATA/voices/**` (примеры голоса).
 - Делать в команде бизнес-логику, SQL или чтение произвольного файла по пути
   из UI (пути принимают только импорт и экспорт после диалога).
 - Переименовывать или удалять команды и коды ошибок без одновременной правки

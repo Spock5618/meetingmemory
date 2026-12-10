@@ -64,6 +64,27 @@ export interface PersonDetail {
   hiddenMeetings: number;
 }
 
+export type VoiceExampleCategory = "excellent" | "good" | "poor";
+
+export interface VoiceExampleView {
+  id: string;
+  category: VoiceExampleCategory;
+  quality: number;
+  durationMs: number;
+  sourceMeetingId: string;
+  sourceMeetingTitle: string | null;
+  sourceMeetingStartedAt: string | null;
+  sourceProfileId: string | null;
+  createdAt: string;
+  audioAvailable: boolean;
+}
+
+export interface VoiceExamplesView {
+  personId: string;
+  name: string | null;
+  examples: VoiceExampleView[];
+}
+
 export type NameScope = "all" | "future";
 
 export interface PersonUpdateInput {

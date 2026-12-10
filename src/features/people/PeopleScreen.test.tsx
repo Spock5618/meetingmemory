@@ -27,6 +27,9 @@ vi.mock("./api", () => ({
   updatePerson: vi.fn(),
   mergePeople: vi.fn(),
   deletePerson: vi.fn(),
+  listVoiceExamples: vi.fn(),
+  ensureVoiceExamples: vi.fn(),
+  voiceExampleSource: vi.fn(),
 }));
 
 vi.mock("@/features/meetings/api", async (importOriginal) => {
@@ -47,6 +50,12 @@ const getPersonMock = api.getPerson as unknown as ReturnType<typeof vi.fn>;
 const updatePersonMock = api.updatePerson as unknown as ReturnType<typeof vi.fn>;
 const mergePeopleMock = api.mergePeople as unknown as ReturnType<typeof vi.fn>;
 const deletePersonMock = api.deletePerson as unknown as ReturnType<typeof vi.fn>;
+const ensureVoiceExamplesMock = api.ensureVoiceExamples as unknown as ReturnType<
+  typeof vi.fn
+>;
+const voiceExampleSourceMock = api.voiceExampleSource as unknown as ReturnType<
+  typeof vi.fn
+>;
 
 function personItem(overrides: Partial<PersonListItem> = {}): PersonListItem {
   return {
@@ -145,6 +154,13 @@ beforeEach(async () => {
   updatePersonMock.mockReset();
   mergePeopleMock.mockReset();
   deletePersonMock.mockReset();
+  ensureVoiceExamplesMock.mockReset();
+  voiceExampleSourceMock.mockReset();
+  ensureVoiceExamplesMock.mockResolvedValue({
+    personId: "spk_0001",
+    name: null,
+    examples: [],
+  });
   meetingAudioSourceMock.mockReset();
 });
 
@@ -397,6 +413,54 @@ describe("PeopleScreen", () => {
       expect(updatePersonMock).toHaveBeenCalledWith(
         "spk_0001",
         expect.objectContaining({ name: "Person B", nameScope: "future" }),
+      ),
+    );
+  });
+
+  it("shows clean voice examples with category, weight and source", async () => {
+    const user = userEvent.setup();
+    const alpha = personItem();
+    listPeopleMock.mockResolvedValue([alpha]);
+    getPersonMock.mockResolvedValue(detailFor(alpha));
+    ensureVoiceExamplesMock.mockResolvedValue({
+      personId: "spk_0001",
+      name: "Person A",
+      examples: [
+        {
+          id: "vex_00000000000000000000000000000001",
+          category: "excellent",
+          quality: 0.8,
+          durationMs: 5_000,
+          sourceMeetingId: "mtg_1",
+          sourceMeetingTitle: "Synthetic sync",
+          sourceMeetingStartedAt: "2026-12-05T10:00:00Z",
+          sourceProfileId: null,
+          createdAt: "2026-12-05T00:00:00Z",
+          audioAvailable: true,
+        },
+      ],
+    });
+    voiceExampleSourceMock.mockResolvedValue("/tmp/example.wav");
+
+    render(<PeopleScreen />);
+
+    expect(await screen.findByText("Отлично слышно")).toBeInTheDocument();
+    expect(screen.getByText("Качество: 80%")).toBeInTheDocument();
+    expect(screen.getByText("Похоже на: Person A")).toBeInTheDocument();
+    expect(
+      screen.getAllByText(/Источник: Synthetic sync/).length,
+    ).toBeGreaterThan(0);
+
+    await user.click(
+      screen.getByRole("button", {
+        name: "Прослушать пример: Отлично слышно",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(voiceExampleSourceMock).toHaveBeenCalledWith(
+        "spk_0001",
+        "vex_00000000000000000000000000000001",
       ),
     );
   });

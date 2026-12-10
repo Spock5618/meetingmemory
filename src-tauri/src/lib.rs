@@ -10,6 +10,7 @@ pub mod queue;
 pub mod retention;
 pub mod runtime;
 pub mod settings;
+pub mod voices;
 pub mod worker;
 
 use std::path::PathBuf;
@@ -129,6 +130,9 @@ pub fn run() {
             commands::delete_asr_model,
             commands::list_people,
             commands::get_person,
+            commands::list_voice_examples,
+            commands::ensure_voice_examples,
+            commands::voice_example_source,
             commands::update_person,
             commands::merge_people,
             commands::delete_person,

@@ -9,6 +9,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Clean voice examples in the People directory (UX-021 / UX-019): during every
+  successful processing the app stores up to three 3–8 s WAV fragments per
+  person, one per “clear”, “good” and “poor” cluster-quality bucket. Fragments
+  are cut from speech without overlap with another live cluster, prefer a
+  source profile not yet represented (different microphones), and live in
+  app-data `voices/<spk_XXXX>/` with a versioned JSON manifest — the SQLite
+  schema is unchanged. Examples survive audio retention and meeting deletion,
+  are backfilled lazily for older meetings that still have audio, are pruned
+  when clusters are merged/split/unmatched, move with a person merge and are
+  removed with the person. The person card lists them with play/pause,
+  duration, quality weight, the presumed person and the source meeting; the
+  asset protocol scope now also covers `$APPDATA/voices/**`. Voice examples and
+  the older meeting excerpts share an inline player with play/pause, seek bar
+  and timecode; meeting excerpts that overlap another live cluster are hidden.
+
 - Light, dark and system themes (UX-011): Settings has an Appearance section
   with three immediate modes; the choice is persisted in
   `localStorage["meetingmemory.theme"]` and defaults to the system theme. The

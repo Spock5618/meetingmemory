@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::db::models::{JobStatus, MeetingStatus, ProfileStatus, SpeakerStatus};
 use crate::settings::{AsrMode, SettingsSource};
+use crate::voices::VoiceExampleCategory;
 
 /// One row of the meeting list.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -494,6 +495,34 @@ pub struct PersonDetail {
     pub meetings: Vec<PersonMeetingView>,
     /// Meetings where the name is currently hidden.
     pub hidden_meetings: i64,
+}
+
+/// One stored clean voice example. No paths and no embeddings.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceExampleView {
+    pub id: String,
+    pub category: VoiceExampleCategory,
+    /// Cluster purity (`quality`) used as the weight shown in the card.
+    pub quality: f64,
+    pub duration_ms: i64,
+    pub source_meeting_id: String,
+    pub source_meeting_title: Option<String>,
+    pub source_meeting_started_at: Option<String>,
+    pub source_profile_id: Option<String>,
+    pub created_at: String,
+    /// The WAV is still present and can be played.
+    pub audio_available: bool,
+}
+
+/// Up to three clean voice examples of a person, one per quality category.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceExamplesView {
+    pub person_id: String,
+    /// The presumed person: directory name or stable `spk_XXXX`.
+    pub name: Option<String>,
+    pub examples: Vec<VoiceExampleView>,
 }
 
 /// Write-only input for the metadata-only model-list probe.

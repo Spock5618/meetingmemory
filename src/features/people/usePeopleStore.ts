@@ -5,6 +5,7 @@ import { registerPeopleRefresh } from "@/lib/people-refresh";
 
 import {
   deletePerson,
+  ensureVoiceExamples,
   getPerson,
   listPeople,
   mergePeople,
@@ -16,21 +17,25 @@ import {
   type PersonDetail,
   type PersonListItem,
   type PersonUpdateInput,
+  type VoiceExamplesView,
 } from "./types";
 
 interface PeopleState {
   people: PersonListItem[];
   selectedId: string | null;
   detail: PersonDetail | null;
+  voiceExamples: VoiceExamplesView | null;
   query: string;
   listLoaded: boolean;
   listLoading: boolean;
   detailLoading: boolean;
+  examplesLoading: boolean;
   busy: boolean;
   error: ErrorCode | null;
   loadPeople: (query?: string) => Promise<void>;
   refreshIfLoaded: () => Promise<void>;
   selectPerson: (personId: string) => Promise<void>;
+  loadVoiceExamples: (personId: string) => Promise<void>;
   updateSelected: (input: PersonUpdateInput) => Promise<void>;
   mergeSelected: (targetId: string) => Promise<void>;
   deleteSelected: () => Promise<void>;
@@ -39,6 +44,7 @@ interface PeopleState {
 
 let listRequest = 0;
 let detailRequest = 0;
+let examplesRequest = 0;
 
 export const usePeopleStore = create<PeopleState>((set, get) => {
   const refreshMeetingCard = () => {
@@ -66,14 +72,32 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
     }
   };
 
+  const loadExamples = async (personId: string) => {
+    const request = ++examplesRequest;
+    set({ examplesLoading: true });
+    try {
+      const voiceExamples = await ensureVoiceExamples(personId);
+      if (request === examplesRequest && get().selectedId === personId) {
+        set({ voiceExamples, examplesLoading: false });
+      }
+    } catch {
+      // Voice examples are best-effort; the person card stays usable.
+      if (request === examplesRequest && get().selectedId === personId) {
+        set({ voiceExamples: null, examplesLoading: false });
+      }
+    }
+  };
+
   return {
     people: [],
     selectedId: null,
     detail: null,
+    voiceExamples: null,
     query: "",
     listLoaded: false,
     listLoading: false,
     detailLoading: false,
+    examplesLoading: false,
     busy: false,
     error: null,
 
@@ -97,6 +121,7 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
         if (get().selectedId === personId) {
           set({ detail });
         }
+        void loadExamples(personId);
       } catch {
         // The list is still fresh; keep the last good person card.
       }
@@ -107,7 +132,9 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
       set({
         selectedId: personId,
         detail: null,
+        voiceExamples: null,
         detailLoading: true,
+        examplesLoading: true,
         error: null,
       });
       try {
@@ -116,12 +143,17 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
           return;
         }
         set({ detail, detailLoading: false });
+        await loadExamples(personId);
       } catch (error) {
         if (request !== detailRequest) {
           return;
         }
-        set({ detailLoading: false, error: errorCodeFrom(error) });
+        set({ detailLoading: false, examplesLoading: false, error: errorCodeFrom(error) });
       }
+    },
+
+    loadVoiceExamples: async (personId) => {
+      await loadExamples(personId);
     },
 
     updateSelected: async (input) => {
@@ -153,8 +185,15 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
       try {
         const result = await mergePeople(sourceId, targetId);
         const newId = result.person.person.id;
-        set({ selectedId: newId, detail: result.person, detailLoading: false });
+        set({
+          selectedId: newId,
+          detail: result.person,
+          detailLoading: false,
+          voiceExamples: null,
+          examplesLoading: true,
+        });
         await loadList(get().query);
+        await loadExamples(newId);
         refreshMeetingCard();
       } catch (error) {
         set({ error: errorCodeFrom(error) });
@@ -171,7 +210,13 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
       set({ busy: true, error: null });
       try {
         await deletePerson(personId);
-        set({ selectedId: null, detail: null, detailLoading: false });
+        set({
+          selectedId: null,
+          detail: null,
+          detailLoading: false,
+          voiceExamples: null,
+          examplesLoading: false,
+        });
         const people = await loadList(get().query);
         refreshMeetingCard();
         const first = people[0];

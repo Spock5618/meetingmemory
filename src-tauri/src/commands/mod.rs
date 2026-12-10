@@ -32,7 +32,7 @@ pub use dto::{
     PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
     PersonView, ProfileAddStatus, ProfileEligibility, ReprocessResult, RetentionApplyReport,
     RetentionPreview, RuntimeStatus, SegmentView, SettingsView, SpeakerView, TimeRangeInput,
-    TurnView, VoiceProfileView,
+    TurnView, VoiceExampleView, VoiceExamplesView, VoiceProfileView,
 };
 pub use error::{UiError, UiErrorCode};
 
@@ -227,8 +227,15 @@ pub fn merge_speakers(
     meeting_id: String,
     local_labels: Vec<String>,
     db: tauri::State<'_, Database>,
+    audio: tauri::State<'_, AudioImporter>,
 ) -> Result<ClusterEditResult, UiError> {
-    service::merge_speakers(&db, &meeting_id, &local_labels, &queue::now_rfc3339())
+    service::merge_speakers(
+        &db,
+        &audio,
+        &meeting_id,
+        &local_labels,
+        &queue::now_rfc3339(),
+    )
 }
 
 /// Split recomputes range embeddings from the WAV, so it runs off the UI
@@ -265,8 +272,15 @@ pub fn unmatch_speaker(
     meeting_id: String,
     local_label: String,
     db: tauri::State<'_, Database>,
+    audio: tauri::State<'_, AudioImporter>,
 ) -> Result<MeetingDetail, UiError> {
-    service::unmatch_speaker(&db, &meeting_id, &local_label, &queue::now_rfc3339())
+    service::unmatch_speaker(
+        &db,
+        &audio,
+        &meeting_id,
+        &local_label,
+        &queue::now_rfc3339(),
+    )
 }
 
 #[tauri::command]
@@ -481,6 +495,42 @@ pub fn get_person(
     service::get_person(&db, &person_id)
 }
 
+/// Stored voice examples of a person; does not create missing ones.
+#[tauri::command]
+pub fn list_voice_examples(
+    person_id: String,
+    db: tauri::State<'_, Database>,
+    audio: tauri::State<'_, AudioImporter>,
+) -> Result<VoiceExamplesView, UiError> {
+    service::list_voice_examples(&db, &audio, &person_id)
+}
+
+/// Lazy backfill of missing voice-example categories from meetings that still
+/// have audio. Idempotent; called when the person card opens.
+#[tauri::command]
+pub async fn ensure_voice_examples(
+    app: tauri::AppHandle,
+    person_id: String,
+) -> Result<VoiceExamplesView, UiError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Database>();
+        let audio = app.state::<AudioImporter>();
+        service::ensure_voice_examples(&db, &audio, &person_id, &queue::now_rfc3339())
+    })
+    .await
+    .map_err(|_| UiError::internal())?
+}
+
+/// Playable path of one example WAV for `convertFileSrc`.
+#[tauri::command]
+pub fn voice_example_source(
+    person_id: String,
+    example_id: String,
+    audio: tauri::State<'_, AudioImporter>,
+) -> Result<Option<String>, UiError> {
+    service::voice_example_source(&audio, &person_id, &example_id)
+}
+
 #[tauri::command]
 pub fn update_person(
     person_id: String,
@@ -495,9 +545,11 @@ pub fn merge_people(
     source_person_id: String,
     target_person_id: String,
     db: tauri::State<'_, Database>,
+    audio: tauri::State<'_, AudioImporter>,
 ) -> Result<MergePeopleResult, UiError> {
     service::merge_people(
         &db,
+        &audio,
         &source_person_id,
         &target_person_id,
         &queue::now_rfc3339(),
@@ -505,8 +557,12 @@ pub fn merge_people(
 }
 
 #[tauri::command]
-pub fn delete_person(person_id: String, db: tauri::State<'_, Database>) -> Result<(), UiError> {
-    service::delete_person(&db, &person_id, &queue::now_rfc3339())
+pub fn delete_person(
+    person_id: String,
+    db: tauri::State<'_, Database>,
+    audio: tauri::State<'_, AudioImporter>,
+) -> Result<(), UiError> {
+    service::delete_person(&db, &audio, &person_id, &queue::now_rfc3339())
 }
 
 #[tauri::command]
