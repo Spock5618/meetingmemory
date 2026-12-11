@@ -1,7 +1,7 @@
 # UX-018 — переименование раздела «Люди»
 
-Status: DONE — реализовано 2026-12-11, ручная проверка пройдена; merge и
-публикация — в `tasks/ROADMAP-STATE.md`.
+Status: DONE — реализовано 2026-12-11, ручная проверка пройдена; merge
+`28b8b3f`, опубликовано в `origin/main`.
 Приоритет: P2
 Type: UX — UI, i18n и документация; логика, схема, команды и DTO не меняются
 Оценка: полдня
@@ -181,6 +181,6 @@ PROJECT, CHANGELOG). Слово «люди»/«people» как обозначе�
   project-map, README.md, README.ru.md, PROJECT.md, CHANGELOG.md).
 - Проверки зелёные: `npm run ci` (171 тест, i18n 582 ключа), `cargo fmt`,
   `cargo clippy -D warnings`, `cargo test` (475 passed, 6 ignored).
-- Ручная проверка пройдена 2026-12-11, статус DONE; merge в `main` и
-  публикация — по команде пользователя.
+- Ручная проверка пройдена 2026-12-11, статус DONE; merge `28b8b3f` в
+  `main`, опубликовано.
 - Известных красных проверок нет.
