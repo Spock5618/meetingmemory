@@ -11,6 +11,7 @@
 #[cfg(test)]
 mod tests;
 
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -114,7 +115,11 @@ fn run_loop(app: AppHandle, wake: Arc<(Mutex<bool>, Condvar)>) {
                 wait_for_work(&wake, Duration::from_secs(1));
                 run_housekeeping(&app, &db, &mut schedule);
             }
-            Ok(_) => {}
+            Ok(outcome) => {
+                if let Some(audio) = app.try_state::<AudioImporter>() {
+                    after_success(&db, &audio.audio_dir(), &outcome);
+                }
+            }
             Err(_) => wait_for_work(&wake, Duration::from_secs(5)),
         }
     }
@@ -131,6 +136,24 @@ fn run_housekeeping(app: &AppHandle, db: &Database, schedule: &mut RetentionSche
     if let Err(error) = retention::cleanup(db, &audio.audio_dir(), &now) {
         // Keep diagnostics to a stable error without paths or file names.
         eprintln!("periodic retention cleanup skipped: {error}");
+    }
+}
+
+/// Apply the `after_processing` policy only for a truly completed job.
+///
+/// A retry, failure, or cancellation leaves the audio untouched. The mode is
+/// read inside `remove_audio_after_success` at completion time; a deletion
+/// error is logged and never changes the job status.
+fn after_success(db: &Database, audio_dir: &Path, outcome: &RunOutcome) {
+    let RunOutcome::Completed { job, .. } = outcome else {
+        return;
+    };
+    let Some(meeting_id) = job.meeting_id.as_deref() else {
+        return;
+    };
+    if let Err(error) = retention::remove_audio_after_success(db, audio_dir, meeting_id) {
+        // Stable code only: no paths, meeting IDs, or file names.
+        eprintln!("retention after processing skipped: {error}");
     }
 }
 

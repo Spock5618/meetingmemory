@@ -135,6 +135,16 @@ impl MeetingsRepo {
         Ok(())
     }
 
+    /// Clear every audio deadline, for example when switching to `keep` or
+    /// `after_processing`.
+    pub fn clear_all_audio_delete_after(conn: &Connection) -> DbResult<usize> {
+        Ok(conn.execute(
+            "UPDATE meetings SET audio_delete_after = NULL
+             WHERE audio_delete_after IS NOT NULL",
+            [],
+        )?)
+    }
+
     /// Clear the audio reference after retention removed the file. The
     /// `audio_delete_after` value stays as an audit trail.
     pub fn clear_audio_path(conn: &Connection, id: &str) -> DbResult<()> {

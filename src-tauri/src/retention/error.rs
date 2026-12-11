@@ -13,7 +13,7 @@ pub enum RetentionError {
     Db(#[from] DbError),
     #[error("invalid timestamp")]
     InvalidTimestamp,
-    #[error("audio retention days must be between 0 and 3650: {0}")]
+    #[error("audio retention days must be between 1 and 3650: {0}")]
     InvalidRetentionDays(u32),
     #[error("invalid meeting id")]
     InvalidMeetingId,

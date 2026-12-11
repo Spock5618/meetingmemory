@@ -1176,7 +1176,8 @@ pub fn import_meeting(
 
     let result = (|| -> Result<Meeting, UiError> {
         let retention = db.with_conn(|conn| RetentionSettings::load(conn))?;
-        let audio_delete_after = retention::deadline_for(now, retention.audio_retention_days)?;
+        let audio_delete_after =
+            retention::deadline_for(now, retention.mode, retention.audio_retention_days)?;
         let audio_path = imported
             .output_path
             .to_str()
@@ -1295,12 +1296,22 @@ pub fn reprocess_meeting(
         return Err(UiError::new(UiErrorCode::MeetingAudioMissing));
     }
     ensure_runtime_ready(&status)?;
+    let retention_settings = db.with_conn(|conn| RetentionSettings::load(conn))?;
+    let audio_delete_after = retention::deadline_for(
+        now,
+        retention_settings.mode,
+        retention_settings.audio_retention_days,
+    )?;
 
     let result = runtime
         .try_with_pipeline_write(|| {
-            queue::reprocess(db, meeting_id, now).map_err(|error| match error {
-                queue::QueueError::JobAlreadyActive(_) => UiError::new(UiErrorCode::JobInProgress),
-                other => UiError::from_queue(other),
+            queue::reprocess(db, meeting_id, now, audio_delete_after.as_deref()).map_err(|error| {
+                match error {
+                    queue::QueueError::JobAlreadyActive(_) => {
+                        UiError::new(UiErrorCode::JobInProgress)
+                    }
+                    other => UiError::from_queue(other),
+                }
             })
         })
         .ok_or_else(|| pipeline_busy(runtime))?;
@@ -1600,7 +1611,8 @@ pub fn settings_view(
             error: asr_error,
         },
         retention: RetentionSettingsView {
-            days: settings.retention_days,
+            mode: settings.retention.mode,
+            days: settings.retention.audio_retention_days,
             max_days: retention::MAX_AUDIO_RETENTION_DAYS,
         },
         identity: identity_view(&settings.identity),
@@ -1725,8 +1737,12 @@ pub fn delete_asr_model(
     Ok(())
 }
 
-pub fn save_retention_settings(db: &Database, days: u32) -> Result<(), UiError> {
-    settings::save_retention(db, days).map_err(UiError::from_settings)?;
+pub fn save_retention_settings(
+    db: &Database,
+    mode: crate::retention::RetentionMode,
+    days: u32,
+) -> Result<(), UiError> {
+    settings::save_retention(db, mode, days).map_err(UiError::from_settings)?;
     Ok(())
 }
 
@@ -1929,7 +1945,7 @@ fn build_runtime_status(
         models_ready: models.compatible() && snapshot.diarizer.is_some(),
         migrating,
         stale_profiles,
-        audio_retention_days: settings.retention_days,
+        audio_retention_days: settings.retention.audio_retention_days,
         onboarding_completed: settings.onboarding_completed,
         asr_error: snapshot.asr_error.map(|issue| issue.code().to_string()),
         diarizer_error: snapshot

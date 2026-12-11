@@ -450,11 +450,19 @@ describe("MeetingsScreen", () => {
 
     expect(
       await screen.findByText(
-        "Аудио удалено по политике хранения. Транскрипт остаётся доступен.",
+        "Аудио удалено по политике хранения. Транскрипт, голосовые профили и примеры голоса остаются доступны.",
       ),
     ).toBeInTheDocument();
     expect(screen.getByText("Synthetic transcript text")).toBeInTheDocument();
     expect(screen.queryByLabelText("Аудио встречи")).not.toBeInTheDocument();
+    const reprocess = screen.getByRole("button", {
+      name: "Переобработать",
+    });
+    expect(reprocess).toBeDisabled();
+    expect(reprocess).toHaveAttribute(
+      "title",
+      "Аудио удалено — импортируйте запись заново, чтобы переобработать встречу.",
+    );
   });
 
   it("starts and cancels processing from the card", async () => {

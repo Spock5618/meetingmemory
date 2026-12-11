@@ -20,7 +20,7 @@ use crate::asr::{AsrClient, ENV_API_KEY, LocalAsrClient, LocalAsrError};
 use crate::db::Database;
 use crate::db::models::{EmbeddingModel, IdentitySettings};
 use crate::db::settings::SettingsRepo;
-use crate::retention::{DEFAULT_AUDIO_RETENTION_DAYS, MAX_AUDIO_RETENTION_DAYS, RetentionSettings};
+use crate::retention::{RetentionError, RetentionMode, RetentionSettings};
 
 pub use asr::{AsrMode, AsrSettings, SettingsSource};
 pub use error::{SettingsError, SettingsResult};
@@ -97,7 +97,7 @@ impl EnvSettings {
 pub struct AppSettings {
     pub onboarding_completed: bool,
     pub asr: AsrSettings,
-    pub retention_days: u32,
+    pub retention: RetentionSettings,
     pub identity: IdentitySettings,
     pub active_model: Option<EmbeddingModel>,
 }
@@ -112,7 +112,7 @@ impl AppSettings {
                 model: Some(crate::asr::catalog::DEFAULT_MODEL_ID.to_string()),
                 ..AsrSettings::default()
             },
-            retention_days: DEFAULT_AUDIO_RETENTION_DAYS,
+            retention: RetentionSettings::default(),
             identity: IdentitySettings::default(),
             active_model: None,
         }
@@ -131,15 +131,13 @@ impl AppSettings {
             .flatten();
         let asr = db.with_conn(|conn| AsrSettings::load(conn, env, key.is_some()))?;
         let onboarding_completed = db.with_conn(|conn| SettingsRepo::onboarding_completed(conn))?;
-        let retention_days = db
-            .with_conn(|conn| SettingsRepo::audio_retention_days(conn))?
-            .unwrap_or(DEFAULT_AUDIO_RETENTION_DAYS);
+        let retention = db.with_conn(|conn| RetentionSettings::load(conn))?;
         let identity = db.with_conn(|conn| SettingsRepo::identity_settings(conn))?;
         let active_model = db.with_conn(|conn| SettingsRepo::active_model(conn))?;
         Ok(Self {
             onboarding_completed,
             asr,
-            retention_days,
+            retention,
             identity,
             active_model,
         })
@@ -150,9 +148,7 @@ impl AppSettings {
     }
 
     pub fn retention_settings(&self) -> RetentionSettings {
-        RetentionSettings {
-            audio_retention_days: self.retention_days,
-        }
+        self.retention
     }
 }
 
@@ -352,13 +348,17 @@ pub fn build_current_asr(
     Ok((client, None))
 }
 
-/// Save the retention default. Saving never deletes audio.
-pub fn save_retention(db: &Database, days: u32) -> SettingsResult<u32> {
-    if days > MAX_AUDIO_RETENTION_DAYS {
-        return Err(SettingsError::InvalidRetention);
-    }
-    db.with_conn(|conn| SettingsRepo::set_audio_retention_days(conn, days))?;
-    Ok(days)
+/// Save the retention mode and day count. Saving never deletes audio; entering
+/// `keep`/`after_processing` clears existing deadlines.
+pub fn save_retention(
+    db: &Database,
+    mode: RetentionMode,
+    days: u32,
+) -> SettingsResult<RetentionSettings> {
+    crate::retention::save(db, mode, days).map_err(|error| match error {
+        RetentionError::Db(error) => SettingsError::Db(error),
+        _ => SettingsError::InvalidRetention,
+    })
 }
 
 pub fn save_identity(
@@ -379,12 +379,7 @@ pub fn complete_onboarding(db: &Database, completed: bool) -> SettingsResult<boo
 }
 
 pub fn load_retention(db: &Database) -> SettingsResult<RetentionSettings> {
-    let days = db
-        .with_conn(|conn| SettingsRepo::audio_retention_days(conn))?
-        .unwrap_or(DEFAULT_AUDIO_RETENTION_DAYS);
-    let settings = RetentionSettings {
-        audio_retention_days: days,
-    };
+    let settings = db.with_conn(|conn| RetentionSettings::load(conn))?;
     settings
         .validate()
         .map_err(|_| SettingsError::InvalidRetention)?;

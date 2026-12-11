@@ -8,8 +8,9 @@ use crate::db::meetings::{MeetingsRepo, NewMeeting};
 use crate::db::models::{Meeting, MeetingStatus, TimeRange, Word};
 use crate::diarize::{Cluster, Diarization, DiarizationModel, DiarizationStats, Turn};
 use crate::queue::{PipelineError, PipelineExecutor, RetryPolicy, RunOutcome, enqueue};
+use crate::retention::{RetentionMode, save as save_retention};
 
-use super::{RetentionSchedule, run_iteration};
+use super::{RetentionSchedule, after_success, run_iteration};
 
 const AT: &str = "2026-12-05T00:00:00Z";
 const MEETING: &str = "meeting_01";
@@ -144,4 +145,119 @@ fn retention_schedule_fires_once_per_interval() {
     assert!(schedule.take_due(now + interval + Duration::from_secs(1)));
     assert!(!schedule.take_due(now + interval + Duration::from_secs(2)));
     assert!(schedule.take_due(now + interval * 3));
+}
+
+struct FailingExecutor;
+
+impl PipelineExecutor for FailingExecutor {
+    fn transcribe(
+        &self,
+        _meeting: &Meeting,
+        _audio: &Path,
+    ) -> Result<Transcription, PipelineError> {
+        Err(PipelineError::AsrNotConfigured)
+    }
+
+    fn diarize(&self, _meeting: &Meeting, _audio: &Path) -> Result<Diarization, PipelineError> {
+        Err(PipelineError::DiarizerNotConfigured)
+    }
+}
+
+fn audio_fixture() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf) {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let audio_dir = directory.path().join("audio");
+    fs::create_dir_all(&audio_dir).expect("audio dir");
+    let audio = audio_dir.join(format!("{MEETING}.wav"));
+    fs::write(&audio, b"synthetic wav placeholder").expect("write audio");
+    (directory, audio_dir, audio)
+}
+
+#[test]
+fn completed_job_removes_audio_only_in_after_processing_mode() {
+    let (_directory, audio_dir, audio) = audio_fixture();
+    let audio_path = audio.to_string_lossy().into_owned();
+    let db = database_with_meeting(Some(&audio_path));
+    save_retention(&db, RetentionMode::AfterProcessing, 7).expect("retention mode");
+    enqueue(&db, MEETING, AT).expect("enqueue");
+
+    let outcome =
+        run_iteration(&db, &FakeExecutor, AT, RetryPolicy::default()).expect("run iteration");
+    let RunOutcome::Completed { .. } = &outcome else {
+        panic!("expected completion");
+    };
+    assert!(audio.exists());
+    after_success(&db, &audio_dir, &outcome);
+    assert!(!audio.exists(), "completed run removes full audio");
+    db.with_conn(|conn| {
+        assert!(
+            MeetingsRepo::get(conn, MEETING)?
+                .expect("meeting")
+                .audio_path
+                .is_none()
+        );
+        Ok(())
+    })
+    .expect("reference");
+}
+
+#[test]
+fn completed_job_keeps_audio_in_keep_mode() {
+    let (_directory, audio_dir, audio) = audio_fixture();
+    let audio_path = audio.to_string_lossy().into_owned();
+    let db = database_with_meeting(Some(&audio_path));
+    save_retention(&db, RetentionMode::Keep, 7).expect("retention mode");
+    enqueue(&db, MEETING, AT).expect("enqueue");
+
+    let outcome =
+        run_iteration(&db, &FakeExecutor, AT, RetryPolicy::default()).expect("run iteration");
+    assert!(matches!(outcome, RunOutcome::Completed { .. }));
+    after_success(&db, &audio_dir, &outcome);
+    assert!(audio.exists(), "keep never removes audio");
+}
+
+#[test]
+fn retried_or_failed_jobs_do_not_remove_audio_in_after_processing_mode() {
+    let (_directory, audio_dir, audio) = audio_fixture();
+    let audio_path = audio.to_string_lossy().into_owned();
+    let db = database_with_meeting(Some(&audio_path));
+    save_retention(&db, RetentionMode::AfterProcessing, 7).expect("retention mode");
+    enqueue(&db, MEETING, AT).expect("enqueue");
+
+    let outcome =
+        run_iteration(&db, &FailingExecutor, AT, RetryPolicy::default()).expect("run iteration");
+    assert!(matches!(outcome, RunOutcome::Retried { .. }));
+    after_success(&db, &audio_dir, &outcome);
+    assert!(
+        audio.exists(),
+        "a retry must keep audio for the next attempt"
+    );
+}
+
+#[test]
+fn a_deletion_error_does_not_change_the_completed_job() {
+    let (_directory, audio_dir, audio) = audio_fixture();
+    let audio_path = audio.to_string_lossy().into_owned();
+    let db = database_with_meeting(Some(&audio_path));
+    save_retention(&db, RetentionMode::AfterProcessing, 7).expect("retention mode");
+    enqueue(&db, MEETING, AT).expect("enqueue");
+
+    let outcome =
+        run_iteration(&db, &FakeExecutor, AT, RetryPolicy::default()).expect("run iteration");
+    // A file where the audio directory should be makes the unlink fail.
+    let broken_dir = _directory.path().join("not-a-directory");
+    fs::write(&broken_dir, b"synthetic").expect("write file");
+    after_success(&db, &broken_dir, &outcome);
+
+    db.with_conn(|conn| {
+        let job = conn.query_row(
+            "SELECT status FROM jobs WHERE meeting_id = ?1",
+            [MEETING],
+            |row| row.get::<_, String>(0),
+        )?;
+        assert_eq!(job, "done");
+        Ok(())
+    })
+    .expect("job stays done");
+    assert!(audio.exists(), "the real audio is untouched");
+    let _ = audio_dir;
 }

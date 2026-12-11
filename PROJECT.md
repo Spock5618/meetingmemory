@@ -221,16 +221,20 @@ matching → aligning → done` обновляют прогресс, ошибк�
 от тестов; `LocalPipeline` связывает их с `identity` и `align`. Tauri-команд
 и UI у очереди нет; причины — `docs/adr/0004-queue-in-rust.md`.
 
-Retention аудио (TASK-014) вынесен в Rust-модуль `retention`
+Retention аудио (TASK-014, UX-012) вынесен в Rust-модуль `retention`
 (`src-tauri/src/retention/`). `deadline_for` считает канонический UTC-дедлайн
-для новой встречи, `cleanup` удаляет просроченный WAV из app data `audio/`,
-очищает `audio_path` и убирает осиротевшие `.wav` и старые `.wav.part`.
-Настройка `audio_retention_days` по умолчанию равна 7 дням, `0` выключает
-автоудаление; встречи с активным job, `imported` и `processing` пропускаются.
-Путь строится из проверенного `meeting_id`, а не из `audio_path`, поэтому
-внешние файлы и symlink не затрагиваются. Cleanup вызывается в Tauri `setup`
-best-effort; Tauri-команд, UI и таймера нет. Причины —
-`docs/adr/0005-audio-retention-in-rust.md`.
+для новой встречи только в режиме `days`, `cleanup` удаляет просроченный WAV
+из app data `audio/`, очищает `audio_path` и убирает осиротевшие `.wav` и
+старые `.wav.part`. По умолчанию действует `keep`: аудио не удаляется
+автоматически; доступны также `after_processing` (удаление после успешной
+обработки) и `days` (`1..=3650`). Режим хранится в `settings` рядом с
+`audio_retention_days` без миграции схемы; старые значения читаются
+совместимо (`N > 0` → `days`, отсутствие/`0` → `keep`). Встречи с активным
+job, `imported` и `processing` пропускаются. Путь строится из проверенного
+`meeting_id`, а не из `audio_path`, поэтому внешние файлы и symlink не
+затрагиваются. Cleanup вызывается в Tauri `setup` и раз в 6 часов в worker;
+`after_processing` добавляет точечное удаление после коммита `ready`.
+Причины — `docs/adr/0005-audio-retention-in-rust.md`.
 
 Первый пользовательский мост (TASK-015) вынесен в Rust-модули `commands` и
 `worker` (`src-tauri/src/commands/`, `src-tauri/src/worker/`, ADR 0006).
@@ -402,10 +406,10 @@ TASK-019 — `0003_meeting_provenance.sql` (`meetings.diarization_model` и
 исчерпания попыток, `imported` при отмене. ASR-провайдер, модель и язык
 сохраняются в `meetings` после успешного `transcribing`.
 
-С TASK-014 `retention` читает настройку `audio_retention_days` из `settings`
-(по умолчанию 7, `0` выключает автоудаление) и удаляет нормализованный WAV,
-когда `audio_delete_after` истёк, встреча находится в `ready` или терминальном
-`failed`, а активного job нет. После успешного unlink или подтверждённого
+С TASK-014 `retention` читает режим и `audio_retention_days` из `settings`
+(по умолчанию `keep`, аудио не удаляется) и удаляет нормализованный WAV,
+когда режим `days` и `audio_delete_after` истёк, встреча находится в `ready`
+или терминальном `failed`, а активного job нет. После успешного unlink или подтверждённого
 отсутствия файла `meetings.audio_path = NULL`; `audio_delete_after` остаётся
 аудитом. Транскрипт, `segments`, эмбеддинги, `meeting_speakers`,
 `voice_profiles`, `people`, `jobs` и история не меняются. Orphan-скан удаляет
@@ -726,21 +730,30 @@ Tauri-команд, UI и постоянного фонового цикла н�
 программно, запуск воркера из интерфейса — TASK-015. При старте выполняется
 только восстановление прерванных job'ов.
 
-### Retention аудио (TASK-014)
+### Retention аудио (TASK-014, UX-012)
 
-Реализовано в TASK-014 (`src-tauri/src/retention/`, ADR 0005):
+Реализовано в TASK-014 и расширено в UX-012 (`src-tauri/src/retention/`,
+ADR 0005 и его addendum):
 
-- `audio_retention_days` хранится в `settings` как JSON-число; отсутствие
-  ключа означает 7 дней, допустимо `0..=3650`, `0` выключает автоудаление.
-  Значение — только default для новых встреч; `audio_delete_after` конкретной
-  встречи авторитетен и при смене настройки не переписывается.
-- `deadline_for(now, days)` возвращает канонический UTC-дедлайн
-  `now + days * 24 ч` или `None` при `0`; невалидное время и слишком большое
-  значение — типизированная ошибка.
-- `cleanup` удаляет WAV у встреч в `ready` или терминальном `failed`, где
-  `audio_delete_after <= now`, а активного job нет. `imported`, `processing`,
-  `pending`/`running` и job, ждущий ретрая, пропускаются. Встречи без
-  дедлайна и с невалидным дедлайном не трогаются.
+- Режим хранения — `settings.audio_retention_mode`:
+  `keep | after_processing | days`; свежая установка и отсутствие ключа
+  означают `keep`. Старые установки читаются совместимо: `audio_retention_days
+  > 0` → `days`, отсутствие ключа дней или `0` → `keep`. `audio_retention_days`
+  хранится как JSON-число и нужен только в `days` (`1..=3650`); отсутствие
+  ключа в `days` даёт исторические 7 дней, битое значение — ошибку.
+- Значение — только default для новых встреч; `audio_delete_after` конкретной
+  встречи авторитетен. Смена режима на `keep`/`after_processing` очищает
+  старые дедлайны, возврат в `days` без preview/apply ничего не удаляет.
+- `deadline_for(now, mode, days)` возвращает канонический UTC-дедлайн
+  `now + days * 24 ч` только в `days`; в `keep`/`after_processing` — `None`.
+  Невалидное время и значение вне `1..=3650` — типизированная ошибка.
+- `cleanup` удаляет WAV по дате только в `days` у встреч в `ready` или
+  терминальном `failed`, где `audio_delete_after <= now`, а активного job нет.
+  `imported`, `processing`, `pending`/`running` и job, ждущий ретрая,
+  пропускаются. Встречи без дедлайна и с невалидным дедлайном не трогаются.
+- `after_processing` удаляет полное аудио точечно после коммита `ready`,
+  читая режим в момент завершения; ошибка удаления не роняет джобу.
+  Переобработка снова удаляет после успеха.
 - Порядок: unlink файла, затем очистка `audio_path` в короткой транзакции.
   Отсутствующий файл — успех (`missing`); ошибка unlink оставляет запись для
   следующего запуска. Повторный cleanup идемпотентен.
@@ -951,11 +964,12 @@ UI различает `local`, `remote` и `not_configured`; футер и ба�
 флагу `archiveMissingAudio`; кластеры, `segments` и старые связи не
 переписываются. Повторный запуск идемпотентен.
 
-Retention: сохранение `audio_retention_days` не удаляет файлы. Preview/apply
-пересчитывает дедлайны (`old_deadline − old_days + new_days`, база — `now` при
-отключённом retention), `0` очищает дедлайн, busy-встречи пропускаются, после
-apply выполняется один cleanup. Worker раз в 6 часов при простое вызывает
-cleanup; таймер монотонный, `now` — канонический RFC 3339.
+Retention: сохранение режима и дней не удаляет файлы. Preview/apply доступны
+только для `days` и пересчитывают дедлайны (`old_deadline − old_days +
+new_days`, база — `now` при отсутствии дедлайна); busy-встречи пропускаются,
+после apply выполняется один cleanup. В `keep`/`after_processing` дедлайны
+очищаются при сохранении. Worker раз в 6 часов при простое вызывает cleanup;
+таймер монотонный, `now` — канонический RFC 3339.
 
 ### Подключение ASR и выбор модели (TASK-020b)
 
@@ -1011,10 +1025,11 @@ cleanup; таймер монотонный, `now` — канонический R
 - Индикатор «локальный режим» в UI.
 - Телеметрии нет.
 - Экспорт не содержит путей, эмбеддингов и системной информации.
-- Аудио удаляется по retention (настройка, дефолт 7 дней, `0` выключает);
-  удаляется только нормализованный WAV в app data `audio/`, `audio_path`
-  становится `NULL`, а эмбеддинги и транскрипты остаются. После удаления
-  аудио split кластера недоступен. Политика и безопасное удаление —
+- Аудио удаляется по retention (по умолчанию `keep` — не удалять; также
+  `after_processing` и `days`); удаляется только нормализованный WAV в app
+  data `audio/`, `audio_path` становится `NULL`, а транскрипт, эмбеддинги,
+  профили и примеры голоса остаются. После удаления аудио split и
+  переобработка недоступны. Политика и безопасное удаление —
   `docs/adr/0005-audio-retention-in-rust.md`.
 - WebView не получает `audio_path`, SQL, эмбеддинги, URL ASR и ключи. Путь
   для проигрывания возвращают только `meeting_audio_source` и
@@ -1509,3 +1524,4 @@ UX-замечания — `tasks/UX-000-feedback-log.md` и файлы `tasks/UX
 | 2026-12-06 | Roadmap: до TASK-023 — TASK-022c (локальный Whisper и модели), TASK-022d (ASR по API), TASK-022e (MCP read-only), TASK-022f (MCP write и внешний ASR); затем TASK-023 (smoke) и TASK-024 (v0.1.0). TASK-022b приостановлена |
 | 2026-12-06 | TASK-021: автообновление и подпись — официальные `tauri-plugin-updater`/`tauri-plugin-process` (Rust + JS), capabilities `updater:allow-check`/`updater:allow-download-and-install`/`process:allow-restart`, `bundle.createUpdaterArtifacts`, публичный minisign-ключ и GitHub `latest.json`, feature `updates` с баннером/прогрессом/настройками, автопроверка только в production, stable-коды без raw-текста и plain-text release notes, `scripts/check-version.mjs` и `npm run version:check`, tag-only release workflow с draft-релизом, `.sig` и четырьмя платформами, опциональные macOS/Windows signing-хуки, `docs/releasing.md`; приватный ключ только в GitHub secrets, бандлинг/arm64/winget/brew — TASK-022 |
 | 2026-12-08 | UX-017: кластер без кандидата (`score < 0.70`) при 30–120 с или низком качестве создаёт новый `spk_XXXX` без профиля, чтобы голос сразу появился в «Людях»; `needs_review` остаётся только при кандидате, stale-профилях или чужой модели. Сводка спикеров в карточке заменяет список кластеров |
+| 2026-12-11 | UX-012: retention по умолчанию `keep` (аудио не удаляется), режимы `keep/after_processing/days` в `settings.audio_retention_mode` без миграции; старые `N>0` читаются как `days`, отсутствие/`0` — как `keep`; смена режима на не-`days` очищает дедлайны; `after_processing` удаляет аудио точечно после `ready`, читая режим на завершении; UI select режима, предупреждение, preview/apply только для `days`, переобработка недоступна без аудио; транскрипт, профили и `voices/` не трогаются |

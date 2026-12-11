@@ -66,7 +66,7 @@ const settingsFixture = {
     consentRequired: false,
     error: null,
   },
-  retention: { days: 7, maxDays: 3650 },
+  retention: { mode: "days", days: 7, maxDays: 3650 },
   identity: {
     scoreAuto: 0.8,
     marginAuto: 0.1,

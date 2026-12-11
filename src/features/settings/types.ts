@@ -38,7 +38,10 @@ export interface ModelsView {
   diarizerError: string | null;
 }
 
+export type RetentionMode = "keep" | "after_processing" | "days";
+
 export interface RetentionSettingsView {
+  mode: RetentionMode;
   days: number;
   maxDays: number;
 }

@@ -8,6 +8,7 @@ use crate::retention::MAX_AUDIO_RETENTION_DAYS;
 
 const ACTIVE_MODEL_KEY: &str = "active_model";
 const AUDIO_RETENTION_DAYS_KEY: &str = "audio_retention_days";
+const AUDIO_RETENTION_MODE_KEY: &str = "audio_retention_mode";
 const ONBOARDING_COMPLETED_KEY: &str = "onboarding_completed";
 
 /// Reader and writer for the `settings` key/value table.
@@ -105,6 +106,28 @@ impl SettingsRepo {
     /// documented default (7). Malformed JSON is rejected.
     pub fn audio_retention_days(conn: &Connection) -> DbResult<Option<u32>> {
         read_setting(conn, AUDIO_RETENTION_DAYS_KEY)
+    }
+
+    /// Stored retention mode. A missing row is `None`; a malformed or
+    /// non-string value is returned as an empty string so callers treat it as
+    /// the safe `keep` instead of falling back to a legacy day count.
+    pub fn retention_mode(conn: &Connection) -> DbResult<Option<String>> {
+        let value: Option<String> = conn
+            .query_row(
+                "SELECT value_json FROM settings WHERE key = ?1",
+                [AUDIO_RETENTION_MODE_KEY],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(value.map(|json| decode_json::<String>(&json).unwrap_or_default()))
+    }
+
+    /// Persist a validated retention mode.
+    pub fn set_retention_mode(conn: &Connection, mode: &str) -> DbResult<()> {
+        if !matches!(mode, "keep" | "after_processing" | "days") {
+            return Err(DbError::invalid("unknown audio retention mode"));
+        }
+        write_setting(conn, AUDIO_RETENTION_MODE_KEY, mode)
     }
 
     /// Validate and persist `audio_retention_days`. `0` disables automatic

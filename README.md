@@ -53,9 +53,10 @@ centroids against the local voice registry, producing stable `spk_XXXX` IDs in
 one transaction. The Rust alignment module assigns ASR words (or provider
 segments as a fallback) to diarization turns and replaces the meeting's
 `segments` in one transaction. The persistent Rust queue keeps one pipeline job
-per meeting with progress and retries, and the Rust retention module deletes
-expired normalized audio (7 days by default, `0` disables automatic deletion)
-while keeping transcripts, segments, and embeddings. TASK-015 added the first
+per meeting with progress and retries, and the Rust retention module keeps
+normalized audio by default and can delete it after successful processing or
+after N days, while keeping transcripts, segments, embeddings, profiles, and
+voice examples. TASK-015 added the first
 Tauri commands and a single background worker thread, so the desktop UI can
 import a recording, start or cancel processing, watch progress, open a meeting
 card, read the transcript, and play the normalized audio with click-to-seek.
@@ -127,9 +128,10 @@ real meeting data, names, or audio are shown in the repository.*
   alignment module** assigns words or fallback provider segments to speaker
   turns, builds timed segments, and replaces them in SQLite atomically. The
   **Rust queue** persists pipeline jobs with progress, retries, and restart
-  recovery. The **Rust retention module** deletes expired normalized WAVs
-  from the app-data `audio/` directory (7-day default, `0` disables) and
-  clears `audio_path` without touching transcripts or embeddings. **Voice
+  recovery. The **Rust retention module** keeps normalized WAVs in the
+  app-data `audio/` directory by default; in `days` mode or after successful
+  processing it deletes them and clears `audio_path` without touching
+  transcripts, embeddings, profiles, or voice examples. **Voice
   examples** are separate: up to three clean 3–8 s WAVs per person live in
   `voices/<spk_XXXX>/` with a versioned JSON manifest, survive audio and
   meeting deletion, and are removed with the person. The **Rust
@@ -347,7 +349,9 @@ diarizations; real runs need a configured ASR endpoint and ONNX models.
   transcript row seeks the player and highlights the active row.
 - Audio is served through the Tauri asset protocol scoped to
   `$APPDATA/audio/**`. After retention removes a WAV, the player is replaced by
-  a message and the transcript stays available.
+  a message; the transcript, voice profiles, and voice examples stay
+  available, and reprocessing is disabled until the recording is imported
+  again.
 - Cancel stops the job between pipeline stages; the current ASR request or ONNX
   pass is not interrupted.
 

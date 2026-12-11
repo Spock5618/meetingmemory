@@ -412,6 +412,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Audio is no longer deleted by default (UX-012). Retention now has three
+  modes stored in `settings.audio_retention_mode` without a schema migration:
+  `keep` (default; new and existing installs keep audio until the meeting is
+  deleted), `after_processing` (delete the full audio only after a successful
+  `ready`, including every successful reprocess), and `days` (`1..=3650`, the
+  previous deadline behavior). Legacy installs are read compatibly: a stored
+  positive `audio_retention_days` becomes `days`, while a missing value or `0`
+  becomes `keep`; `DEFAULT_AUDIO_RETENTION_DAYS = 7` is now only a legacy
+  fallback. Saving `keep` or `after_processing` clears existing deadlines, so
+  returning to `days` never deletes anything without an explicit
+  preview/apply. `keep` still runs orphan and stale `.part` cleanup. Retention
+  removes only the normalized WAV; transcripts, clusters, voice profiles,
+  people, history and `voices/` examples remain. The settings and onboarding
+  UI expose a radiogroup with consequences explained before saving, the day
+  field appears only in `days`, preview/apply are `days`-only, and
+  “Reprocess” is disabled without audio.
 - The “People” section is renamed to “Справочник голосов” / “Voice directory”
   in the tab, screen title, hint, tests and docs (UX-018). i18n keys, commands,
   DTOs, database schema and export format are unchanged; the “Проверить

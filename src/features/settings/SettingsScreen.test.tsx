@@ -66,7 +66,7 @@ function fixture(overrides: Partial<SettingsView> = {}): SettingsView {
       consentRequired: false,
       error: null,
     },
-    retention: { days: 7, maxDays: 3650 },
+    retention: { mode: "days", days: 7, maxDays: 3650 },
     identity: {
       scoreAuto: 0.8,
       marginAuto: 0.1,
@@ -255,6 +255,36 @@ describe("settings", () => {
     expect(clearKeyMock).toHaveBeenCalledTimes(1);
   });
 
+  it("switches between the three retention modes and hides days outside days mode", async () => {
+    const user = userEvent.setup();
+    resetStore(
+      fixture({
+        retention: { mode: "keep", days: 7, maxDays: 3650 },
+      }),
+    );
+
+    render(<SettingsScreen />);
+
+    const select = screen.getByRole("combobox", { name: "Режим хранения" });
+    expect(select).toHaveValue("keep");
+    expect(screen.queryByLabelText("Дней хранения")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /Пересчитать существующие/ }),
+    ).not.toBeInTheDocument();
+
+    await user.selectOptions(select, "after_processing");
+    expect(
+      screen.getByText(/Полное аудио новых и переобработанных встреч/),
+    ).toBeInTheDocument();
+
+    await user.selectOptions(select, "days");
+    const input = screen.getByLabelText("Дней хранения");
+    expect(input).toHaveAttribute("min", "1");
+    expect(
+      screen.getByRole("button", { name: /Пересчитать существующие/ }),
+    ).toBeInTheDocument();
+  });
+
   it("previews and applies a retention change", async () => {
     const user = userEvent.setup();
     resetStore(fixture());
@@ -285,24 +315,24 @@ describe("settings", () => {
     const input = screen.getByLabelText("Дней хранения");
     await user.clear(input);
     await user.type(input, "3");
-    await user.click(screen.getByRole("button", { name: "Предпросмотр" }));
-
-    expect(
-      await screen.findByText(/Затронуто встреч: 2/),
-    ).toBeInTheDocument();
     await user.click(
-      screen.getByRole("button", { name: "Применить к существующим" }),
+      screen.getByRole("button", { name: /Пересчитать существующие/ }),
     );
+
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText("Затронуто встреч").closest("div"),
+    ).toHaveTextContent("2");
     await user.click(
-      screen.getByRole("button", {
+      within(dialog).getByRole("button", {
         name: "Пересчитать и удалить истёкшее",
       }),
     );
 
     await waitFor(() => expect(applyRetentionMock).toHaveBeenCalledWith(3));
     expect(
-      await screen.findByText(/Обновлено встреч: 2/),
-    ).toBeInTheDocument();
+      within(await screen.findByRole("dialog")).getByText("Обновлено встреч").closest("div"),
+    ).toHaveTextContent("2");
   });
 
   it("disables model migration while jobs are active", async () => {

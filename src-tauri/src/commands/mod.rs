@@ -19,6 +19,7 @@ use crate::AppPaths;
 use crate::audio::AudioImporter;
 use crate::db::Database;
 use crate::queue;
+use crate::retention::RetentionMode;
 use crate::runtime::Runtime;
 use crate::settings::models_download::{self, DownloadEvent, DownloadRegistry};
 use crate::settings::{AsrSettingsInput, EnvSettings, IdentitySettingsInput, SecretStore};
@@ -391,13 +392,14 @@ pub fn clear_asr_api_key(
 
 #[tauri::command]
 pub fn save_audio_retention(
+    mode: RetentionMode,
     days: u32,
     db: tauri::State<'_, Database>,
     runtime: tauri::State<'_, Runtime>,
     secrets: tauri::State<'_, Arc<dyn SecretStore>>,
     paths: tauri::State<'_, AppPaths>,
 ) -> Result<SettingsView, UiError> {
-    service::save_retention_settings(&db, days)?;
+    service::save_retention_settings(&db, mode, days)?;
     service::settings_view(
         &db,
         &runtime,
