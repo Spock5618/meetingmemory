@@ -96,7 +96,7 @@
 | `probe_asr_models` | `input: AsrProbeInput` | `Vec<String>` | `invalid_asr_config`, `asr_probe_unauthorized`, `asr_probe_unsupported`, `asr_probe_failed` | `probeAsrModels()` | `GET {base}/models`; ключ write-only, ничего не сохраняет. |
 | `save_asr_settings` | `input: AsrSettingsInput` | `SettingsView` | `invalid_asr_config`, `asr_engine_missing`, `asr_model_missing`, `asr_model_corrupt`, `secret_store_unavailable` | `saveAsrSettings()` | Сохраняет ASR, меняет клиент в runtime; отзыв согласия отменяет задачи. |
 | `clear_asr_api_key` | — | `SettingsView` | `invalid_asr_config`, `asr_engine_missing`, `asr_model_missing`, `asr_model_corrupt`, `secret_store_unavailable` | `clearAsrApiKey()` | Удаляет ключ из keychain и пересобирает клиент. |
-| `save_audio_retention` | `days: u32` | `SettingsView` | `invalid_retention_days` | `saveAudioRetention()` | Сохраняет срок хранения аудио. |
+| `save_audio_retention` | `mode: RetentionMode`, `days: u32` | `SettingsView` | `invalid_retention_days` | `saveAudioRetention()` | Сохраняет режим (`keep`/`after_processing`/`days`) и дни; в не-`days` режимах очищает старые дедлайны. |
 | `preview_retention_change` | `days: u32` | `RetentionPreview` | `invalid_retention_days` | `previewRetentionChange()` | Сколько встреч затронет новый срок. |
 | `apply_retention_to_existing` | `days: u32` | `RetentionApplyReport` | `invalid_retention_days` | `applyRetentionToExisting()` | Применяет срок к существующим и чистит файлы. |
 | `save_identity_settings` | `input: IdentitySettingsInput` | `SettingsView` | `invalid_identity_settings` | `saveIdentitySettings()` | Сохраняет пороги матчинга. |
@@ -125,7 +125,8 @@
   `PersonDetail`, `PersonMeetingView`, `PersonClusterView`, `ClipView`,
   `MergePeopleResult`, `AddSpeakerProfileResult`, `VoiceExampleView`,
   `VoiceExamplesView`.
-- Настройки: `SettingsView` → `AsrSettingsView`, `RetentionSettingsView`,
+- Настройки: `SettingsView` → `AsrSettingsView`, `RetentionSettingsView`
+  (`mode: keep|after_processing|days`, `days`, `maxDays`),
   `IdentitySettingsView`, `ModelsView` + `ModelOptionView`, `AsrModelsView` +
   `AsrModelOptionView`, `DiagnosticsView`; отдельно `RuntimeStatus`,
   `ModelMigrationPreview`/`ModelMigrationReport`, `RetentionPreview`,

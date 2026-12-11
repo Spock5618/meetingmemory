@@ -650,7 +650,7 @@ fn reprocess_clears_previous_clusters_and_applies_the_current_gate() {
     assert_eq!(meeting(&db).status, MeetingStatus::Ready);
 
     set_min_speech_match(&db, 10_000);
-    let job = reprocess(&db, MEETING, AT).expect("reprocess");
+    let job = reprocess(&db, MEETING, AT, None).expect("reprocess");
     assert_eq!(job.status, JobStatus::Pending);
     assert!(
         db.with_conn(|conn| MeetingSpeakersRepo::list_by_meeting(conn, MEETING))
@@ -706,7 +706,7 @@ fn reprocess_keeps_hidden_name_rows() {
     })
     .expect("fixture");
 
-    reprocess(&db, MEETING, AT).expect("reprocess");
+    reprocess(&db, MEETING, AT, None).expect("reprocess");
 
     let rows = db
         .with_conn(|conn| NameVisibilityRepo::count(conn, "spk_0001"))
@@ -1135,4 +1135,26 @@ fn registered_turns_ignore_superseded_clusters() {
     let turns = super::pipeline::registered_turns(&db, MEETING).expect("turns");
     assert_eq!(turns.len(), 1);
     assert_eq!(turns[0].local_label, "SPK_00");
+}
+
+#[test]
+fn reprocess_stores_the_retention_deadline_from_the_caller() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let audio = audio_file(&directory);
+    let db = setup_db(Some(&audio));
+    let deadline = "2030-01-01T00:00:00Z";
+
+    let first = reprocess(&db, MEETING, AT, Some(deadline)).expect("reprocess with deadline");
+    assert_eq!(
+        meeting(&db).audio_delete_after.as_deref(),
+        Some(deadline),
+        "days mode passes a fresh deadline"
+    );
+    cancel(&db, first.id, AT).expect("cancel pending job");
+
+    reprocess(&db, MEETING, AT, None).expect("reprocess without deadline");
+    assert!(
+        meeting(&db).audio_delete_after.is_none(),
+        "keep/after_processing clear the deadline"
+    );
 }

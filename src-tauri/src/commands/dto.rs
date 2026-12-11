@@ -7,6 +7,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::db::models::{JobStatus, MeetingStatus, ProfileStatus, SpeakerStatus};
+use crate::retention::RetentionMode;
 use crate::settings::{AsrMode, SettingsSource};
 use crate::voices::VoiceExampleCategory;
 
@@ -351,6 +352,7 @@ pub struct ModelOptionView {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RetentionSettingsView {
+    pub mode: RetentionMode,
     pub days: u32,
     pub max_days: u32,
 }

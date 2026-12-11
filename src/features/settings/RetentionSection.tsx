@@ -3,11 +3,19 @@ import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
 
-import type { SettingsView } from "./types";
+import { RecalculateRetentionDialog } from "./RecalculateRetentionDialog";
+import type { RetentionMode, SettingsView } from "./types";
 import { useSettingsStore } from "./useSettingsStore";
 
 interface RetentionSectionProps {
   settings: SettingsView;
+}
+
+const MODES: RetentionMode[] = ["keep", "after_processing", "days"];
+
+function modeKey(mode: RetentionMode, suffix: "label" | "hint") {
+  const name = mode === "after_processing" ? "afterProcessing" : mode;
+  return `settings.retention.mode.${name}.${suffix}`;
 }
 
 export function RetentionSection({ settings }: RetentionSectionProps) {
@@ -20,45 +28,64 @@ export function RetentionSection({ settings }: RetentionSectionProps) {
   const applyRetention = useSettingsStore((state) => state.applyRetention);
   const resetRetention = useSettingsStore((state) => state.resetRetention);
 
+  const [mode, setMode] = useState<RetentionMode>(settings.retention.mode);
   const [days, setDays] = useState(String(settings.retention.days));
-  const [confirming, setConfirming] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [dialogOpen, setDialogOpen] = useState(false);
 
+  const maxDays = settings.retention.maxDays;
   const value = Number.parseInt(days, 10);
-  const valid =
-    Number.isInteger(value) &&
-    value >= 0 &&
-    value <= settings.retention.maxDays;
+  const daysValid = Number.isInteger(value) && value >= 1 && value <= maxDays;
+  const valid = mode !== "days" || daysValid;
+  const storedDays =
+    Number.isInteger(value) && value >= 0 && value <= maxDays
+      ? value
+      : Math.min(Math.max(1, settings.retention.days), maxDays);
 
-  const change = (next: string) => {
-    setDays(next);
+  const reset = () => {
     setSaved(false);
-    setConfirming(false);
     resetRetention();
+  };
+
+  const changeMode = (next: RetentionMode) => {
+    setMode(next);
+    reset();
+    if (next === "days" && !daysValid) {
+      setDays(String(Math.min(Math.max(1, settings.retention.days), maxDays)));
+    }
+  };
+
+  const changeDays = (next: string) => {
+    setDays(next);
+    reset();
   };
 
   const save = async () => {
     if (!valid) {
       return;
     }
-    setSaved(await saveRetention(value));
+    setSaved(await saveRetention(mode, storedDays));
   };
 
-  const runPreview = async () => {
-    if (!valid) {
+  const openRecalculate = async () => {
+    if (!daysValid) {
       return;
     }
-    setConfirming(false);
+    resetRetention();
+    setDialogOpen(true);
     await previewRetention(value);
   };
 
-  const confirm = async () => {
-    if (!valid) {
+  const apply = async () => {
+    if (!daysValid) {
       return;
     }
-    if (await applyRetention(value)) {
-      setConfirming(false);
-    }
+    await applyRetention(value);
+  };
+
+  const closeDialog = () => {
+    setDialogOpen(false);
+    resetRetention();
   };
 
   return (
@@ -70,98 +97,88 @@ export function RetentionSection({ settings }: RetentionSectionProps) {
         </p>
       </div>
 
-      <div className="flex flex-wrap items-end gap-3">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium">{t("settings.retention.days")}</span>
-          <input
-            className="w-28 rounded-md border border-input bg-background px-3 py-2"
-            type="number"
-            min={0}
-            max={settings.retention.maxDays}
-            value={days}
-            onChange={(event) => change(event.target.value)}
-          />
-        </label>
+      <label className="flex flex-col gap-1 text-sm">
+        <span className="font-medium">
+          {t("settings.retention.modeLabel")}
+        </span>
+        <select
+          className="w-full max-w-sm rounded-md border border-input bg-background px-3 py-2"
+          value={mode}
+          disabled={busy}
+          onChange={(event) => changeMode(event.target.value as RetentionMode)}
+        >
+          {MODES.map((option) => (
+            <option key={option} value={option}>
+              {t(modeKey(option, "label"))}
+            </option>
+          ))}
+        </select>
+      </label>
+      <p className="text-xs text-muted-foreground">{t(modeKey(mode, "hint"))}</p>
+
+      {mode === "after_processing" ? (
+        <p
+          role="note"
+          className="rounded-md border border-status-warning-border bg-status-warning-soft p-3 text-sm text-status-warning"
+        >
+          {t("settings.retention.afterProcessingWarning")}
+        </p>
+      ) : null}
+
+      {mode === "days" ? (
+        <>
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="flex flex-col gap-1 text-sm">
+              <span className="font-medium">
+                {t("settings.retention.days")}
+              </span>
+              <input
+                className="w-28 rounded-md border border-input bg-background px-3 py-2"
+                type="number"
+                min={1}
+                max={maxDays}
+                value={days}
+                onChange={(event) => changeDays(event.target.value)}
+              />
+            </label>
+          </div>
+          <p className="text-xs text-muted-foreground">
+            {t("settings.retention.daysHint", { max: maxDays })}
+          </p>
+        </>
+      ) : null}
+
+      <div className="flex flex-wrap items-center gap-3">
         <Button type="button" disabled={busy || !valid} onClick={() => void save()}>
           {t("actions.save")}
         </Button>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={busy || !valid}
-          onClick={() => void runPreview()}
-        >
-          {t("settings.retention.preview")}
-        </Button>
+        {mode === "days" ? (
+          <Button
+            type="button"
+            variant="link"
+            className="px-0"
+            disabled={busy || !daysValid}
+            onClick={() => void openRecalculate()}
+          >
+            {t("settings.retention.recalculate")}
+          </Button>
+        ) : null}
       </div>
-      <p className="text-xs text-muted-foreground">
-        {t("settings.retention.daysHint", { max: settings.retention.maxDays })}
-      </p>
+
       {saved ? (
         <p role="status" className="text-sm text-status-success">
           {t("settings.saved")}
         </p>
       ) : null}
 
-      {preview ? (
-        <div className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3 text-sm">
-          <p>
-            {t("settings.retention.previewResult", {
-              affected: preview.affected,
-              expired: preview.expired,
-              busy: preview.skippedBusy,
-            })}
-          </p>
-          {preview.expired > 0 ? (
-            <p className="font-medium text-status-danger">
-              {t("settings.retention.expiredWarning", {
-                count: preview.expired,
-              })}
-            </p>
-          ) : null}
-          {!confirming ? (
-            <Button
-              type="button"
-              variant="destructive"
-              disabled={busy || preview.affected === 0}
-              onClick={() => setConfirming(true)}
-            >
-              {t("settings.retention.applyExisting")}
-            </Button>
-          ) : (
-            <div className="flex flex-col gap-2 rounded-md border border-status-danger-border bg-status-danger-soft p-3 text-status-danger">
-              <p>{t("settings.retention.confirmApply")}</p>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="destructive"
-                  disabled={busy}
-                  onClick={() => void confirm()}
-                >
-                  {t("settings.retention.confirmAction")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setConfirming(false)}
-                >
-                  {t("actions.cancel")}
-                </Button>
-              </div>
-            </div>
-          )}
-        </div>
-      ) : null}
-
-      {report ? (
-        <p role="status" className="text-sm text-status-success">
-          {t("settings.retention.applied", {
-            updated: report.updated,
-            expired: report.expired,
-            deleted: report.cleanup.deleted,
-            busy: report.skippedBusy,
-          })}
-        </p>
+      {dialogOpen ? (
+        <RecalculateRetentionDialog
+          preview={preview}
+          report={report}
+          busy={busy}
+          onApply={() => void apply()}
+          onClose={closeDialog}
+        />
       ) : null}
     </section>
   );

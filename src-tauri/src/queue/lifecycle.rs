@@ -38,10 +38,16 @@ pub fn enqueue(db: &Database, meeting_id: &str, now: &str) -> QueueResult<Job> {
 ///
 /// Old segments, clusters (including superseded rows) and jobs are removed in
 /// the same transaction as the new job. People and voice profiles are left
-/// untouched; the caller checks that the normalized audio still exists.
-pub fn reprocess(db: &Database, meeting_id: &str, now: &str) -> QueueResult<Job> {
+/// untouched; the caller checks that the normalized audio still exists and
+/// passes the retention deadline computed for the current mode.
+pub fn reprocess(
+    db: &Database,
+    meeting_id: &str,
+    now: &str,
+    audio_delete_after: Option<&str>,
+) -> QueueResult<Job> {
     validate_now(now)?;
-    db.with_conn(|conn| Ok(reprocess_in(conn, meeting_id, now)))?
+    db.with_conn(|conn| Ok(reprocess_in(conn, meeting_id, now, audio_delete_after)))?
 }
 
 /// Take the next pending or retry-ready job and mark it running.
@@ -129,7 +135,12 @@ fn enqueue_in(conn: &Connection, meeting_id: &str, now: &str) -> QueueResult<Job
     )?)
 }
 
-fn reprocess_in(conn: &mut Connection, meeting_id: &str, now: &str) -> QueueResult<Job> {
+fn reprocess_in(
+    conn: &mut Connection,
+    meeting_id: &str,
+    now: &str,
+    audio_delete_after: Option<&str>,
+) -> QueueResult<Job> {
     let tx = conn.transaction()?;
     if MeetingsRepo::get(&tx, meeting_id)?.is_none() {
         return Err(QueueError::MeetingNotFound(meeting_id.to_string()));
@@ -142,6 +153,7 @@ fn reprocess_in(conn: &mut Connection, meeting_id: &str, now: &str) -> QueueResu
     MeetingSpeakersRepo::delete_by_meeting(&tx, meeting_id)?;
     JobsRepo::delete_by_meeting(&tx, meeting_id)?;
     MeetingsRepo::update_status(&tx, meeting_id, MeetingStatus::Imported)?;
+    MeetingsRepo::update_audio_delete_after(&tx, meeting_id, audio_delete_after)?;
 
     let job = JobsRepo::create(
         &tx,

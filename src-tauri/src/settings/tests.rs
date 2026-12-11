@@ -46,7 +46,11 @@ fn empty_database_uses_documented_defaults() {
     let env = EnvSettings::default();
     let settings = AppSettings::load(&db, &secrets, &env).expect("load");
     assert!(!settings.onboarding_completed);
-    assert_eq!(settings.retention_days, 7);
+    assert_eq!(settings.retention.audio_retention_days, 7);
+    assert_eq!(
+        settings.retention.mode,
+        crate::retention::RetentionMode::Keep
+    );
     assert_eq!(
         settings.identity,
         crate::db::models::IdentitySettings::default()
@@ -234,8 +238,14 @@ fn secret_store_failure_is_reported_without_sqlite_fallback() {
 #[test]
 fn retention_and_identity_are_validated() {
     let db = Database::open_in_memory().expect("open");
-    assert_eq!(save_retention(&db, 0).expect("retention"), 0);
-    assert!(save_retention(&db, 3651).is_err());
+    assert_eq!(
+        save_retention(&db, crate::retention::RetentionMode::Keep, 7)
+            .expect("retention")
+            .mode,
+        crate::retention::RetentionMode::Keep
+    );
+    assert!(save_retention(&db, crate::retention::RetentionMode::Days, 0).is_err());
+    assert!(save_retention(&db, crate::retention::RetentionMode::Days, 3651).is_err());
 
     let input = IdentitySettingsInput {
         score_auto: 0.80,

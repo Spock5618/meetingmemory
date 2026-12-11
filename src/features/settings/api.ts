@@ -7,6 +7,7 @@ import type {
   ModelMigrationPreview,
   ModelMigrationReport,
   RetentionApplyReport,
+  RetentionMode,
   RetentionPreview,
   SettingsView,
 } from "./types";
@@ -30,8 +31,11 @@ export function clearAsrApiKey(): Promise<SettingsView> {
   return invoke<SettingsView>("clear_asr_api_key");
 }
 
-export function saveAudioRetention(days: number): Promise<SettingsView> {
-  return invoke<SettingsView>("save_audio_retention", { days });
+export function saveAudioRetention(
+  mode: RetentionMode,
+  days: number,
+): Promise<SettingsView> {
+  return invoke<SettingsView>("save_audio_retention", { mode, days });
 }
 
 export function previewRetentionChange(

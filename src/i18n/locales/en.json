@@ -98,7 +98,8 @@
     "deleteNoSpeakers": "This meeting has no speakers linked to people yet.",
     "deleteInfoFailed": "Could not check the speakers. The meeting will be deleted, and people and voice profiles will stay.",
     "deleteConfirm": "Delete meeting",
-    "deleteSuccess": "Deleted “{{title}}”. Speakers deleted: {{people}}; voice profiles: {{profiles}}; kept because of other meetings: {{keptShared}}; kept by your choice: {{keptByChoice}}."
+    "deleteSuccess": "Deleted “{{title}}”. Speakers deleted: {{people}}; voice profiles: {{profiles}}; kept because of other meetings: {{keptShared}}; kept by your choice: {{keptByChoice}}.",
+    "reprocessNoAudio": "Audio was deleted — import the recording again to reprocess the meeting."
   },
   "people": {
     "listTitle": "Voice directory",
@@ -222,7 +223,7 @@
   "audio": {
     "playerLabel": "Meeting audio",
     "playFrom": "Play from {{time}}",
-    "deleted": "Audio was removed by the retention policy. The transcript is still available.",
+    "deleted": "Audio was removed by the retention policy. The transcript, voice profiles and voice examples remain available.",
     "unavailable": "Audio is unavailable, but the transcript is still available."
   },
   "runtime": {
@@ -486,16 +487,46 @@
     },
     "retention": {
       "title": "Audio retention",
-      "hint": "The new deadline applies to new meetings. Existing meetings can be recalculated separately.",
+      "hint": "Audio is kept by default. The mode applies to new meetings; existing meetings can be recalculated separately.",
       "days": "Retention days",
-      "daysHint": "0 disables automatic deletion; maximum {{max}} days.",
+      "daysHint": "From 1 to {{max}} days. The count starts at import.",
       "preview": "Preview",
       "previewResult": "Meetings affected: {{affected}}, expire immediately: {{expired}}, skipped because of processing: {{busy}}.",
       "expiredWarning": "Audio will be deleted right after confirmation: {{count}}.",
       "applyExisting": "Apply to existing meetings",
       "confirmApply": "Recalculate existing deadlines? A shorter retention can delete audio immediately.",
       "confirmAction": "Recalculate and delete expired",
-      "applied": "Meetings updated: {{updated}}, expired: {{expired}}, files deleted: {{deleted}}, skipped because of processing: {{busy}}."
+      "applied": "Meetings updated: {{updated}}, expired: {{expired}}, files deleted: {{deleted}}, skipped because of processing: {{busy}}.",
+      "modeLabel": "Storage mode",
+      "mode": {
+        "keep": {
+          "label": "Never delete",
+          "hint": "Audio stays until you delete the meeting."
+        },
+        "afterProcessing": {
+          "label": "After processing",
+          "hint": "Delete the full audio after successful processing."
+        },
+        "days": {
+          "label": "After N days",
+          "hint": "Delete audio a set number of days after import."
+        }
+      },
+      "afterProcessingWarning": "The full audio of new and reprocessed meetings will be deleted after successful processing. Full recording playback, cluster splitting and reprocessing will become unavailable. The transcript, voice profiles and voice examples will remain.",
+      "recalculate": "Recalculate existing…",
+      "dialogTitle": "Recalculate existing meetings",
+      "dialogHint": "Audio deadlines will be recalculated for the new retention period. If a new deadline is already in the past, its audio will be deleted immediately. This cannot be undone.",
+      "previewLoading": "Counting affected meetings…",
+      "previewFailed": "Could not calculate the change. Try again.",
+      "close": "Close",
+      "metrics": {
+        "updated": "Meetings updated",
+        "didExpire": "Expired immediately",
+        "deleted": "Files deleted",
+        "busy": "Skipped while processing",
+        "affected": "Meetings affected",
+        "willExpire": "Will expire immediately"
+      }
     },
     "models": {
       "title": "Local models",
@@ -642,7 +673,7 @@
     },
     "retention": {
       "title": "Audio retention",
-      "body": "Choose how many days to keep normalized audio. 0 disables automatic deletion."
+      "body": "Audio is not deleted by default. You can delete it after successful processing or after a set number of days."
     },
     "done": {
       "title": "Done",

@@ -50,6 +50,10 @@ fn audio_file(audio_dir: &Path, id: &str) -> std::path::PathBuf {
     audio_dir.join(format!("{id}.wav"))
 }
 
+fn use_days(db: &Database, days: u32) {
+    save(db, RetentionMode::Days, days).expect("save days mode");
+}
+
 fn job(
     meeting_id: &str,
     status: JobStatus,
@@ -139,6 +143,7 @@ fn settings_default_round_trip_and_bounds() {
         assert_eq!(
             RetentionSettings::load(conn)?,
             RetentionSettings {
+                mode: RetentionMode::Keep,
                 audio_retention_days: DEFAULT_AUDIO_RETENTION_DAYS,
             }
         );
@@ -184,48 +189,64 @@ fn malformed_retention_settings_are_rejected() {
 #[test]
 fn deadline_for_uses_canonical_utc() {
     assert_eq!(
-        deadline_for("2026-12-05T20:30:45Z", 1)
+        deadline_for("2026-12-05T20:30:45Z", RetentionMode::Days, 1)
             .expect("one day")
             .as_deref(),
         Some("2026-12-06T20:30:45Z")
     );
     assert_eq!(
-        deadline_for("2026-12-05T00:00:00Z", 7)
+        deadline_for("2026-12-05T00:00:00Z", RetentionMode::Days, 7)
             .expect("week")
             .as_deref(),
         Some("2026-12-12T00:00:00Z")
     );
     assert_eq!(
-        deadline_for("2026-12-05T00:00:00Z", 30)
+        deadline_for("2026-12-05T00:00:00Z", RetentionMode::Days, 30)
             .expect("month")
             .as_deref(),
         Some("2027-01-04T00:00:00Z")
     );
     assert_eq!(
-        deadline_for("2024-02-28T12:00:00Z", 1)
+        deadline_for("2024-02-28T12:00:00Z", RetentionMode::Days, 1)
             .expect("leap")
             .as_deref(),
         Some("2024-02-29T12:00:00Z")
     );
     assert_eq!(
-        deadline_for("2024-02-29T00:00:00Z", 1)
+        deadline_for("2024-02-29T00:00:00Z", RetentionMode::Days, 1)
             .expect("leap end")
             .as_deref(),
         Some("2024-03-01T00:00:00Z")
     );
     assert_eq!(
-        deadline_for("2026-12-31T23:59:59Z", 1)
+        deadline_for("2026-12-31T23:59:59Z", RetentionMode::Days, 1)
             .expect("year")
             .as_deref(),
         Some("2027-01-01T23:59:59Z")
     );
-    assert_eq!(deadline_for("2026-12-05T00:00:00Z", 0).expect("off"), None);
+    assert_eq!(
+        deadline_for("2026-12-05T00:00:00Z", RetentionMode::Keep, 7).expect("keep"),
+        None
+    );
+    assert_eq!(
+        deadline_for("2026-12-05T00:00:00Z", RetentionMode::AfterProcessing, 7)
+            .expect("after processing"),
+        None
+    );
     assert!(matches!(
-        deadline_for("2026-12-05T00:00:00Z", MAX_AUDIO_RETENTION_DAYS + 1),
+        deadline_for("2026-12-05T00:00:00Z", RetentionMode::Days, 0),
+        Err(RetentionError::InvalidRetentionDays(0))
+    ));
+    assert!(matches!(
+        deadline_for(
+            "2026-12-05T00:00:00Z",
+            RetentionMode::Days,
+            MAX_AUDIO_RETENTION_DAYS + 1
+        ),
         Err(RetentionError::InvalidRetentionDays(_))
     ));
     assert!(matches!(
-        deadline_for("2026-02-30T00:00:00Z", 7),
+        deadline_for("2026-02-30T00:00:00Z", RetentionMode::Days, 7),
         Err(RetentionError::InvalidTimestamp)
     ));
 }
@@ -235,6 +256,7 @@ fn expired_audio_is_deleted_without_touching_identity_data() {
     let directory = tempfile::tempdir().expect("tempdir");
     let audio_dir = directory.path().join("audio");
     let db = Database::open_in_memory().expect("open");
+    use_days(&db, 7);
     db.with_conn(|conn| {
         MeetingsRepo::create(
             conn,
@@ -290,6 +312,7 @@ fn cleanup_skips_meetings_that_still_need_audio() {
     let directory = tempfile::tempdir().expect("tempdir");
     let audio_dir = directory.path().join("audio");
     let db = Database::open_in_memory().expect("open");
+    use_days(&db, 7);
     let cases = [
         ("meeting_future", MeetingStatus::Ready, Some(FUTURE)),
         ("meeting_imported", MeetingStatus::Imported, Some(PAST)),
@@ -340,6 +363,7 @@ fn missing_files_clear_the_reference_and_invalid_deadlines_do_not_delete() {
     let directory = tempfile::tempdir().expect("tempdir");
     let audio_dir = directory.path().join("audio");
     let db = Database::open_in_memory().expect("open");
+    use_days(&db, 7);
     db.with_conn(|conn| {
         MeetingsRepo::create(
             conn,
@@ -394,6 +418,7 @@ fn cleanup_is_idempotent() {
     let directory = tempfile::tempdir().expect("tempdir");
     let audio_dir = directory.path().join("audio");
     let db = Database::open_in_memory().expect("open");
+    use_days(&db, 7);
     db.with_conn(|conn| {
         MeetingsRepo::create(
             conn,
@@ -452,6 +477,7 @@ fn external_audio_path_is_never_deleted() {
     let outside = directory.path().join("outside.wav");
     write_file(&outside);
     let db = Database::open_in_memory().expect("open");
+    use_days(&db, 7);
     db.with_conn(|conn| {
         MeetingsRepo::create(
             conn,
@@ -489,6 +515,7 @@ fn symlinks_and_directories_are_skipped() {
     let outside = directory.path().join("outside.wav");
     write_file(&outside);
     let db = Database::open_in_memory().expect("open");
+    use_days(&db, 7);
     db.with_conn(|conn| {
         for id in ["meeting_link", "meeting_dir"] {
             MeetingsRepo::create(
@@ -760,4 +787,275 @@ fn apply_with_zero_days_only_clears_deadlines() {
     })
     .expect("deadline");
     assert!(audio_file(&audio_dir, "meeting_01").exists());
+}
+
+#[test]
+fn load_reads_modes_and_legacy_values_safely() {
+    let db = Database::open_in_memory().expect("open");
+    db.with_conn(|conn| {
+        assert_eq!(
+            RetentionSettings::load(conn)?,
+            RetentionSettings {
+                mode: RetentionMode::Keep,
+                audio_retention_days: DEFAULT_AUDIO_RETENTION_DAYS,
+            }
+        );
+
+        SettingsRepo::set_audio_retention_days(conn, 7)?;
+        assert_eq!(
+            RetentionSettings::load(conn)?.mode,
+            RetentionMode::Days,
+            "legacy 7 days means days"
+        );
+
+        SettingsRepo::set_retention_mode(conn, "keep")?;
+        assert_eq!(RetentionSettings::load(conn)?.mode, RetentionMode::Keep);
+
+        conn.execute("DELETE FROM settings WHERE key = 'audio_retention_mode'", [])?;
+        SettingsRepo::set_audio_retention_days(conn, 0)?;
+        assert_eq!(
+            RetentionSettings::load(conn)?.mode,
+            RetentionMode::Keep,
+            "legacy zero means keep"
+        );
+
+        conn.execute(
+            "INSERT INTO settings (key, value_json) VALUES ('audio_retention_mode', '\"unknown-mode\"')
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+            [],
+        )?;
+        assert_eq!(
+            RetentionSettings::load(conn)?.mode,
+            RetentionMode::Keep,
+            "unknown mode means keep"
+        );
+
+        conn.execute(
+            "INSERT INTO settings (key, value_json) VALUES ('audio_retention_mode', '7')
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+            [],
+        )?;
+        assert_eq!(
+            RetentionSettings::load(conn)?.mode,
+            RetentionMode::Keep,
+            "a non-string mode is broken and means keep"
+        );
+
+        conn.execute("DELETE FROM settings WHERE key = 'audio_retention_days'", [])?;
+        SettingsRepo::set_retention_mode(conn, "days")?;
+        assert_eq!(
+            RetentionSettings::load(conn)?.audio_retention_days,
+            DEFAULT_AUDIO_RETENTION_DAYS,
+            "days without a stored count uses the historical default"
+        );
+
+        SettingsRepo::set_audio_retention_days(conn, 0)?;
+        assert!(matches!(
+            RetentionSettings::load(conn)?.validate(),
+            Err(RetentionError::InvalidRetentionDays(0))
+        ));
+
+        conn.execute(
+            "INSERT INTO settings (key, value_json) VALUES ('audio_retention_days', '3651')
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+            [],
+        )?;
+        assert!(matches!(
+            RetentionSettings::load(conn)?.validate(),
+            Err(RetentionError::InvalidRetentionDays(_))
+        ));
+        Ok(())
+    })
+    .expect("modes");
+}
+
+#[test]
+fn malformed_day_json_in_days_mode_is_an_error() {
+    let db = Database::open_in_memory().expect("open");
+    db.with_conn(|conn| {
+        SettingsRepo::set_retention_mode(conn, "days")?;
+        conn.execute(
+            "INSERT INTO settings (key, value_json) VALUES ('audio_retention_days', '\"broken\"')
+             ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+            [],
+        )?;
+        assert!(RetentionSettings::load(conn).is_err());
+        Ok(())
+    })
+    .expect("malformed day json");
+}
+
+#[test]
+fn save_clears_deadlines_only_outside_days_mode() {
+    let db = Database::open_in_memory().expect("open");
+    db.with_conn(|conn| {
+        MeetingsRepo::create(
+            conn,
+            &meeting(
+                "meeting_01",
+                MeetingStatus::Ready,
+                Some("audio/meeting_01.wav"),
+                Some(FUTURE),
+            ),
+        )?;
+        Ok(())
+    })
+    .expect("seed");
+
+    save(&db, RetentionMode::Keep, 7).expect("save keep");
+    db.with_conn(|conn| {
+        assert!(
+            MeetingsRepo::get(conn, "meeting_01")?
+                .expect("meeting")
+                .audio_delete_after
+                .is_none()
+        );
+        MeetingsRepo::update_audio_delete_after(conn, "meeting_01", Some(FUTURE))?;
+        Ok(())
+    })
+    .expect("keep");
+
+    save(&db, RetentionMode::AfterProcessing, 7).expect("save after");
+    db.with_conn(|conn| {
+        assert!(
+            MeetingsRepo::get(conn, "meeting_01")?
+                .expect("meeting")
+                .audio_delete_after
+                .is_none()
+        );
+        MeetingsRepo::update_audio_delete_after(conn, "meeting_01", Some(FUTURE))?;
+        Ok(())
+    })
+    .expect("after");
+
+    save(&db, RetentionMode::Days, 3).expect("save days");
+    db.with_conn(|conn| {
+        assert_eq!(
+            MeetingsRepo::get(conn, "meeting_01")?
+                .expect("meeting")
+                .audio_delete_after
+                .as_deref(),
+            Some(FUTURE),
+            "saving days does not recalculate existing deadlines"
+        );
+        Ok(())
+    })
+    .expect("days");
+
+    assert!(save(&db, RetentionMode::Days, 0).is_err());
+    assert!(save(&db, RetentionMode::Days, MAX_AUDIO_RETENTION_DAYS + 1).is_err());
+}
+
+#[test]
+fn keep_and_after_processing_never_delete_by_date_but_remove_orphans() {
+    for mode in [RetentionMode::Keep, RetentionMode::AfterProcessing] {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let audio_dir = directory.path().join("audio");
+        let db = Database::open_in_memory().expect("open");
+        save(&db, mode, 7).expect("save");
+        db.with_conn(|conn| {
+            MeetingsRepo::create(
+                conn,
+                &meeting(
+                    "meeting_01",
+                    MeetingStatus::Ready,
+                    Some("audio/meeting_01.wav"),
+                    Some(PAST),
+                ),
+            )?;
+            Ok(())
+        })
+        .expect("seed");
+        write_file(&audio_file(&audio_dir, "meeting_01"));
+        write_file(&audio_file(&audio_dir, "meeting_orphan"));
+
+        let report = cleanup(&db, &audio_dir, AT).expect("cleanup");
+        assert_eq!(report.due, 0, "{mode:?}");
+        assert_eq!(report.deleted, 0, "{mode:?}");
+        assert_eq!(report.orphans_removed, 1, "{mode:?}");
+        assert!(audio_file(&audio_dir, "meeting_01").exists(), "{mode:?}");
+    }
+}
+
+#[test]
+fn after_processing_removes_audio_only_after_success_and_reads_mode_then() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let audio_dir = directory.path().join("audio");
+    let db = Database::open_in_memory().expect("open");
+    db.with_conn(|conn| {
+        MeetingsRepo::create(
+            conn,
+            &meeting(
+                "meeting_01",
+                MeetingStatus::Ready,
+                Some("audio/meeting_01.wav"),
+                None,
+            ),
+        )?;
+        let owner = PeopleRepo::create(conn, &person())?;
+        VoiceProfilesRepo::create(conn, &profile(&owner.id))?;
+        SegmentsRepo::replace_for_meeting(conn, "meeting_01", &[segment()])?;
+        Ok(())
+    })
+    .expect("seed");
+    let path = audio_file(&audio_dir, "meeting_01");
+    write_file(&path);
+
+    save(&db, RetentionMode::AfterProcessing, 7).expect("save after");
+    assert!(
+        remove_audio_after_success(&db, &audio_dir, "meeting_01").expect("remove"),
+        "successful run removes audio"
+    );
+    assert!(!path.exists());
+    db.with_conn(|conn| {
+        let stored = MeetingsRepo::get(conn, "meeting_01")?.expect("meeting");
+        assert!(stored.audio_path.is_none());
+        assert_eq!(stored.audio_delete_after, None);
+        assert_eq!(SegmentsRepo::list_by_meeting(conn, "meeting_01")?.len(), 1);
+        assert_eq!(VoiceProfilesRepo::list_all(conn)?.len(), 1);
+        assert_eq!(PeopleRepo::list(conn, true)?.len(), 1);
+        Ok(())
+    })
+    .expect("preserved");
+
+    // A reprocess that succeeds again removes the recreated audio again.
+    write_file(&path);
+    assert!(remove_audio_after_success(&db, &audio_dir, "meeting_01").expect("remove again"));
+    assert!(!path.exists());
+
+    // Switching to keep before completion cancels the removal.
+    write_file(&path);
+    save(&db, RetentionMode::Keep, 7).expect("save keep");
+    assert!(!remove_audio_after_success(&db, &audio_dir, "meeting_01").expect("cancelled"));
+    assert!(path.exists());
+
+    // A missing file is treated as already removed and clears the reference.
+    fs::remove_file(&path).expect("remove file");
+    save(&db, RetentionMode::AfterProcessing, 7).expect("save after again");
+    assert!(remove_audio_after_success(&db, &audio_dir, "meeting_01").expect("missing"));
+    db.with_conn(|conn| {
+        assert!(
+            MeetingsRepo::get(conn, "meeting_01")?
+                .expect("meeting")
+                .audio_path
+                .is_none()
+        );
+        Ok(())
+    })
+    .expect("reference");
+}
+
+#[test]
+fn retention_never_touches_voice_examples() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let audio_dir = directory.path().join("audio");
+    let voices_dir = directory.path().join("voices").join("person_a");
+    let example = voices_dir.join("example_01.wav");
+    write_file(&example);
+    let db = Database::open_in_memory().expect("open");
+    save(&db, RetentionMode::Days, 1).expect("save days");
+
+    let report = cleanup(&db, &audio_dir, "2030-01-01T00:00:00Z").expect("cleanup");
+    assert_eq!(report.deleted, 0);
+    assert!(example.exists(), "voices/ is outside retention");
 }

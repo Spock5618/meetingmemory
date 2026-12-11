@@ -83,7 +83,12 @@ export function MeetingDetail() {
   const exportReady = meeting.status === "ready" && !job?.active;
   const canExport = exportReady && !exporting;
   const canReprocess =
+    !job?.active &&
+    (meeting.status === "ready" || meeting.status === "failed") &&
+    meeting.audioAvailable;
+  const showReprocess =
     !job?.active && (meeting.status === "ready" || meeting.status === "failed");
+  const reprocessHintId = "meeting-reprocess-hint";
   const deleteBusy = Boolean(job?.active) || meeting.status === "processing";
   const summaryReady = meeting.status === "ready" && !job?.active;
   const exportHintId = "meeting-export-hint";
@@ -173,17 +178,30 @@ export function MeetingDetail() {
                 {t("actions.cancel")}
               </Button>
             ) : null}
-            {canReprocess ? (
+            {showReprocess ? (
               <Button
                 type="button"
                 variant="outline"
-                disabled={reprocessing}
+                disabled={reprocessing || !canReprocess}
+                title={
+                  canReprocess
+                    ? undefined
+                    : t("meetings.reprocessNoAudio")
+                }
+                aria-describedby={
+                  canReprocess ? undefined : reprocessHintId
+                }
                 onClick={() => setReprocessFor(meeting.id)}
               >
                 {reprocessing
                   ? t("meetings.reprocessing")
                   : t("actions.reprocess")}
               </Button>
+            ) : null}
+            {showReprocess && !canReprocess ? (
+              <span id={reprocessHintId} className="sr-only">
+                {t("meetings.reprocessNoAudio")}
+              </span>
             ) : null}
             <Button
               type="button"

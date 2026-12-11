@@ -169,6 +169,8 @@ fn import_creates_meeting_and_normalized_audio() {
     write_synthetic_wav(&source);
     let importer = AudioImporter::new(directory.path().join("appdata"));
     let db = Database::open_in_memory().expect("open db");
+    db.with_conn(|conn| SettingsRepo::set_retention_mode(conn, "days"))
+        .expect("days mode");
 
     let item = service::import_meeting(&db, &importer, &source, AT).expect("import");
     assert!(item.id.starts_with("mtg_"));
@@ -262,6 +264,8 @@ fn import_cleans_up_after_a_post_import_failure() {
     write_synthetic_wav(&source);
     let importer = AudioImporter::new(directory.path().join("appdata"));
     let db = Database::open_in_memory().expect("open db");
+    db.with_conn(|conn| SettingsRepo::set_retention_mode(conn, "days"))
+        .expect("days mode");
 
     let error = service::import_meeting(&db, &importer, &source, "not-a-timestamp")
         .expect_err("invalid now");
@@ -3104,4 +3108,33 @@ fn voice_examples_are_listed_without_paths_and_have_a_safe_source() {
 
     let listed = service::list_voice_examples(&db, &importer, &person_id).expect("list");
     assert_eq!(listed.examples, view.examples);
+}
+
+#[test]
+fn import_leaves_no_deadline_outside_days_mode() {
+    if !tools_available() {
+        eprintln!("skipping ffmpeg integration test: tools are not available");
+        return;
+    }
+    for mode in [None, Some("keep"), Some("after_processing")] {
+        let directory = tempfile::tempdir().expect("tempdir");
+        let source = directory.path().join("Synthetic sync.wav");
+        write_synthetic_wav(&source);
+        let importer = AudioImporter::new(directory.path().join("appdata"));
+        let db = Database::open_in_memory().expect("open db");
+        if let Some(mode) = mode {
+            db.with_conn(|conn| SettingsRepo::set_retention_mode(conn, mode))
+                .expect("retention mode");
+        }
+
+        let item = service::import_meeting(&db, &importer, &source, AT).expect("import");
+        let meeting = db
+            .with_conn(|conn| MeetingsRepo::get(conn, &item.id))
+            .expect("lookup")
+            .expect("meeting");
+        assert!(
+            meeting.audio_delete_after.is_none(),
+            "mode {mode:?} must not schedule deletion"
+        );
+    }
 }

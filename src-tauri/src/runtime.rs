@@ -404,7 +404,7 @@ mod tests {
                 consent,
                 api_key_set: false,
             },
-            retention_days: 7,
+            retention: crate::retention::RetentionSettings::default(),
             identity: crate::db::models::IdentitySettings::default(),
             active_model: Some(EmbeddingModel {
                 model: "wespeaker-resnet34-lm".to_string(),

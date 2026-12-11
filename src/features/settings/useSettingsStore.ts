@@ -21,6 +21,7 @@ import type {
   ModelMigrationPreview,
   ModelMigrationReport,
   RetentionApplyReport,
+  RetentionMode,
   RetentionPreview,
   SettingsView,
 } from "./types";
@@ -37,7 +38,7 @@ interface SettingsState {
   loadSettings: () => Promise<void>;
   saveAsr: (input: AsrSettingsInput) => Promise<boolean>;
   clearApiKey: () => Promise<boolean>;
-  saveRetention: (days: number) => Promise<boolean>;
+  saveRetention: (mode: RetentionMode, days: number) => Promise<boolean>;
   previewRetention: (days: number) => Promise<RetentionPreview | null>;
   applyRetention: (days: number) => Promise<boolean>;
   saveIdentity: (input: IdentitySettingsInput) => Promise<boolean>;
@@ -94,7 +95,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
 
     saveAsr: (input) => run(() => saveAsrSettings(input)),
     clearApiKey: () => run(async () => clearAsrApiKey()),
-    saveRetention: (days) => run(() => saveAudioRetention(days)),
+    saveRetention: (mode, days) => run(() => saveAudioRetention(mode, days)),
     saveIdentity: (input) => run(() => saveIdentitySettings(input)),
 
     previewRetention: async (days) => {
