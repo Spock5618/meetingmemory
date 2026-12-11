@@ -12,7 +12,8 @@ interface SpeakerSummaryProps {
 
 /**
  * Compact replacement for the full cluster list at the top of a ready meeting.
- * Naming happens in the «Люди» section, so the card only links there.
+ * Naming happens in the «Справочник голосов» section, so the card only links
+ * there.
  */
 export function SpeakerSummary({
   speakers,

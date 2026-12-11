@@ -370,10 +370,10 @@ diarizations; real runs need a configured ASR endpoint and ONNX models.
 - The review screen also supports cluster edits: merging 2–16 clusters,
   splitting one cluster at turn boundaries, and removing an incorrect match.
 
-### People directory
+### Voice directory
 
-- A People tab next to Meetings opens a master-detail directory without a
-  router. The list searches names and aliases case-insensitively, including
+- A Voice directory tab next to Meetings opens a master-detail directory
+  without a router. The list searches names and aliases case-insensitively, including
   Cyrillic, and shows the color dot, active profiles, and meeting count.
 - The card shows name, aliases, notes, color, voice profiles without
   embeddings, and the meetings where the person spoke. Clicking a meeting

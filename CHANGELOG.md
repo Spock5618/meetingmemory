@@ -412,6 +412,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The “People” section is renamed to “Справочник голосов” / “Voice directory”
+  in the tab, screen title, hint, tests and docs (UX-018). i18n keys, commands,
+  DTOs, database schema and export format are unchanged; the “Проверить
+  спикеров” action keeps its wording.
 - Short diarization clusters no longer become separate speakers (UX-001).
   Before registration, clusters shorter than `min_speech_match_ms` (10 s by
   default, read from identity settings) are folded into one `SPK_UNKNOWN`

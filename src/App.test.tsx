@@ -217,10 +217,12 @@ describe("App", () => {
     const user = userEvent.setup();
     render(<App />);
 
-    await user.click(await screen.findByRole("button", { name: "Люди" }));
+    await user.click(
+      await screen.findByRole("button", { name: "Справочник голосов" }),
+    );
 
     expect(
-      await screen.findByRole("heading", { name: "Люди" }),
+      await screen.findByRole("heading", { name: "Справочник голосов" }),
     ).toBeInTheDocument();
     expect(useAppStore.getState().view).toBe("people");
 
