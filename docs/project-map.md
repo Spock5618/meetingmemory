@@ -51,8 +51,9 @@ MeetingMemory — локальное десктоп-приложение (Tauri 
 - `PROJECT.md` §9 — продуктовая дорожная карта.
 
 Ближайшая очередь по UX: `UX-020` (P0, диаризация), затем `UX-012`
-(retention, зависит от UX-021), `UX-018`, `UX-003`–`UX-008`, `UX-014`,
-`UX-015`. `UX-019`/`UX-021` проверены и влиты в `main` (merge `45c7298`).
+(retention), `UX-018`, `UX-014`, `UX-015`. `UX-003` и `UX-019`/`UX-021`
+проверены и влиты в `main` (merge `45c7298`); `UX-004`/`UX-005`/`UX-006`/
+`UX-008` закрыты как устаревшие, остаток — `TASK-028`, шаг 4.
 После UX —
 `TASK-022d` (ASR по API),
 `TASK-022e` (MCP read-only), `TASK-022f` (MCP write и внешний ASR),
@@ -355,11 +356,12 @@ import → ffmpeg normalize → queue job → ASR → diarize → identity match
 
 - **Meetings** (`src/features/meetings/`): `MeetingsScreen` — master-detail.
   `MeetingList` — карточки со статусом и информером **Стадий**;
-  `MeetingDetail` — карточка, спикеры, транскрипт, плеер, запуск/отмена,
-  переобработка, удаление, экспорт;
-  `SpeakerReview`/`SpeakerRow`/`SpeakerSearch` — проверка
-  и подпись; диалоги `MergeSpeakersDialog`, `SplitSpeakerDialog`,
-  `UnmatchSpeakerDialog`, `ReprocessMeetingDialog`, `DeleteMeetingDialog`,
+  `MeetingDetail` — карточка, сводка `SpeakerSummary`, транскрипт, плеер,
+  запуск/отмена, переобработка, удаление, экспорт;
+  `SpeakerReview`/`SpeakerRow`/`SpeakerSearch` и диалоги
+  `MergeSpeakersDialog`, `SplitSpeakerDialog`, `UnmatchSpeakerDialog` —
+  экран проверки и подписи, сейчас не рендерится (убран в UX-017, остаток —
+  `TASK-028`, шаг 4); `ReprocessMeetingDialog`, `DeleteMeetingDialog`,
   `NewPersonForm`; `AudioPlayer`, `TranscriptList`, `OtherVoicesRow`.
 - **People** (`src/features/people/`): `PeopleScreen`, `PeopleList`,
   `PersonDetail`, `PersonForm`, `AliasEditor`, `ApplyNameDialog`,

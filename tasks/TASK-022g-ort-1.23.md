@@ -1,6 +1,6 @@
 # TASK-022g — IMPL: ONNX Runtime 1.23 и согласование с крейтом `ort`
 
-Status: TODO
+Status: DONE — влит вместе с TASK-022c, merge `0275e5d`.
 Type: IMPL (упаковка runtime-ресурсов; схема БД, пайплайн диаризации/матчинга
 и формат экспорта не меняются)
 Dependencies: TASK-010 (диаризация), TASK-022 (runtime assets)

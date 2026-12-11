@@ -1,6 +1,6 @@
 # TASK-022c — IMPL: локальный Whisper и менеджер моделей
 
-Status: REVIEW
+Status: DONE — merge `0275e5d`, ручная проверка пройдена.
 Type: IMPL (offline ASR; пайплайн диаризации, матчинга и экспорта не меняется)
 Dependencies: TASK-008 (импорт/нормализация), TASK-009 (ASR-адаптер),
 TASK-010 (диаризация), TASK-011 (матчинг), TASK-020 (настройки/модели),
