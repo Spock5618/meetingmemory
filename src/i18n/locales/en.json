@@ -16,7 +16,7 @@
   "nav": {
     "label": "Sections",
     "meetings": "Meetings",
-    "people": "People",
+    "people": "Voice directory",
     "settings": "Settings"
   },
   "actions": {
@@ -101,8 +101,8 @@
     "deleteSuccess": "Deleted “{{title}}”. Speakers deleted: {{people}}; voice profiles: {{profiles}}; kept because of other meetings: {{keptShared}}; kept by your choice: {{keptByChoice}}."
   },
   "people": {
-    "listTitle": "People",
-    "screenHint": "People directory: names, aliases, voice profiles and meetings.",
+    "listTitle": "Voice directory",
+    "screenHint": "Voice directory: names, aliases, voice profiles and meetings.",
     "listLabel": "People list",
     "search": "Search",
     "searchPlaceholder": "Name or alias",

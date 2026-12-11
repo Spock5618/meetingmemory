@@ -122,7 +122,7 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 | `src/main.tsx` | Точка входа React, импорт i18n и стилей |
 | `src/components/ui/` | shadcn/ui-примитивы (сейчас `button.tsx`) |
 | `src/features/meetings/` | Список встреч, карточка, транскрипт, плеер, проверка и правка спикеров, импорт/экспорт/переобработка/удаление |
-| `src/features/people/` | Справочник людей, карточка человека, алиасы, слияние/удаление, применение имени |
+| `src/features/people/` | Справочник голосов, карточка человека, алиасы, слияние/удаление, применение имени |
 | `src/features/settings/` | Настройки ASR, локальные модели, retention, пороги идентичности, диагностика, onboarding |
 | `src/features/updates/` | Проверка/установка обновлений, прогресс, баннер; raw updater не покидает модуль |
 | `src/i18n/` | `index.ts`, `locales/ru.json`, `locales/en.json` |

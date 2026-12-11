@@ -74,7 +74,7 @@
 | `search_people` | `meeting_id: String`, `local_label: String`, `query: String` | `Vec<PersonMatchView>` | `invalid_meeting_id`, `speaker_not_found` | `searchPeople()` | Ищет совместимых людей по имени/алиасу, до 20 результатов. |
 | `add_speaker_profile` | `meeting_id: String`, `local_label: String` | `AddSpeakerProfileResult` | `invalid_meeting_id`, `speaker_not_found`, `person_unavailable`, `profile_not_eligible`, `profile_already_recorded` | `addSpeakerProfile()` | Пишет дополнительный голосовой профиль со связанного кластера. |
 
-### 2.3. Люди — `src/features/people/api.ts`
+### 2.3. Справочник голосов — `src/features/people/api.ts`
 
 | Команда | Аргументы (типы) | Возвращает | Коды ошибок | Frontend-обёртка | Что делает |
 |---|---|---|---|---|---|
