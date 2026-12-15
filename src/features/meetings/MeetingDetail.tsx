@@ -29,7 +29,6 @@ export function MeetingDetail() {
   const startSelected = useMeetingsStore((state) => state.startSelected);
   const cancelSelected = useMeetingsStore((state) => state.cancelSelected);
   const exporting = useMeetingsStore((state) => state.exporting);
-  const exportResult = useMeetingsStore((state) => state.exportResult);
   const exportSelected = useMeetingsStore((state) => state.exportSelected);
   const reprocessing = useMeetingsStore((state) => state.reprocessing);
   const deleting = useMeetingsStore((state) => state.deleting);
@@ -233,15 +232,6 @@ export function MeetingDetail() {
             ) : null}
           </div>
         </div>
-
-        {exportResult && exportResult.meetingId === meeting.id ? (
-          <p className="text-sm" role="status">
-            {t("meetings.exportSuccess", {
-              jsonFile: exportResult.jsonFile,
-              markdownFile: exportResult.markdownFile,
-            })}
-          </p>
-        ) : null}
 
         <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
           <MetadataRow

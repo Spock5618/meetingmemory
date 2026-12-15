@@ -1,8 +1,6 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Button } from "@/components/ui/button";
-
 import { PeopleList } from "./PeopleList";
 import { PersonDetail } from "./PersonDetail";
 import { usePeopleStore } from "./usePeopleStore";
@@ -14,10 +12,8 @@ export function PeopleScreen() {
   const people = usePeopleStore((state) => state.people);
   const selectedId = usePeopleStore((state) => state.selectedId);
   const listLoading = usePeopleStore((state) => state.listLoading);
-  const error = usePeopleStore((state) => state.error);
   const loadPeople = usePeopleStore((state) => state.loadPeople);
   const selectPerson = usePeopleStore((state) => state.selectPerson);
-  const clearError = usePeopleStore((state) => state.clearError);
   const [search, setSearch] = useState("");
 
   useEffect(() => {
@@ -45,18 +41,6 @@ export function PeopleScreen() {
         </h1>
         <p className="text-sm text-muted-foreground">{t("people.screenHint")}</p>
       </div>
-
-      {error ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-danger-border bg-status-danger-soft p-3 text-sm text-status-danger"
-        >
-          <p>{t(`errors.${error}`)}</p>
-          <Button type="button" size="sm" variant="ghost" onClick={clearError}>
-            {t("actions.dismiss")}
-          </Button>
-        </div>
-      ) : null}
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
         <PeopleList

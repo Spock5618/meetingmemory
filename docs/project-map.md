@@ -118,9 +118,9 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 
 | Путь | Что там |
 |---|---|
-| `src/App.tsx` | Корневой экран: шапка, RU/EN, навигация Meetings/People/Settings, onboarding, update banner |
+| `src/App.tsx` | Корневой экран: шапка, RU/EN, навигация Meetings/People/Settings, onboarding, update banner, глобальный опрос активных встреч и тосты завершения **Обработки** |
 | `src/main.tsx` | Точка входа React, импорт i18n и стилей |
-| `src/components/ui/` | shadcn/ui-примитивы (сейчас `button.tsx`) |
+| `src/components/ui/` | Примитивы shadcn/ui (`button.tsx`) и свой тостер (`toast.tsx`) |
 | `src/features/meetings/` | Список встреч, карточка, транскрипт, плеер, проверка и правка спикеров, импорт/экспорт/переобработка/удаление |
 | `src/features/people/` | Справочник голосов, карточка человека, алиасы, слияние/удаление, применение имени |
 | `src/features/settings/` | Настройки ASR, локальные модели, retention, пороги идентичности, диагностика, onboarding |
@@ -128,6 +128,7 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 | `src/i18n/` | `index.ts`, `locales/ru.json`, `locales/en.json` |
 | `src/lib/` | `utils.ts` (cn), `people-refresh.ts` (кросс-стор обновление) |
 | `src/stores/useAppStore.ts` | Глобальный view и язык; view не персистится |
+| `src/stores/useToastStore.ts` | Стек тостов (до 4): `push`, `dismiss`, `pause`/`resume`, таймеры 5 с / 8 с и остаток после паузы |
 | `src/core/` | Заглушки `README.md`; реализации нет — см. §13 |
 | `src/test/setup.ts` | Настройка Vitest/Testing Library |
 
@@ -357,7 +358,12 @@ import → ffmpeg normalize → queue job → ASR → diarize → identity match
 Отдельного экрана Updates нет: обновления — это `UpdateBanner` в шапке и
 `UpdaterSection` внутри Settings. Первый запуск показывает `Onboarding`
 (privacy → ASR → models → retention → done), если
-`settings.onboardingCompleted = false`.
+`settings.onboardingCompleted = false`. `App` также загружает список встреч и
+ведёт глобальный опрос активной **Обработки** (1 с + `visibilitychange`) на
+любом экране; тост готовности/терминальной ошибки показывается только на
+переходе из активного состояния. Глобальный `Toaster` смонтирован рядом с
+`Onboarding` и показывает тосты результата Встреч, Справочника голосов и
+сообщения о завершении **Обработки**.
 
 - **Meetings** (`src/features/meetings/`): `MeetingsScreen` — master-detail.
   `MeetingList` — карточки со статусом и информером **Стадий**;
@@ -384,8 +390,8 @@ import → ffmpeg normalize → queue job → ASR → diarize → identity match
 | Файл | Состояние |
 |---|---|
 | `src/stores/useAppStore.ts` | `view`, `language`; view не персистится, язык — в `localStorage` |
-| `src/features/meetings/useMeetingsStore.ts` | Список, выбранная встреча, detail, audioUrl, runtime, прогресс, импорт, экспорт, переобработка, удаление, действия со спикерами |
-| `src/features/people/usePeopleStore.ts` | Список/карточка человека, поиск, merge/update/delete, счётчики запросов |
+| `src/features/meetings/useMeetingsStore.ts` | Список, выбранная встреча, detail, audioUrl, runtime, прогресс, импорт, экспорт, переобработка, удаление, действия со спикерами; результаты и ошибки действий уходят в `useToastStore`, опрос списка/детали молчаливый |
+| `src/features/people/usePeopleStore.ts` | Список/карточка человека, поиск, merge/update/delete, счётчики запросов; успехи и ошибки уходят в `useToastStore` |
 | `src/features/settings/useSettingsStore.ts` | `SettingsView`, ASR, retention, identity, миграция модели, onboarding |
 | `src/features/updates/useUpdateStore.ts` | Статус проверки/скачивания/установки, прогресс, dismissedVersion |
 

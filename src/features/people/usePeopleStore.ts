@@ -1,7 +1,9 @@
 import { create } from "zustand";
 
 import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
+import i18n from "@/i18n";
 import { registerPeopleRefresh } from "@/lib/people-refresh";
+import { useToastStore } from "@/stores/useToastStore";
 
 import {
   deletePerson,
@@ -31,20 +33,29 @@ interface PeopleState {
   detailLoading: boolean;
   examplesLoading: boolean;
   busy: boolean;
-  error: ErrorCode | null;
   loadPeople: (query?: string) => Promise<void>;
   refreshIfLoaded: () => Promise<void>;
   selectPerson: (personId: string) => Promise<void>;
   loadVoiceExamples: (personId: string) => Promise<void>;
-  updateSelected: (input: PersonUpdateInput) => Promise<void>;
-  mergeSelected: (targetId: string) => Promise<void>;
-  deleteSelected: () => Promise<void>;
-  clearError: () => void;
+  updateSelected: (input: PersonUpdateInput) => Promise<boolean>;
+  mergeSelected: (targetId: string) => Promise<boolean>;
+  deleteSelected: () => Promise<boolean>;
 }
 
 let listRequest = 0;
 let detailRequest = 0;
 let examplesRequest = 0;
+
+function notifyError(code: ErrorCode) {
+  useToastStore.getState().push({
+    kind: "error",
+    message: i18n.t(`errors.${code}`),
+  });
+}
+
+function notifySuccess(message: string) {
+  useToastStore.getState().push({ kind: "success", message });
+}
 
 export const usePeopleStore = create<PeopleState>((set, get) => {
   const refreshMeetingCard = () => {
@@ -66,7 +77,8 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
       return people;
     } catch (error) {
       if (request === listRequest) {
-        set({ listLoading: false, error: errorCodeFrom(error) });
+        set({ listLoading: false });
+        notifyError(errorCodeFrom(error));
       }
       return get().people;
     }
@@ -99,11 +111,10 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
     detailLoading: false,
     examplesLoading: false,
     busy: false,
-    error: null,
 
     loadPeople: async (query) => {
       const nextQuery = query ?? get().query;
-      set({ query: nextQuery, error: null });
+      set({ query: nextQuery });
       await loadList(nextQuery);
     },
 
@@ -135,7 +146,6 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
         voiceExamples: null,
         detailLoading: true,
         examplesLoading: true,
-        error: null,
       });
       try {
         const detail = await getPerson(personId);
@@ -148,7 +158,8 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
         if (request !== detailRequest) {
           return;
         }
-        set({ detailLoading: false, examplesLoading: false, error: errorCodeFrom(error) });
+        set({ detailLoading: false, examplesLoading: false });
+        notifyError(errorCodeFrom(error));
       }
     },
 
@@ -159,9 +170,9 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
     updateSelected: async (input) => {
       const personId = get().selectedId;
       if (!personId) {
-        return;
+        return false;
       }
-      set({ busy: true, error: null });
+      set({ busy: true });
       try {
         const detail = await updatePerson(personId, input);
         if (get().selectedId === personId) {
@@ -169,8 +180,11 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
         }
         await loadList(get().query);
         refreshMeetingCard();
+        notifySuccess(i18n.t("people.updateSuccess"));
+        return true;
       } catch (error) {
-        set({ error: errorCodeFrom(error) });
+        notifyError(errorCodeFrom(error));
+        return false;
       } finally {
         set({ busy: false });
       }
@@ -179,9 +193,11 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
     mergeSelected: async (targetId) => {
       const sourceId = get().selectedId;
       if (!sourceId || sourceId === targetId) {
-        return;
+        return false;
       }
-      set({ busy: true, error: null });
+      const target = get().people.find((entry) => entry.id === targetId);
+      const targetName = target?.name ?? target?.aliases[0] ?? targetId;
+      set({ busy: true });
       try {
         const result = await mergePeople(sourceId, targetId);
         const newId = result.person.person.id;
@@ -195,8 +211,11 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
         await loadList(get().query);
         await loadExamples(newId);
         refreshMeetingCard();
+        notifySuccess(i18n.t("people.mergeSuccess", { name: targetName }));
+        return true;
       } catch (error) {
-        set({ error: errorCodeFrom(error) });
+        notifyError(errorCodeFrom(error));
+        return false;
       } finally {
         set({ busy: false });
       }
@@ -205,9 +224,9 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
     deleteSelected: async () => {
       const personId = get().selectedId;
       if (!personId) {
-        return;
+        return false;
       }
-      set({ busy: true, error: null });
+      set({ busy: true });
       try {
         await deletePerson(personId);
         set({
@@ -223,14 +242,15 @@ export const usePeopleStore = create<PeopleState>((set, get) => {
         if (first) {
           await get().selectPerson(first.id);
         }
+        notifySuccess(i18n.t("people.deleteSuccess"));
+        return true;
       } catch (error) {
-        set({ error: errorCodeFrom(error) });
+        notifyError(errorCodeFrom(error));
+        return false;
       } finally {
         set({ busy: false });
       }
     },
-
-    clearError: () => set({ error: null }),
   };
 });
 

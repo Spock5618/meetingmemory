@@ -7,10 +7,12 @@ import {
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+import { Toaster } from "@/components/ui/toast";
 import i18n from "@/i18n";
 import * as meetingsApi from "@/features/meetings/api";
 import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
 import { useAppStore } from "@/stores/useAppStore";
+import { useToastStore } from "@/stores/useToastStore";
 
 import * as api from "./api";
 import { PeopleScreen } from "./PeopleScreen";
@@ -136,9 +138,19 @@ function detailFor(
   };
 }
 
+function renderScreen() {
+  return render(
+    <>
+      <PeopleScreen />
+      <Toaster />
+    </>,
+  );
+}
+
 beforeEach(async () => {
   localStorage.clear();
   await i18n.changeLanguage("ru");
+  useToastStore.getState().reset();
   usePeopleStore.setState(usePeopleStore.getInitialState(), true);
   useMeetingsStore.setState(
     {
@@ -183,7 +195,7 @@ describe("PeopleScreen", () => {
       personId === alpha.id ? detailFor(alpha) : detailFor(beta),
     );
 
-    render(<PeopleScreen />);
+    renderScreen();
 
     expect(await screen.findAllByText("Person A")).not.toHaveLength(0);
     expect(screen.getByText("Person B")).toBeInTheDocument();
@@ -207,7 +219,7 @@ describe("PeopleScreen", () => {
     listPeopleMock.mockResolvedValue([alpha]);
     getPersonMock.mockResolvedValue(detailFor(alpha));
 
-    render(<PeopleScreen />);
+    renderScreen();
 
     await user.click(
       await screen.findByRole("button", { name: "Открыть встречу" }),
@@ -250,7 +262,7 @@ describe("PeopleScreen", () => {
       },
     );
 
-    render(<PeopleScreen />);
+    renderScreen();
 
     await user.click(await screen.findByRole("button", { name: "Изменить" }));
     const nameInput = screen.getByLabelText("Имя");
@@ -310,7 +322,7 @@ describe("PeopleScreen", () => {
       rejectedProfiles: [],
     });
 
-    render(<PeopleScreen />);
+    renderScreen();
 
     await user.click(await screen.findByRole("button", { name: "Объединить" }));
     const dialog = screen.getByRole("dialog", { name: "Объединение людей" });
@@ -343,7 +355,7 @@ describe("PeopleScreen", () => {
     );
     deletePersonMock.mockResolvedValue(undefined);
 
-    render(<PeopleScreen />);
+    renderScreen();
 
     await user.click(await screen.findByRole("button", { name: "Удалить" }));
     const dialog = screen.getByRole("dialog", { name: "Удаление человека" });
@@ -366,7 +378,7 @@ describe("PeopleScreen", () => {
     listPeopleMock.mockResolvedValue([alpha]);
     getPersonMock.mockResolvedValue(detailFor(alpha));
 
-    render(<PeopleScreen />);
+    renderScreen();
 
     await user.click(await screen.findByRole("button", { name: "Изменить" }));
     const nameInput = screen.getByLabelText("Имя");
@@ -394,7 +406,7 @@ describe("PeopleScreen", () => {
       }),
     );
 
-    render(<PeopleScreen />);
+    renderScreen();
 
     await user.click(await screen.findByRole("button", { name: "Изменить" }));
     const nameInput = screen.getByLabelText("Имя");
@@ -442,7 +454,7 @@ describe("PeopleScreen", () => {
     });
     voiceExampleSourceMock.mockResolvedValue("/tmp/example.wav");
 
-    render(<PeopleScreen />);
+    renderScreen();
 
     expect(await screen.findByText("Отлично слышно")).toBeInTheDocument();
     expect(screen.getByText("Качество: 80%")).toBeInTheDocument();
@@ -472,7 +484,7 @@ describe("PeopleScreen", () => {
     getPersonMock.mockResolvedValue(detailFor(alpha));
     meetingAudioSourceMock.mockResolvedValue("/tmp/synthetic.wav");
 
-    render(<PeopleScreen />);
+    renderScreen();
 
     expect(await screen.findByText("Synthetic excerpt")).toBeInTheDocument();
     await user.click(
@@ -512,13 +524,27 @@ describe("PeopleScreen", () => {
       }),
     );
 
-    render(<PeopleScreen />);
+    renderScreen();
 
     expect(await screen.findByText("Synthetic excerpt")).toBeInTheDocument();
     expect(screen.getByText("Аудио удалено")).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: /Прослушать реплику/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows directory errors as an alert toast instead of an inline banner", async () => {
+    listPeopleMock.mockRejectedValue({ code: "database_error" });
+
+    renderScreen();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Локальная база данных вернула ошибку.");
+    expect(
+      within(screen.getByTestId("toaster")).getByText(
+        "Локальная база данных вернула ошибку.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it("shows hidden names and restores them everywhere", async () => {
@@ -570,7 +596,7 @@ describe("PeopleScreen", () => {
       }),
     );
 
-    render(<PeopleScreen />);
+    renderScreen();
 
     expect(await screen.findByText(/Имя скрыто/)).toBeInTheDocument();
     await user.click(

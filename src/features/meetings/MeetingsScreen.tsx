@@ -20,21 +20,15 @@ export function MeetingsScreen() {
   const detailCollapsed = useMeetingsStore((state) => state.detailCollapsed);
   const runtime = useMeetingsStore((state) => state.runtime);
   const importing = useMeetingsStore((state) => state.importing);
-  const error = useMeetingsStore((state) => state.error);
-  const deleteNotice = useMeetingsStore((state) => state.deleteNotice);
-  const clearDeleteNotice = useMeetingsStore((state) => state.clearDeleteNotice);
   const loadRuntime = useMeetingsStore((state) => state.loadRuntime);
   const loadMeetings = useMeetingsStore((state) => state.loadMeetings);
   const selectMeeting = useMeetingsStore((state) => state.selectMeeting);
-  const refresh = useMeetingsStore((state) => state.refresh);
   const importFromPath = useMeetingsStore((state) => state.importFromPath);
   const setError = useMeetingsStore((state) => state.setError);
-  const clearError = useMeetingsStore((state) => state.clearError);
   const setView = useAppStore((state) => state.setView);
   const setDetailCollapsed = useMeetingsStore(
     (state) => state.setDetailCollapsed,
   );
-  const inFlight = useRef(false);
   const detailPanelRef = useRef<HTMLDivElement>(null);
   const animationRef = useRef<Animation | null>(null);
   const pendingExpandRef = useRef<string | null>(null);
@@ -253,36 +247,6 @@ export function MeetingsScreen() {
     };
   }, [importFromPath, setError]);
 
-  const hasActive = meetings.some(
-    (meeting) => meeting.job?.active || meeting.status === "processing",
-  );
-
-  useEffect(() => {
-    if (!hasActive) {
-      return;
-    }
-    const tick = () => {
-      if (inFlight.current) {
-        return;
-      }
-      inFlight.current = true;
-      void refresh().finally(() => {
-        inFlight.current = false;
-      });
-    };
-    const timer = window.setInterval(tick, 1000);
-    const onVisibilityChange = () => {
-      if (document.visibilityState === "visible") {
-        tick();
-      }
-    };
-    document.addEventListener("visibilitychange", onVisibilityChange);
-    return () => {
-      window.clearInterval(timer);
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-    };
-  }, [hasActive, refresh]);
-
   const chooseFile = async () => {
     try {
       const path = await chooseAudioFile();
@@ -349,43 +313,6 @@ export function MeetingsScreen() {
               {t("runtime.openSettings")}
             </Button>
           </div>
-        </div>
-      ) : null}
-
-      {error ? (
-        <div
-          role="alert"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-danger-border bg-status-danger-soft p-3 text-sm text-status-danger"
-        >
-          <p>{t(`errors.${error}`)}</p>
-          <Button type="button" size="sm" variant="ghost" onClick={clearError}>
-            {t("actions.dismiss")}
-          </Button>
-        </div>
-      ) : null}
-
-      {deleteNotice ? (
-        <div
-          role="status"
-          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-status-success-border bg-status-success-soft p-3 text-sm text-status-success"
-        >
-          <p>
-            {t("meetings.deleteSuccess", {
-              title: deleteNotice.title ?? t("format.untitled"),
-              people: deleteNotice.result.peopleDeleted,
-              profiles: deleteNotice.result.profilesDeleted,
-              keptShared: deleteNotice.result.profilesKeptShared,
-              keptByChoice: deleteNotice.result.profilesKeptByChoice,
-            })}
-          </p>
-          <Button
-            type="button"
-            size="sm"
-            variant="ghost"
-            onClick={clearDeleteNotice}
-          >
-            {t("actions.dismiss")}
-          </Button>
         </div>
       ) : null}
 

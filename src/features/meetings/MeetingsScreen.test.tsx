@@ -11,8 +11,10 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { open } from "@tauri-apps/plugin-dialog";
 import { beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
+import { Toaster } from "@/components/ui/toast";
 import i18n from "@/i18n";
 import { useAppStore } from "@/stores/useAppStore";
+import { useToastStore } from "@/stores/useToastStore";
 
 import { MeetingsScreen } from "./MeetingsScreen";
 import { useMeetingsStore } from "./useMeetingsStore";
@@ -136,8 +138,18 @@ function mockInvoke(handlers: Record<string, Handler>) {
 
 let dragDropHandler: ((event: { payload: unknown }) => void) | null = null;
 
+function renderScreen() {
+  return render(
+    <>
+      <MeetingsScreen />
+      <Toaster />
+    </>,
+  );
+}
+
 beforeEach(async () => {
   localStorage.clear();
+  useToastStore.getState().reset();
   useMeetingsStore.setState(useMeetingsStore.getInitialState(), true);
   useAppStore.setState({ view: "meetings" });
   await i18n.changeLanguage("ru");
@@ -195,7 +207,7 @@ describe("MeetingsScreen", () => {
       meeting_audio_source: () => null,
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
 
     expect(await screen.findByText("Synthetic line.")).toBeInTheDocument();
     expect(screen.getAllByText(/spk_0001/).length).toBeGreaterThan(0);
@@ -230,7 +242,7 @@ describe("MeetingsScreen", () => {
     });
     openMock.mockResolvedValue("/tmp/synthetic.wav");
 
-    render(<MeetingsScreen />);
+    renderScreen();
     expect(await screen.findByText("Пока нет встреч")).toBeInTheDocument();
 
     await user.click(
@@ -268,7 +280,7 @@ describe("MeetingsScreen", () => {
       meeting_audio_source: () => null,
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
 
     expect(
       (await screen.findAllByText("Определение спикеров")).length,
@@ -294,7 +306,7 @@ describe("MeetingsScreen", () => {
       },
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
 
     expect(
       await screen.findByText("Локальная база данных вернула ошибку."),
@@ -356,7 +368,7 @@ describe("MeetingsScreen", () => {
       meeting_audio_source: () => "/tmp/audio.wav",
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
 
     expect(
       (await screen.findAllByText(/Person A/)).length,
@@ -401,7 +413,7 @@ describe("MeetingsScreen", () => {
       },
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
     const audio = (await screen.findByLabelText(
       "Аудио встречи",
     )) as HTMLAudioElement;
@@ -446,7 +458,7 @@ describe("MeetingsScreen", () => {
       meeting_audio_source: () => null,
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
 
     expect(
       await screen.findByText(
@@ -489,7 +501,7 @@ describe("MeetingsScreen", () => {
       },
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
 
     await user.click(
       await screen.findByRole("button", { name: "Запустить обработку" }),
@@ -516,7 +528,7 @@ describe("MeetingsScreen", () => {
       list_meetings: () => [],
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
     await waitFor(() => expect(dragDropHandler).not.toBeNull());
 
     act(() => {
@@ -547,7 +559,7 @@ describe("MeetingsScreen", () => {
       },
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
     await waitFor(() => expect(dragDropHandler).not.toBeNull());
 
     act(() => {
@@ -569,7 +581,7 @@ describe("MeetingsScreen", () => {
       list_meetings: () => [],
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
 
     expect(
       await screen.findByText(
@@ -599,7 +611,7 @@ describe("MeetingsScreen", () => {
       meeting_audio_source: () => null,
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
 
     expect(
       await screen.findByText("Найдено 2 голоса · без имени: 1"),
@@ -636,7 +648,7 @@ describe("MeetingsScreen", () => {
       meeting_audio_source: () => null,
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
 
     expect(
       await screen.findByText("Найдено 2 голоса · все голоса с именем"),
@@ -671,7 +683,7 @@ describe("MeetingsScreen", () => {
       meeting_audio_source: () => null,
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
 
     expect(
       await screen.findByText("Другие голоса (3 реплики)"),
@@ -699,7 +711,7 @@ describe("MeetingsScreen", () => {
       meeting_audio_source: () => null,
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
 
     expect(
       await screen.findByRole("progressbar", { name: "Прогресс обработки" }),
@@ -719,7 +731,7 @@ describe("MeetingsScreen", () => {
       meeting_audio_source: () => null,
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
 
     expect(
       await screen.findByText("Голоса не найдены."),
@@ -755,7 +767,7 @@ describe("MeetingsScreen", () => {
       },
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
 
     expect(await screen.findByText("Спикер не найден.")).toBeInTheDocument();
   });
@@ -785,7 +797,7 @@ describe("export", () => {
     });
     openMock.mockResolvedValue("/tmp/synthetic-export");
 
-    render(<MeetingsScreen />);
+    renderScreen();
     const button = await screen.findByRole("button", { name: "Экспорт" });
     expect(button).toBeEnabled();
     await user.click(button);
@@ -817,7 +829,7 @@ describe("export", () => {
     });
     openMock.mockResolvedValue(null);
 
-    render(<MeetingsScreen />);
+    renderScreen();
     await user.click(await screen.findByRole("button", { name: "Экспорт" }));
 
     expect(openMock).toHaveBeenCalled();
@@ -838,7 +850,7 @@ describe("export", () => {
         meeting_audio_source: () => null,
       });
 
-      render(<MeetingsScreen />);
+      renderScreen();
       const button = await screen.findByRole("button", { name: "Экспорт" });
       expect(button).toBeDisabled();
       expect(button).toHaveAttribute(
@@ -862,7 +874,7 @@ describe("export", () => {
     });
     openMock.mockResolvedValue("/tmp/synthetic-export");
 
-    render(<MeetingsScreen />);
+    renderScreen();
     await user.click(await screen.findByRole("button", { name: "Экспорт" }));
 
     expect(
@@ -886,7 +898,7 @@ describe("export", () => {
     });
     openMock.mockResolvedValue("/tmp/synthetic-export");
 
-    render(<MeetingsScreen />);
+    renderScreen();
     await user.click(await screen.findByRole("button", { name: "Экспорт" }));
 
     const busy = await screen.findByRole("button", { name: "Экспорт…" });
@@ -910,7 +922,7 @@ describe("export", () => {
     ).toBeInTheDocument();
   });
 
-  it("clears the export message when another meeting is selected", async () => {
+  it("keeps the export toast when another meeting is selected", async () => {
     const user = userEvent.setup();
     const first = meetingItem();
     const second = meetingItem({
@@ -930,7 +942,7 @@ describe("export", () => {
     });
     openMock.mockResolvedValue("/tmp/synthetic-export");
 
-    render(<MeetingsScreen />);
+    renderScreen();
     await user.click(await screen.findByRole("button", { name: "Экспорт" }));
     expect(
       await screen.findByText(
@@ -941,13 +953,11 @@ describe("export", () => {
     await user.click(
       screen.getByRole("button", { name: /Synthetic second/ }),
     );
-    await waitFor(() =>
-      expect(
-        screen.queryByText(
-          "Экспортировано: mtg_1.transcript.json и mtg_1.transcript.md",
-        ),
-      ).not.toBeInTheDocument(),
-    );
+    expect(
+      screen.getByText(
+        "Экспортировано: mtg_1.transcript.json и mtg_1.transcript.md",
+      ),
+    ).toBeInTheDocument();
   });
 
 });
@@ -964,7 +974,7 @@ describe("reprocess, delete and collapse", () => {
       meeting_audio_source: () => null,
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
     const card = await screen.findByRole("button", { name: /Synthetic sync/ });
     await waitFor(() => expect(card).toHaveAttribute("aria-expanded", "true"));
 
@@ -1011,7 +1021,7 @@ describe("reprocess, delete and collapse", () => {
       }),
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
     await user.click(await screen.findByRole("button", { name: "Удалить" }));
 
     const dialog = await screen.findByRole("dialog");
@@ -1052,7 +1062,7 @@ describe("reprocess, delete and collapse", () => {
       },
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
     await user.click(
       await screen.findByRole("button", { name: "Переобработать" }),
     );
@@ -1069,6 +1079,46 @@ describe("reprocess, delete and collapse", () => {
     );
     expect(
       await screen.findByRole("button", { name: "Отменить обработку" }),
+    ).toBeInTheDocument();
+  });
+
+  it("shows the full deletion result as a success toast", async () => {
+    const user = userEvent.setup();
+    const ready = meetingItem();
+
+    mockInvoke({
+      runtime_status: () => runtime,
+      list_meetings: () => [ready],
+      get_meeting: () => detailFor(ready),
+      meeting_audio_source: () => null,
+      get_meeting_deletion_info: () => ({
+        profilesDeletable: 1,
+        profilesKeptShared: 1,
+        peopleDeletable: [{ personId: "spk_0001", name: "Person A" }],
+        peopleShared: [{ personId: "spk_0002", name: "Person B" }],
+      }),
+      delete_meeting: () => ({
+        profilesDeleted: 1,
+        peopleDeleted: 1,
+        profilesKeptShared: 1,
+        profilesKeptByChoice: 0,
+        audioRemoved: true,
+      }),
+    });
+
+    renderScreen();
+    await user.click(await screen.findByRole("button", { name: "Удалить" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(
+      within(dialog).getByRole("button", { name: "Удалить встречу" }),
+    );
+
+    const expected =
+      "Встреча «Synthetic sync» удалена. Спикеров удалено: 1; голосовых профилей: 1; осталось из-за других встреч: 1; сохранено по вашему выбору: 0.";
+    const message = await screen.findByText(expected);
+    expect(message.closest('[role="status"]')).toBeInTheDocument();
+    expect(
+      within(screen.getByTestId("toaster")).getByText(expected),
     ).toBeInTheDocument();
   });
 
@@ -1096,7 +1146,7 @@ describe("reprocess, delete and collapse", () => {
       }),
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
     await user.click(await screen.findByRole("button", { name: "Удалить" }));
 
     const dialog = await screen.findByRole("dialog");
@@ -1144,7 +1194,7 @@ describe("reprocess, delete and collapse", () => {
       }),
     });
 
-    render(<MeetingsScreen />);
+    renderScreen();
     await user.click(await screen.findByRole("button", { name: "Удалить" }));
 
     const dialog = await screen.findByRole("dialog");

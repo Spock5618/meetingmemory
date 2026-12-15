@@ -1,15 +1,22 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { check as checkForUpdates } from "@tauri-apps/plugin-updater";
 import userEvent from "@testing-library/user-event";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
 
 import App from "@/App";
+import * as meetingsApi from "@/features/meetings/api";
 import i18n, { LANGUAGE_STORAGE_KEY } from "@/i18n";
 import { THEME_STORAGE_KEY } from "@/lib/theme";
 import { useAppStore } from "@/stores/useAppStore";
 import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
+import type {
+  JobView,
+  MeetingListItem,
+  MeetingView,
+} from "@/features/meetings/types";
 import { usePeopleStore } from "@/features/people/usePeopleStore";
 import { useSettingsStore } from "@/features/settings/useSettingsStore";
+import { useToastStore } from "@/stores/useToastStore";
 
 vi.mock("@/features/meetings/api", () => ({
   listMeetings: vi.fn(async () => []),
@@ -128,6 +135,10 @@ vi.mock("@/features/settings/api", () => ({
 const checkForUpdatesMock = checkForUpdates as unknown as ReturnType<
   typeof vi.fn
 >;
+const listMeetingsMock = meetingsApi.listMeetings as unknown as Mock;
+const getMeetingMock = meetingsApi.getMeeting as unknown as Mock;
+const meetingAudioSourceMock =
+  meetingsApi.meetingAudioSource as unknown as Mock;
 
 type MediaListener = (event: { matches: boolean }) => void;
 let mediaListeners: MediaListener[] = [];
@@ -141,6 +152,64 @@ const removeMediaListener = vi.fn(
     mediaListeners = mediaListeners.filter((entry) => entry !== listener);
   },
 );
+
+function jobView(overrides: Partial<JobView> = {}): JobView {
+  return {
+    status: "running",
+    progress: 0.45,
+    attempts: 1,
+    error: null,
+    nextRetryAt: null,
+    createdAt: "2026-12-05T10:00:00Z",
+    updatedAt: "2026-12-05T10:00:10Z",
+    active: true,
+    ...overrides,
+  };
+}
+
+function meetingItem(
+  overrides: Partial<MeetingListItem> = {},
+): MeetingListItem {
+  return {
+    id: "mtg_1",
+    title: "Synthetic sync",
+    startedAt: "2026-12-05T10:00:00Z",
+    durationMs: 125_000,
+    status: "ready",
+    language: "en",
+    audioAvailable: true,
+    job: null,
+    ...overrides,
+  };
+}
+
+function meetingDetail(item: MeetingListItem): {
+  meeting: MeetingView;
+  speakers: [];
+  segments: [];
+  job: JobView | null;
+} {
+  const { job, ...base } = item;
+  return {
+    meeting: {
+      ...base,
+      asrProvider: "synthetic-asr",
+      asrModel: "synthetic-model",
+      audioDeleteAfter: null,
+    },
+    speakers: [],
+    segments: [],
+    job,
+  };
+}
+
+async function flushPromises() {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await Promise.resolve();
+  });
+}
 
 function mockMatchMedia(matches: boolean) {
   window.matchMedia = vi.fn(() => ({
@@ -169,9 +238,13 @@ describe("App", () => {
       view: "meetings",
       theme: "system",
     });
+    useToastStore.getState().reset();
     useMeetingsStore.setState(useMeetingsStore.getInitialState(), true);
     usePeopleStore.setState(usePeopleStore.getInitialState(), true);
     useSettingsStore.setState(useSettingsStore.getInitialState(), true);
+    listMeetingsMock.mockResolvedValue([]);
+    getMeetingMock.mockReset();
+    meetingAudioSourceMock.mockResolvedValue(null);
     await i18n.changeLanguage("ru");
   });
 
@@ -186,6 +259,7 @@ describe("App", () => {
     expect(
       screen.getByRole("button", { name: "Импортировать запись" }),
     ).toBeInTheDocument();
+    expect(listMeetingsMock).toHaveBeenCalledTimes(1);
   });
 
   it("switches the interface to English and persists the choice", async () => {
@@ -305,3 +379,219 @@ describe("App", () => {
     unmount();
   });
 });
+
+describe("global processing polling", () => {
+  afterEach(() => {
+    useToastStore.getState().reset();
+    vi.useRealTimers();
+  });
+
+  it("updates active meetings outside the meetings screen and toasts completion", async () => {
+    vi.useFakeTimers();
+    useAppStore.setState({ view: "people" });
+    const active = meetingItem({
+      status: "processing",
+      job: jobView({ status: "running", active: true }),
+    });
+    const ready = meetingItem({ status: "ready", job: null });
+    let current = active;
+    listMeetingsMock.mockImplementation(async () => [current]);
+
+    render(<App />);
+    await flushPromises();
+    expect(useMeetingsStore.getState().meetings).toHaveLength(1);
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+    expect(listMeetingsMock).toHaveBeenCalledTimes(1);
+
+    current = ready;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    await flushPromises();
+
+    const message = screen.getByText(
+      "Встреча «Synthetic sync» готова.",
+    );
+    expect(message).toBeInTheDocument();
+    expect(message.closest('[role="status"]')).toHaveAttribute(
+      "aria-live",
+      "polite",
+    );
+  });
+
+  it("toasts terminal failure with a localized error and fallback for unknown codes", async () => {
+    vi.useFakeTimers();
+    useAppStore.setState({ view: "people" });
+    const active = meetingItem({
+      id: "mtg_1",
+      status: "processing",
+      job: jobView({ status: "running", active: true }),
+    });
+    const activeUnknown = meetingItem({
+      id: "mtg_2",
+      title: "Synthetic unknown",
+      status: "processing",
+      job: jobView({ status: "running", active: true }),
+    });
+    const failed = meetingItem({
+      id: "mtg_1",
+      title: "Synthetic failed",
+      status: "failed",
+      job: jobView({
+        status: "failed",
+        active: false,
+        error: "asr_timeout",
+      }),
+    });
+    const failedUnknown = meetingItem({
+      id: "mtg_2",
+      title: "Synthetic unknown",
+      status: "failed",
+      job: jobView({
+        status: "failed",
+        active: false,
+        error: "raw backend failure",
+      }),
+    });
+    let current: MeetingListItem[] = [active, activeUnknown];
+    listMeetingsMock.mockImplementation(async () => current);
+
+    render(<App />);
+    await flushPromises();
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+
+    current = [failed, failedUnknown];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    await flushPromises();
+    await flushPromises();
+
+    const alerts = screen.getAllByRole("alert");
+    expect(alerts.map((alert) => alert.textContent)).toEqual([
+      "Встреча «Synthetic failed»: Локальное распознавание не уложилось в лимит времени.",
+      "Встреча «Synthetic unknown»: Неизвестная ошибка.",
+    ]);
+  });
+
+  it("does not toast meetings already ready or failed on first load", async () => {
+    vi.useFakeTimers();
+    useAppStore.setState({ view: "people" });
+    listMeetingsMock.mockResolvedValue([
+      meetingItem({ id: "mtg_1" }),
+      meetingItem({
+        id: "mtg_2",
+        title: "Synthetic failed",
+        status: "failed",
+        job: jobView({ status: "failed", active: false, error: "asr_timeout" }),
+      }),
+    ]);
+
+    render(<App />);
+    await flushPromises();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
+  it("does not toast intermediate retries, cancellation, deletion, or poll errors", async () => {
+    vi.useFakeTimers();
+    useAppStore.setState({ view: "people" });
+    const active = meetingItem({
+      status: "processing",
+      job: jobView({ status: "running", active: true }),
+    });
+    const retry = meetingItem({
+      status: "failed",
+      job: jobView({
+        status: "failed",
+        active: false,
+        error: "asr_timeout",
+        nextRetryAt: "2026-12-05T10:01:00Z",
+      }),
+    });
+    const imported = meetingItem({
+      status: "imported",
+      job: jobView({ status: "cancelled", active: false }),
+    });
+    let current: MeetingListItem[] = [active];
+    listMeetingsMock.mockImplementation(async () => current);
+
+    render(<App />);
+    await flushPromises();
+
+    current = [retry];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+
+    current = [active];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+
+    current = [imported];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+
+    current = [active];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    current = [];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+
+    current = [active];
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    listMeetingsMock.mockRejectedValue({ code: "database_error" });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    await flushPromises();
+    expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
+  it("shows the completion toast while the same meeting card is open", async () => {
+    vi.useFakeTimers();
+    useAppStore.setState({ view: "meetings" });
+    const active = meetingItem({
+      status: "processing",
+      job: jobView({ status: "running", active: true }),
+    });
+    const ready = meetingItem({ status: "ready", job: null });
+    let current = active;
+    listMeetingsMock.mockImplementation(async () => [current]);
+    getMeetingMock.mockImplementation(async () => meetingDetail(current));
+    meetingAudioSourceMock.mockResolvedValue(null);
+
+    render(<App />);
+    await flushPromises();
+    expect(searchDetailHeading("Synthetic sync")).toBe(true);
+
+    current = ready;
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1000);
+    });
+    await flushPromises();
+
+    expect(
+      screen.getByText("Встреча «Synthetic sync» готова."),
+    ).toBeInTheDocument();
+    expect(searchDetailHeading("Synthetic sync")).toBe(true);
+  });
+});
+
+function searchDetailHeading(title: string): boolean {
+  return screen.queryByRole("heading", { name: title }) !== null;
+}

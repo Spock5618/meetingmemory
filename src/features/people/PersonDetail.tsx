@@ -40,7 +40,6 @@ export function PersonDetail({ people }: PersonDetailProps) {
   const [editing, setEditing] = useState(false);
   const [mergeOpen, setMergeOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
   const [pendingInput, setPendingInput] = useState<PersonUpdateInput | null>(
     null,
   );
@@ -67,10 +66,8 @@ export function PersonDetail({ people }: PersonDetailProps) {
 
   const commit = async (input: PersonUpdateInput) => {
     setPendingInput(null);
-    await updateSelected(input);
-    if (usePeopleStore.getState().error === null) {
+    if (await updateSelected(input)) {
       setEditing(false);
-      setNotice(t("people.updateSuccess"));
     }
   };
 
@@ -94,20 +91,14 @@ export function PersonDetail({ people }: PersonDetailProps) {
   };
 
   const confirmMerge = async (targetId: string) => {
-    const target = people.find((entry) => entry.id === targetId);
-    const targetName = target?.name ?? target?.aliases[0] ?? targetId;
-    await mergeSelected(targetId);
-    if (usePeopleStore.getState().error === null) {
+    if (await mergeSelected(targetId)) {
       setMergeOpen(false);
-      setNotice(t("people.mergeSuccess", { name: targetName }));
     }
   };
 
   const confirmDelete = async () => {
-    await deleteSelected();
-    if (usePeopleStore.getState().error === null) {
+    if (await deleteSelected()) {
       setDeleteOpen(false);
-      setNotice(t("people.deleteSuccess"));
     }
   };
 
@@ -138,7 +129,6 @@ export function PersonDetail({ people }: PersonDetailProps) {
             disabled={busy}
             onClick={() => {
               setEditing(true);
-              setNotice(null);
             }}
           >
             {t("people.edit")}
@@ -150,7 +140,6 @@ export function PersonDetail({ people }: PersonDetailProps) {
             disabled={busy}
             onClick={() => {
               setMergeOpen(true);
-              setNotice(null);
             }}
           >
             {t("people.merge")}
@@ -163,19 +152,12 @@ export function PersonDetail({ people }: PersonDetailProps) {
             disabled={busy}
             onClick={() => {
               setDeleteOpen(true);
-              setNotice(null);
             }}
           >
             {t("people.delete")}
           </Button>
         </div>
       </header>
-
-      {notice ? (
-        <p className="text-sm" role="status">
-          {notice}
-        </p>
-      ) : null}
 
       {detail.hiddenMeetings > 0 ? (
         <div

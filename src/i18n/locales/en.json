@@ -19,6 +19,9 @@
     "people": "Voice directory",
     "settings": "Settings"
   },
+  "toast": {
+    "dismiss": "Dismiss notification"
+  },
   "actions": {
     "import": "Import recording",
     "importFirst": "Import the first recording",
@@ -99,6 +102,8 @@
     "deleteInfoFailed": "Could not check the speakers. The meeting will be deleted, and people and voice profiles will stay.",
     "deleteConfirm": "Delete meeting",
     "deleteSuccess": "Deleted “{{title}}”. Speakers deleted: {{people}}; voice profiles: {{profiles}}; kept because of other meetings: {{keptShared}}; kept by your choice: {{keptByChoice}}.",
+    "processingSuccess": "Meeting “{{title}}” is ready.",
+    "processingFailed": "Meeting “{{title}}”: {{error}}",
     "reprocessNoAudio": "Audio was deleted — import the recording again to reprocess the meeting."
   },
   "people": {
