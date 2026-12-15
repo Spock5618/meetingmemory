@@ -120,7 +120,7 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 |---|---|
 | `src/App.tsx` | Корневой экран: шапка, RU/EN, навигация Meetings/People/Settings, onboarding, update banner, глобальный опрос активных встреч и тосты завершения **Обработки** |
 | `src/main.tsx` | Точка входа React, импорт i18n и стилей |
-| `src/components/ui/` | Примитивы shadcn/ui (`button.tsx`) и свой тостер (`toast.tsx`) |
+| `src/components/ui/` | Примитивы shadcn/ui (`button.tsx`), модальная оболочка подтверждений (`modal.tsx`: backdrop, панель `max-w-lg`, `role="dialog"`, Escape при `!busy`, клик по backdrop не закрывает) и свой тостер (`toast.tsx`) |
 | `src/features/meetings/` | Список встреч, карточка, транскрипт, плеер, проверка и правка спикеров, импорт/экспорт/переобработка/удаление |
 | `src/features/people/` | Справочник голосов, карточка человека, алиасы, слияние/удаление, применение имени |
 | `src/features/settings/` | Настройки ASR, локальные модели, retention, пороги идентичности, диагностика, onboarding |

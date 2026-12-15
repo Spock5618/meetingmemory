@@ -293,12 +293,127 @@ describe("updates", () => {
     await user.click(screen.getByRole("button", { name: "Установить" }));
     expect(downloadMock).not.toHaveBeenCalled();
 
-    const warning = screen.getByRole("alert");
-    expect(warning).toHaveTextContent("Идёт обработка записи");
+    const dialog = screen.getByRole("dialog", { name: "Обновления" });
+    expect(dialog).toHaveTextContent("Идёт обработка записи");
 
     await user.click(
-      within(warning).getByRole("button", { name: "Установить" }),
+      within(dialog).getByRole("button", { name: "Установить" }),
     );
     await waitFor(() => expect(downloadMock).toHaveBeenCalledTimes(1));
+  });
+
+  it("cancels, escapes and blocks the banner confirmation while busy", async () => {
+    useSettingsStore.setState({
+      settings: {
+        ...settingsFixture,
+        diagnostics: {
+          ...settingsFixture.diagnostics,
+          activeJobs: 1,
+        },
+      } as SettingsView,
+    });
+    useUpdateStore.setState({ status: "available", info });
+    const user = userEvent.setup();
+    render(<UpdateBanner />);
+
+    await user.click(screen.getByRole("button", { name: "Установить" }));
+    expect(
+      screen.getByRole("dialog", { name: "Обновления" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("dialog", { name: "Обновления" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Установить" }));
+    const dialog = screen.getByRole("dialog", { name: "Обновления" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Отменить обработку" }),
+    );
+    expect(
+      screen.queryByRole("dialog", { name: "Обновления" }),
+    ).not.toBeInTheDocument();
+    expect(downloadMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Установить" }));
+    await act(async () => {
+      useUpdateStore.setState({ status: "downloading" });
+    });
+    await user.keyboard("{Escape}");
+    const busyDialog = screen.getByRole("dialog", { name: "Обновления" });
+    expect(busyDialog).toBeInTheDocument();
+    expect(
+      within(busyDialog).getByRole("button", { name: "Установить" }),
+    ).toBeDisabled();
+    expect(
+      within(busyDialog).getByRole("button", { name: "Отменить обработку" }),
+    ).toBeDisabled();
+  });
+
+  it("asks for confirmation in settings with cancel, escape and busy lock", async () => {
+    const active = {
+      ...settingsFixture,
+      diagnostics: {
+        ...settingsFixture.diagnostics,
+        activeJobs: 1,
+      },
+    } as SettingsView;
+    downloadMock.mockResolvedValue(undefined);
+    useUpdateStore.setState({ status: "available", info });
+    const user = userEvent.setup();
+    render(<UpdaterSection settings={active} />);
+
+    await user.click(
+      screen.getByRole("button", { name: "Скачать и установить" }),
+    );
+    expect(
+      screen.getByRole("dialog", { name: "Обновления" }),
+    ).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("dialog", { name: "Обновления" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Скачать и установить" }),
+    );
+    let dialog = screen.getByRole("dialog", { name: "Обновления" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Отменить обработку" }),
+    );
+    expect(
+      screen.queryByRole("dialog", { name: "Обновления" }),
+    ).not.toBeInTheDocument();
+    expect(downloadMock).not.toHaveBeenCalled();
+
+    await user.click(
+      screen.getByRole("button", { name: "Скачать и установить" }),
+    );
+    dialog = screen.getByRole("dialog", { name: "Обновления" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Установить" }),
+    );
+    await waitFor(() => expect(downloadMock).toHaveBeenCalledTimes(1));
+
+    await act(async () => {
+      useUpdateStore.setState({
+        status: "available",
+        info,
+        progress: null,
+        error: null,
+      });
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Скачать и установить" }),
+    );
+    await act(async () => {
+      useUpdateStore.setState({ status: "downloading" });
+    });
+    await user.keyboard("{Escape}");
+    const busyDialog = screen.getByRole("dialog", { name: "Обновления" });
+    expect(busyDialog).toBeInTheDocument();
+    expect(
+      within(busyDialog).getByRole("button", { name: "Установить" }),
+    ).toBeDisabled();
   });
 });

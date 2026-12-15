@@ -9,6 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Unified modal confirmations (UX-023): a shared `Modal` component in
+  `src/components/ui/modal.tsx` with no new dependencies provides the dark
+  backdrop, the centered `max-w-lg` panel, `role="dialog"`/`aria-modal`,
+  `aria-labelledby`/`aria-label`, Escape only while not busy, and no
+  backdrop-click dismissal. All existing confirmation dialogs (meeting
+  delete/reprocess, speaker merge/split/unmatch, retention recalculation,
+  apply name, Voice directory delete/merge) now use it. The inline
+  confirmations became modals: meeting embedding migration preview with the
+  `archiveMissingAudio` checkbox, model license before download, local
+  Whisper download and deletion, and update installation over active work in
+  both the banner and Settings. Deleting the stored ASR API key in Settings
+  now asks for confirmation in a modal and calls `clearAsrApiKey` only on
+  confirm; new RU/EN keys `settings.asr.clearKeyTitle`, `clearKeyHint` and
+  `clearKeyConfirm` are added. Existing confirmation texts/keys, action
+  logic and busy states are preserved; Rust, commands, DTOs, database schema
+  and export format are unchanged.
+
 - Global toast notifications (UX-022): a small React `Toaster` and zustand
   store, with no new dependencies, show success/error results in the bottom
   right corner. Toasts auto-hide after 5 s (8 s for errors) and show a

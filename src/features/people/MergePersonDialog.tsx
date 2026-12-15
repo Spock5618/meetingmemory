@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 
 import type { PersonListItem } from "./types";
 
@@ -41,13 +42,10 @@ export function MergePersonDialog({
   const target = people.find((person) => person.id === targetId) ?? null;
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={t("people.mergeTitle")}
-      className="flex flex-col gap-3 rounded-lg border border-status-warning-border bg-status-warning-soft p-4"
-    >
-      <h3 className="text-lg font-semibold">{t("people.mergeTitle")}</h3>
+    <Modal labelledBy="merge-person-title" busy={busy} onClose={onClose}>
+      <h2 id="merge-person-title" className="text-lg font-semibold">
+        {t("people.mergeTitle")}
+      </h2>
       <p className="text-sm text-muted-foreground">{t("people.mergeHint")}</p>
 
       <label className="flex flex-col gap-1 text-sm">
@@ -95,10 +93,17 @@ export function MergePersonDialog({
         </p>
       ) : null}
 
-      <div className="flex flex-wrap gap-2">
+      <div className="flex justify-end gap-2">
         <Button
           type="button"
-          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={onClose}
+        >
+          {t("people.cancel")}
+        </Button>
+        <Button
+          type="button"
           disabled={busy || targetId === null}
           onClick={() => {
             if (targetId) {
@@ -108,16 +113,7 @@ export function MergePersonDialog({
         >
           {t("people.mergeConfirmAction")}
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={onClose}
-        >
-          {t("people.cancel")}
-        </Button>
       </div>
-    </div>
+    </Modal>
   );
 }
