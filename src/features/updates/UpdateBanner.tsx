@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
 import { useSettingsStore } from "@/features/settings/useSettingsStore";
 import { useAppStore } from "@/stores/useAppStore";
@@ -47,6 +48,7 @@ export function UpdateBanner() {
   const canInstall =
     status === "available" || (status === "error" && !restartFailed);
   const canRestart = status === "restartRequired" || restartFailed;
+  const busy = status === "downloading" || status === "installing";
 
   const startInstall = () => {
     if (hasActiveWork) {
@@ -121,16 +123,30 @@ export function UpdateBanner() {
       ) : null}
 
       {confirming ? (
-        <div
-          role="alert"
-          className="flex flex-col gap-2 rounded-lg border border-status-warning-border bg-status-warning-soft p-3 text-status-warning"
+        <Modal
+          labelledBy="update-banner-confirm-title"
+          busy={busy}
+          onClose={() => setConfirming(false)}
         >
-          <p>{t("updates.activeJobWarning")}</p>
-          <div className="flex flex-wrap gap-2">
+          <h2 id="update-banner-confirm-title" className="text-lg font-semibold">
+            {t("updates.title")}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {t("updates.activeJobWarning")}
+          </p>
+          <div className="flex justify-end gap-2">
             <Button
               type="button"
-              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setConfirming(false)}
+            >
+              {t("actions.cancel")}
+            </Button>
+            <Button
+              type="button"
               variant="destructive"
+              disabled={busy}
               onClick={() => {
                 setConfirming(false);
                 void install();
@@ -138,16 +154,8 @@ export function UpdateBanner() {
             >
               {t("updates.install")}
             </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setConfirming(false)}
-            >
-              {t("actions.cancel")}
-            </Button>
           </div>
-        </div>
+        </Modal>
       ) : null}
     </section>
   );

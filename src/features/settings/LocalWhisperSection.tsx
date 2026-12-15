@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
 import { errorCodeFrom, type ErrorCode } from "@/features/meetings/types";
 
@@ -213,37 +214,7 @@ export function LocalWhisperSection({
       return null;
     }
     if (download.phase === "confirm") {
-      return (
-        <div className="mt-2 flex flex-col gap-2 rounded-lg border border-status-warning-border bg-status-warning-soft p-3 text-xs text-status-warning">
-          <p className="font-medium">
-            {t("settings.localAsr.downloadTitle", { model: model.label })}
-          </p>
-          <p>
-            {t("settings.localAsr.downloadBody", {
-              size: formatBytes(model.sizeBytes),
-              license: model.license,
-            })}
-          </p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              onClick={() => void confirmDownload(model)}
-            >
-              {t("settings.localAsr.confirmDownload")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setDownload(null)}
-            >
-              {t("settings.localAsr.cancelDownloadConfirm")}
-            </Button>
-          </div>
-        </div>
-      );
+      return null;
     }
     if (download.phase === "downloading" || download.phase === "cancelling") {
       const total = download.total ?? model.sizeBytes;
@@ -316,6 +287,15 @@ export function LocalWhisperSection({
     }
     return null;
   };
+
+  const downloadConfirmModel =
+    download?.phase === "confirm"
+      ? settings.asrModels.models.find((model) => model.id === download.id) ??
+        null
+      : null;
+  const deleteConfirmModel = deleting
+    ? settings.asrModels.models.find((model) => model.id === deleting) ?? null
+    : null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -398,37 +378,15 @@ export function LocalWhisperSection({
                   </Button>
                 ) : null}
                 {model.installed || model.corrupt ? (
-                  deleting === model.id ? (
-                    <span className="flex items-center gap-2">
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="destructive"
-                        disabled={busy}
-                        onClick={() => void confirmDelete(model)}
-                      >
-                        {t("settings.localAsr.confirmDelete")}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="ghost"
-                        onClick={() => setDeleting(null)}
-                      >
-                        {t("settings.localAsr.cancelDelete")}
-                      </Button>
-                    </span>
-                  ) : (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      disabled={busy}
-                      onClick={() => setDeleting(model.id)}
-                    >
-                      {t("settings.localAsr.delete")}
-                    </Button>
-                  )
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => setDeleting(model.id)}
+                  >
+                    {t("settings.localAsr.delete")}
+                  </Button>
                 ) : null}
               </div>
               {downloadPanel(model)}
@@ -436,6 +394,81 @@ export function LocalWhisperSection({
           );
         })}
       </ul>
+
+      {downloadConfirmModel ? (
+        <Modal
+          labelledBy="local-asr-download-confirm-title"
+          busy={busy}
+          onClose={() => setDownload(null)}
+        >
+          <h2
+            id="local-asr-download-confirm-title"
+            className="text-lg font-semibold"
+          >
+            {t("settings.localAsr.downloadTitle", {
+              model: downloadConfirmModel.label,
+            })}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {t("settings.localAsr.downloadBody", {
+              size: formatBytes(downloadConfirmModel.sizeBytes),
+              license: downloadConfirmModel.license,
+            })}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setDownload(null)}
+            >
+              {t("settings.localAsr.cancelDownloadConfirm")}
+            </Button>
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => void confirmDownload(downloadConfirmModel)}
+            >
+              {t("settings.localAsr.confirmDownload")}
+            </Button>
+          </div>
+        </Modal>
+      ) : null}
+
+      {deleteConfirmModel ? (
+        <Modal
+          labelledBy="delete-asr-model-title"
+          busy={busy}
+          onClose={() => setDeleting(null)}
+        >
+          <h2 id="delete-asr-model-title" className="text-lg font-semibold">
+            {t("settings.localAsr.delete")}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {t(`settings.localAsr.modelNames.${deleteConfirmModel.id}`, {
+              defaultValue: deleteConfirmModel.label,
+            })}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setDeleting(null)}
+            >
+              {t("settings.localAsr.cancelDelete")}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy}
+              onClick={() => void confirmDelete(deleteConfirmModel)}
+            >
+              {t("settings.localAsr.confirmDelete")}
+            </Button>
+          </div>
+        </Modal>
+      ) : null}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import {
   errorCodeFrom,
   type ErrorCode,
@@ -196,41 +197,7 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
       return null;
     }
     if (download.phase === "confirm") {
-      return (
-        <div className="mt-2 flex flex-col gap-2 rounded-lg border border-status-warning-border bg-status-warning-soft p-3 text-xs text-status-warning">
-          <p className="font-medium">
-            {t("settings.models.downloadTitle", { model: model.label })}
-          </p>
-          <p>
-            {t("settings.models.downloadLicense", {
-              license: model.license,
-            })}{" "}
-            <LicenseLink
-              label={t("settings.models.licenseLink")}
-              url={model.licenseUrl}
-            />
-          </p>
-          <p>{t("settings.models.downloadBody")}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              onClick={() => void confirmDownload(model.id)}
-            >
-              {t("settings.models.confirmDownload")}
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              variant="outline"
-              onClick={() => setDownload(null)}
-            >
-              {t("actions.cancel")}
-            </Button>
-          </div>
-        </div>
-      );
+      return null;
     }
     if (download.phase === "downloading" || download.phase === "cancelling") {
       const total = download.total ?? model.downloadSizeBytes ?? 0;
@@ -315,6 +282,12 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
     }
     return null;
   };
+
+  const downloadConfirmModel =
+    download?.phase === "confirm"
+      ? settings.models.embedding.find((model) => model.id === download.id) ??
+        null
+      : null;
 
   return (
     <section className="flex flex-col gap-4 rounded-xl border p-4">
@@ -445,9 +418,18 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
       </div>
 
       {preview && confirming ? (
-        <div className="flex flex-col gap-3 rounded-lg border border-status-warning-border bg-status-warning-soft p-3 text-sm text-status-warning">
-          <p className="font-medium">{t("settings.models.previewTitle")}</p>
-          <p>
+        <Modal
+          labelledBy="models-migration-confirm-title"
+          busy={busy}
+          onClose={() => setConfirming(false)}
+        >
+          <h2
+            id="models-migration-confirm-title"
+            className="text-lg font-semibold"
+          >
+            {t("settings.models.previewTitle")}
+          </h2>
+          <p className="text-sm text-muted-foreground">
             {t("settings.models.previewBody", {
               from: preview.from ?? t("settings.models.none"),
               to: preview.to,
@@ -469,7 +451,15 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
               <span>{t("settings.models.archiveMissingAudio")}</span>
             </label>
           ) : null}
-          <div className="flex gap-2">
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setConfirming(false)}
+            >
+              {t("actions.cancel")}
+            </Button>
             <Button
               type="button"
               variant="destructive"
@@ -478,15 +468,8 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
             >
               {busy ? t("settings.models.migrating") : t("settings.models.confirm")}
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => setConfirming(false)}
-            >
-              {t("actions.cancel")}
-            </Button>
           </div>
-        </div>
+        </Modal>
       ) : null}
 
       {report ? (
@@ -498,6 +481,52 @@ export function ModelsSection({ settings }: ModelsSectionProps) {
             failed: report.failed,
           })}
         </p>
+      ) : null}
+
+      {downloadConfirmModel ? (
+        <Modal
+          labelledBy="models-download-confirm-title"
+          busy={busy}
+          onClose={() => setDownload(null)}
+        >
+          <h2
+            id="models-download-confirm-title"
+            className="text-lg font-semibold"
+          >
+            {t("settings.models.downloadTitle", {
+              model: downloadConfirmModel.label,
+            })}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {t("settings.models.downloadLicense", {
+              license: downloadConfirmModel.license,
+            })}{" "}
+            <LicenseLink
+              label={t("settings.models.licenseLink")}
+              url={downloadConfirmModel.licenseUrl}
+            />
+          </p>
+          <p className="text-sm text-muted-foreground">
+            {t("settings.models.downloadBody")}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setDownload(null)}
+            >
+              {t("actions.cancel")}
+            </Button>
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => void confirmDownload(downloadConfirmModel.id)}
+            >
+              {t("settings.models.confirmDownload")}
+            </Button>
+          </div>
+        </Modal>
       ) : null}
     </section>
   );

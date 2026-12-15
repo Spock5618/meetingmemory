@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -48,6 +48,13 @@ const applyRetentionMock = api.applyRetentionToExisting as unknown as ReturnType
 const downloadModelMock = api.downloadModel as unknown as ReturnType<typeof vi.fn>;
 const downloadAsrMock = api.downloadAsrModel as unknown as ReturnType<typeof vi.fn>;
 const cancelDownloadMock = api.cancelModelDownload as unknown as ReturnType<
+  typeof vi.fn
+>;
+const deleteAsrMock = api.deleteAsrModel as unknown as ReturnType<typeof vi.fn>;
+const previewMigrationMock = api.getModelMigrationPreview as unknown as ReturnType<
+  typeof vi.fn
+>;
+const migrateModelMock = api.migrateEmbeddingModel as unknown as ReturnType<
   typeof vi.fn
 >;
 
@@ -252,7 +259,51 @@ describe("settings", () => {
     ).not.toBeChecked();
 
     await user.click(screen.getByRole("button", { name: "Удалить ключ" }));
-    expect(clearKeyMock).toHaveBeenCalledTimes(1);
+    let dialog = screen.getByRole("dialog", { name: "Удалить API-ключ?" });
+    expect(clearKeyMock).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole("button", { name: "Отмена" }));
+    expect(
+      screen.queryByRole("dialog", { name: "Удалить API-ключ?" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Удалить ключ" }));
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("dialog", { name: "Удалить API-ключ?" }),
+    ).not.toBeInTheDocument();
+    expect(clearKeyMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Удалить ключ" }));
+    dialog = screen.getByRole("dialog", { name: "Удалить API-ключ?" });
+    await user.click(within(dialog).getByRole("button", { name: "Удалить ключ" }));
+    await waitFor(() => expect(clearKeyMock).toHaveBeenCalledTimes(1));
+  });
+
+  it("blocks closing the clear-key modal while busy", async () => {
+    const user = userEvent.setup();
+    resetStore(
+      asrFixture({
+        baseUrl: "https://asr.example.test/v1",
+        mode: "remote",
+        apiKeySet: true,
+        consentRequired: true,
+      }),
+    );
+    render(<SettingsScreen />);
+
+    await user.click(screen.getByRole("button", { name: "Удалить ключ" }));
+    const dialog = screen.getByRole("dialog", { name: "Удалить API-ключ?" });
+    act(() => useSettingsStore.setState({ busy: true }));
+    await user.keyboard("{Escape}");
+
+    expect(
+      screen.getByRole("dialog", { name: "Удалить API-ключ?" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Удалить ключ" }),
+    ).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Отмена" })).toBeDisabled();
+    expect(clearKeyMock).not.toHaveBeenCalled();
   });
 
   it("switches between the three retention modes and hides days outside days mode", async () => {
@@ -357,6 +408,107 @@ describe("settings", () => {
     ).toBeInTheDocument();
   });
 
+  it("confirms embedding migration in a modal with cancel, escape and busy lock", async () => {
+    const user = userEvent.setup();
+    const initial = fixture();
+    initial.models.embedding = [
+      ...initial.models.embedding,
+      {
+        id: "campplus-en-voxceleb",
+        label: "CAM++ English",
+        version: "1",
+        dim: 512,
+        license: "Apache-2.0",
+        licenseUrl: "https://www.apache.org/licenses/LICENSE-2.0",
+        installed: true,
+        compatible: true,
+        active: false,
+        sizeBytes: 2_000_000,
+        bundled: false,
+        downloadable: false,
+        downloadSizeBytes: null,
+      },
+    ];
+    resetStore(initial);
+    previewMigrationMock.mockResolvedValue({
+      from: "wespeaker-resnet34-lm",
+      to: "campplus-en-voxceleb",
+      stale: 2,
+      reembeddable: 1,
+      withoutAudio: 1,
+      activeJobs: 0,
+    });
+    migrateModelMock.mockResolvedValue({
+      from: "wespeaker-resnet34-lm",
+      to: "campplus-en-voxceleb",
+      stale: 2,
+      reembedded: 1,
+      archived: 1,
+      skipped: 0,
+      failed: 0,
+    });
+    getSettingsMock.mockResolvedValue(initial);
+
+    render(<SettingsScreen />);
+    await user.click(screen.getByRole("radio", { name: /CAM\+\+ English/ }));
+    await user.click(screen.getByRole("button", { name: "Сменить модель" }));
+
+    let dialog = await screen.findByRole("dialog", {
+      name: "Предпросмотр миграции",
+    });
+    expect(within(dialog).getByRole("checkbox")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("dialog", { name: "Предпросмотр миграции" }),
+    ).not.toBeInTheDocument();
+    expect(migrateModelMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Сменить модель" }));
+    dialog = await screen.findByRole("dialog", {
+      name: "Предпросмотр миграции",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Отменить обработку" }),
+    );
+    expect(
+      screen.queryByRole("dialog", { name: "Предпросмотр миграции" }),
+    ).not.toBeInTheDocument();
+    expect(migrateModelMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Сменить модель" }));
+    dialog = await screen.findByRole("dialog", {
+      name: "Предпросмотр миграции",
+    });
+    act(() => useSettingsStore.setState({ busy: true }));
+    await user.keyboard("{Escape}");
+    expect(
+      screen.getByRole("dialog", { name: "Предпросмотр миграции" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Миграция…" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Отменить обработку" }),
+    ).toBeDisabled();
+    act(() => useSettingsStore.setState({ busy: false }));
+
+    await user.click(within(dialog).getByRole("checkbox"));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Выполнить миграцию" }),
+    );
+    await waitFor(() =>
+      expect(migrateModelMock).toHaveBeenCalledWith(
+        "campplus-en-voxceleb",
+        true,
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Предпросмотр миграции" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
+
   it("confirms the license and shows download progress", async () => {
     const user = userEvent.setup();
     const initial = fixture();
@@ -398,16 +550,54 @@ describe("settings", () => {
 
     render(<SettingsScreen />);
     await user.click(screen.getByRole("button", { name: "Скачать" }));
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("dialog", { name: "Скачать CAM++ English?" }),
+    ).not.toBeInTheDocument();
+    expect(downloadModelMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Скачать" }));
+    const cancelDialog = screen.getByRole("dialog", {
+      name: "Скачать CAM++ English?",
+    });
+    await user.click(
+      within(cancelDialog).getByRole("button", { name: "Отменить обработку" }),
+    );
+    expect(
+      screen.queryByRole("dialog", { name: "Скачать CAM++ English?" }),
+    ).not.toBeInTheDocument();
+    expect(downloadModelMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Скачать" }));
+    const dialog = screen.getByRole("dialog", {
+      name: "Скачать CAM++ English?",
+    });
+    act(() => useSettingsStore.setState({ busy: true }));
+    await user.keyboard("{Escape}");
+    expect(
+      screen.getByRole("dialog", { name: "Скачать CAM++ English?" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Скачать модель" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Отменить обработку" }),
+    ).toBeDisabled();
+    act(() => useSettingsStore.setState({ busy: false }));
 
     expect(
-      screen.getByText(/Скачать CAM\+\+ English\?/),
+      within(dialog).getByText(/Скачать CAM\+\+ English\?/),
     ).toBeInTheDocument();
-    expect(screen.getByText(/Лицензия: Apache-2.0/)).toBeInTheDocument();
+    expect(within(dialog).getByText(/Лицензия: Apache-2.0/)).toBeInTheDocument();
     expect(
-      screen.getByText(/Аудио, транскрипты, идентификаторы встреч и телеметрия/),
+      within(dialog).getByText(
+        /Аудио, транскрипты, идентификаторы встреч и телеметрия/,
+      ),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Скачать модель" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "Скачать модель" }),
+    );
 
     expect(downloadModelMock).toHaveBeenCalledWith(
       "campplus-en-voxceleb",
@@ -956,4 +1146,143 @@ describe("settings", () => {
     );
   });
 
+  it("cancels, escapes and blocks the ASR download confirmation while busy", async () => {
+    const user = userEvent.setup();
+    const local = fixture({
+      asrModels: {
+        engineVersion: "1.9.6",
+        engineAvailable: true,
+        active: null,
+        models: [
+          {
+            id: "whisper-small",
+            label: "Whisper Small",
+            version: "q5_1",
+            sizeBytes: 100,
+            license: "MIT",
+            languages: ["multilingual"],
+            ramMb: 1200,
+            speedRtf: 0.2,
+            installed: false,
+            corrupt: false,
+            active: false,
+            downloadable: true,
+            bundled: false,
+          },
+        ],
+      },
+    });
+    resetStore(local);
+    downloadAsrMock.mockResolvedValue(undefined);
+    render(<LocalWhisperSection settings={local} />);
+
+    await user.click(screen.getByRole("button", { name: "Скачать" }));
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("dialog", { name: "Скачать Whisper Small?" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Скачать" }));
+    let dialog = screen.getByRole("dialog", {
+      name: "Скачать Whisper Small?",
+    });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Не скачивать" }),
+    );
+    expect(
+      screen.queryByRole("dialog", { name: "Скачать Whisper Small?" }),
+    ).not.toBeInTheDocument();
+    expect(downloadAsrMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Скачать" }));
+    dialog = screen.getByRole("dialog", { name: "Скачать Whisper Small?" });
+    act(() => useSettingsStore.setState({ busy: true }));
+    await user.keyboard("{Escape}");
+    expect(
+      screen.getByRole("dialog", { name: "Скачать Whisper Small?" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Скачать" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Не скачивать" }),
+    ).toBeDisabled();
+  });
+
+  it("confirms ASR model deletion in a modal with cancel, escape and busy lock", async () => {
+    const user = userEvent.setup();
+    const local = fixture({
+      asrModels: {
+        engineVersion: "1.9.6",
+        engineAvailable: true,
+        active: "whisper-small",
+        models: [
+          {
+            id: "whisper-small",
+            label: "Whisper Small",
+            version: "q5_1",
+            sizeBytes: 100,
+            license: "MIT",
+            languages: ["multilingual"],
+            ramMb: 1200,
+            speedRtf: 0.2,
+            installed: true,
+            corrupt: false,
+            active: true,
+            downloadable: false,
+            bundled: false,
+          },
+        ],
+      },
+    });
+    resetStore(local);
+    deleteAsrMock.mockResolvedValue(undefined);
+    getSettingsMock.mockResolvedValue(local);
+    render(<LocalWhisperSection settings={local} />);
+
+    await user.click(screen.getByRole("button", { name: "Удалить" }));
+    let dialog = screen.getByRole("dialog", { name: "Удалить" });
+    expect(within(dialog).getByText(/Whisper Small/)).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(
+      screen.queryByRole("dialog", { name: "Удалить" }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Удалить" }));
+    dialog = screen.getByRole("dialog", { name: "Удалить" });
+    await user.click(
+      within(dialog).getByRole("button", { name: "Не удалять" }),
+    );
+    expect(
+      screen.queryByRole("dialog", { name: "Удалить" }),
+    ).not.toBeInTheDocument();
+    expect(deleteAsrMock).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole("button", { name: "Удалить" }));
+    dialog = screen.getByRole("dialog", { name: "Удалить" });
+    act(() => useSettingsStore.setState({ busy: true }));
+    await user.keyboard("{Escape}");
+    expect(
+      screen.getByRole("dialog", { name: "Удалить" }),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByRole("button", { name: "Удалить файл?" }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "Не удалять" }),
+    ).toBeDisabled();
+    act(() => useSettingsStore.setState({ busy: false }));
+
+    await user.click(
+      within(dialog).getByRole("button", { name: "Удалить файл?" }),
+    );
+    await waitFor(() =>
+      expect(deleteAsrMock).toHaveBeenCalledWith("whisper-small"),
+    );
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("dialog", { name: "Удалить" }),
+      ).not.toBeInTheDocument(),
+    );
+  });
 });

@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 
 interface DeletePersonDialogProps {
   busy: boolean;
@@ -16,34 +17,29 @@ export function DeletePersonDialog({
   const { t } = useTranslation();
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={t("people.deleteTitle")}
-      className="flex flex-col gap-3 rounded-lg border border-status-danger-border bg-status-danger-soft p-4 text-status-danger"
-    >
-      <h3 className="text-lg font-semibold">{t("people.deleteTitle")}</h3>
-      <p className="text-sm">{t("people.deleteHint")}</p>
-      <div className="flex flex-wrap gap-2">
+    <Modal labelledBy="delete-person-title" busy={busy} onClose={onClose}>
+      <h2 id="delete-person-title" className="text-lg font-semibold">
+        {t("people.deleteTitle")}
+      </h2>
+      <p className="text-sm text-muted-foreground">{t("people.deleteHint")}</p>
+      <div className="flex justify-end gap-2">
         <Button
           type="button"
-          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={onClose}
+        >
+          {t("people.cancel")}
+        </Button>
+        <Button
+          type="button"
           variant="destructive"
           disabled={busy}
           onClick={onConfirm}
         >
           {t("people.deleteConfirmAction")}
         </Button>
-        <Button
-          type="button"
-          size="sm"
-          variant="ghost"
-          disabled={busy}
-          onClick={onClose}
-        >
-          {t("people.cancel")}
-        </Button>
       </div>
-    </div>
+    </Modal>
   );
 }

@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { errorCodeFrom } from "@/features/meetings/types";
 
 import { probeAsrModels } from "./api";
@@ -96,6 +97,7 @@ export function AsrForm({ settings }: AsrFormProps) {
   const [models, setModels] = useState<string[]>([]);
   const [probeError, setProbeError] = useState<string | null>(null);
   const [showInstructions, setShowInstructions] = useState(false);
+  const [clearKeyOpen, setClearKeyOpen] = useState(false);
 
   const remote = isRemoteEndpoint(baseUrl);
   const hasModelList = probeState === "ok" && models.length > 0;
@@ -492,11 +494,49 @@ export function AsrForm({ settings }: AsrFormProps) {
             size="sm"
             variant="outline"
             disabled={busy}
-            onClick={() => void clearApiKey()}
+            onClick={() => setClearKeyOpen(true)}
           >
             {t("settings.asr.clearKey")}
           </Button>
         </div>
+      ) : null}
+
+      {clearKeyOpen ? (
+        <Modal
+          labelledBy="clear-key-title"
+          busy={busy}
+          onClose={() => setClearKeyOpen(false)}
+        >
+          <h2 id="clear-key-title" className="text-lg font-semibold">
+            {t("settings.asr.clearKeyTitle")}
+          </h2>
+          <p className="text-sm text-muted-foreground">
+            {t("settings.asr.clearKeyHint")}
+          </p>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy}
+              onClick={() => setClearKeyOpen(false)}
+            >
+              {t("actions.cancelDialog")}
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              disabled={busy}
+              onClick={async () => {
+                if (await clearApiKey()) {
+                  setClearKeyOpen(false);
+                  setApiKey("");
+                }
+              }}
+            >
+              {t("settings.asr.clearKeyConfirm")}
+            </Button>
+          </div>
+        </Modal>
       ) : null}
 
       <div className="rounded-lg border border-status-info-border bg-status-info-soft p-3 text-xs text-status-info">
