@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `role="status"`/`aria-live="polite"` or `role="alert"`, and use the semantic
   `status-*` tokens. Meeting deletion/export, Voice directory update/merge/
   delete, and meeting/directory action errors now use toasts instead of inline
-  banners. Active processing polling moved from the Meetings screen to `App`
+  banners. The deletion toast shows each counter on its own line. Active
+  processing polling moved from the Meetings screen to `App`
   so the list and card refresh on any screen; completion toasts appear only on
   an active → `ready` or terminal `failed` transition with localized
   `errors.<code>` text (unknown codes fall back to `errors.unknown`), without

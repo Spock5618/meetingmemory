@@ -35,7 +35,9 @@ export function Toaster() {
                 : "border-status-success-border bg-status-success-soft text-status-success",
             )}
           >
-            <p className="min-w-0 flex-1 break-words">{toast.message}</p>
+            <p className="min-w-0 flex-1 whitespace-pre-line break-words">
+              {toast.message}
+            </p>
             <button
               type="button"
               aria-label={t("toast.dismiss")}

@@ -1113,13 +1113,23 @@ describe("reprocess, delete and collapse", () => {
       within(dialog).getByRole("button", { name: "Удалить встречу" }),
     );
 
-    const expected =
-      "Встреча «Synthetic sync» удалена. Спикеров удалено: 1; голосовых профилей: 1; осталось из-за других встреч: 1; сохранено по вашему выбору: 0.";
-    const message = await screen.findByText(expected);
-    expect(message.closest('[role="status"]')).toBeInTheDocument();
-    expect(
-      within(screen.getByTestId("toaster")).getByText(expected),
-    ).toBeInTheDocument();
+    const expected = [
+      "Встреча «Synthetic sync» удалена.",
+      "Спикеров удалено: 1",
+      "Голосовых профилей: 1",
+      "Осталось из-за других встреч: 1",
+      "Сохранено по вашему выбору: 0",
+    ].join("\n");
+    await waitFor(() => {
+      const toast = screen
+        .getByTestId("toaster")
+        .querySelector('[role="status"]');
+      expect(toast?.textContent).toContain(expected);
+    });
+    const message = screen
+      .getByTestId("toaster")
+      .querySelector('[role="status"] p');
+    expect(message).toHaveClass("whitespace-pre-line");
   });
 
   it("offers to delete speakers seen only here", async () => {
