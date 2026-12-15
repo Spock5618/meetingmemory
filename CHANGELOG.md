@@ -9,6 +9,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Global toast notifications (UX-022): a small React `Toaster` and zustand
+  store, with no new dependencies, show success/error results in the bottom
+  right corner. Toasts auto-hide after 5 s (8 s for errors) and show a
+  countdown progress bar, pause on hover and keyboard focus and resume the
+  remaining time, have a close button, stack up
+  to four (oldest evicted), respect `prefers-reduced-motion`, expose
+  `role="status"`/`aria-live="polite"` or `role="alert"`, and use the semantic
+  `status-*` tokens. Meeting deletion/export, Voice directory update/merge/
+  delete, and meeting/directory action errors now use toasts instead of inline
+  banners. The deletion toast shows each counter on its own line. Active
+  processing polling moved from the Meetings screen to `App`
+  so the list and card refresh on any screen; completion toasts appear only on
+  an active → `ready` or terminal `failed` transition with localized
+  `errors.<code>` text (unknown codes fall back to `errors.unknown`), without
+  toasting starts, retries, cancellations, deletions, existing results, or
+  polling errors. New keys `meetings.processingSuccess` and
+  `meetings.processingFailed` are added in RU/EN. Rust, commands, DTOs,
+  database schema and export format are unchanged.
+
 - Honest speaker attribution in transcripts (UX-003 / ADR 0016). Diarization
   now keeps short-window `exclusive_turns` and `active_turns` per cluster
   (schema v5, additive migration `0005_speaker_attribution.sql`) instead of

@@ -2,8 +2,13 @@ import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Button } from "@/components/ui/button";
+import { Toaster } from "@/components/ui/toast";
 import { MeetingsScreen } from "@/features/meetings/MeetingsScreen";
 import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
+import {
+  isUiErrorCode,
+  type MeetingListItem,
+} from "@/features/meetings/types";
 import { PeopleScreen } from "@/features/people/PeopleScreen";
 import { Onboarding } from "@/features/settings/Onboarding";
 import { SettingsScreen } from "@/features/settings/SettingsScreen";
@@ -18,6 +23,7 @@ import {
   subscribeToPreferredTheme,
 } from "@/lib/theme";
 import { useAppStore, type AppView } from "@/stores/useAppStore";
+import { useToastStore } from "@/stores/useToastStore";
 
 const languageLabelKeys: Record<Language, string> = {
   ru: "language.ru",
@@ -30,6 +36,21 @@ const viewLabelKeys: Record<AppView, string> = {
   settings: "nav.settings",
 };
 
+interface ProcessingSnapshot {
+  active: boolean;
+  status: MeetingListItem["status"];
+  title: string | null;
+  error: string | null;
+}
+
+function isMeetingActive(meeting: MeetingListItem): boolean {
+  return Boolean(
+    meeting.job?.active ||
+      meeting.status === "processing" ||
+      meeting.job?.nextRetryAt,
+  );
+}
+
 function App() {
   const { t } = useTranslation();
   const language = useAppStore((state) => state.language);
@@ -39,11 +60,17 @@ function App() {
   const theme = useAppStore((state) => state.theme);
   const runtime = useMeetingsStore((state) => state.runtime);
   const loadRuntime = useMeetingsStore((state) => state.loadRuntime);
+  const meetings = useMeetingsStore((state) => state.meetings);
+  const loadMeetings = useMeetingsStore((state) => state.loadMeetings);
+  const refresh = useMeetingsStore((state) => state.refresh);
   const settings = useSettingsStore((state) => state.settings);
   const loadSettings = useSettingsStore((state) => state.loadSettings);
   const checkForUpdates = useUpdateStore((state) => state.check);
   const autoCheckStarted = useRef(false);
+  const pollInFlight = useRef(false);
+  const processingSnapshots = useRef<Map<string, ProcessingSnapshot>>(new Map());
   const settingsReady = settings !== null;
+  const hasActiveMeetings = meetings.some(isMeetingActive);
 
   useEffect(() => {
     document.documentElement.lang = language;
@@ -62,8 +89,75 @@ function App() {
 
   useEffect(() => {
     void loadRuntime();
+    void loadMeetings();
     void loadSettings();
-  }, [loadRuntime, loadSettings]);
+  }, [loadRuntime, loadMeetings, loadSettings]);
+
+  useEffect(() => {
+    if (!hasActiveMeetings) {
+      return;
+    }
+    const tick = () => {
+      if (pollInFlight.current) {
+        return;
+      }
+      pollInFlight.current = true;
+      void refresh().finally(() => {
+        pollInFlight.current = false;
+      });
+    };
+    const timer = window.setInterval(tick, 1000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        tick();
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [hasActiveMeetings, refresh]);
+
+  useEffect(() => {
+    const next = new Map<string, ProcessingSnapshot>();
+    for (const meeting of meetings) {
+      next.set(meeting.id, {
+        active: isMeetingActive(meeting),
+        status: meeting.status,
+        title: meeting.title,
+        error: meeting.job?.error ?? null,
+      });
+    }
+    const previous = processingSnapshots.current;
+    processingSnapshots.current = next;
+
+    for (const [id, before] of previous) {
+      const after = next.get(id);
+      if (!after || !before.active || after.active) {
+        continue;
+      }
+      const title = after.title ?? t("format.untitled");
+      if (after.status === "ready") {
+        useToastStore.getState().push({
+          kind: "success",
+          message: t("meetings.processingSuccess", { title }),
+        });
+      } else if (after.status === "failed") {
+        const errorText =
+          after.error && isUiErrorCode(after.error)
+            ? t(`errors.${after.error}`)
+            : t("errors.unknown");
+        useToastStore.getState().push({
+          kind: "error",
+          message: t("meetings.processingFailed", {
+            title,
+            error: errorText,
+          }),
+        });
+      }
+    }
+  }, [meetings, t]);
 
   useEffect(() => {
     // One background check per launched production build. Development and
@@ -150,6 +244,7 @@ function App() {
         </footer>
       </div>
 
+      <Toaster />
       {showOnboarding ? <Onboarding /> : null}
     </main>
   );
