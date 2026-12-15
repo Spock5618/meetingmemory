@@ -29,7 +29,7 @@ export function Toaster() {
             onFocus={() => pause(toast.id)}
             onBlur={() => resume(toast.id)}
             className={cn(
-              "toast-enter pointer-events-auto flex items-start gap-3 rounded-lg border p-3 text-sm shadow-lg",
+              "toast-enter pointer-events-auto relative flex items-start gap-3 overflow-hidden rounded-lg border p-3 text-sm shadow-lg",
               isError
                 ? "border-status-danger-border bg-status-danger-soft text-status-danger"
                 : "border-status-success-border bg-status-success-soft text-status-success",
@@ -59,6 +59,19 @@ export function Toaster() {
                 <path d="M4 4l8 8M12 4l-8 8" />
               </svg>
             </button>
+            <span
+              aria-hidden="true"
+              data-testid="toast-progress"
+              className={cn(
+                "toast-progress pointer-events-none absolute inset-x-0 bottom-0 h-0.5 origin-left",
+                isError ? "bg-status-danger" : "bg-status-success",
+              )}
+              style={{
+                animationDuration: `${toast.duration}ms`,
+                animationPlayState:
+                  toast.pauseCount > 0 ? "paused" : "running",
+              }}
+            />
           </div>
         );
       })}

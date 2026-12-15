@@ -19,7 +19,9 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
-  useToastStore.getState().reset();
+  act(() => {
+    useToastStore.getState().reset();
+  });
   vi.useRealTimers();
 });
 
@@ -28,6 +30,20 @@ describe("Toaster", () => {
     render(<Toaster />);
     push("success", "Synthetic success");
     push("error", "Synthetic error");
+
+    expect(screen.getAllByTestId("toast-progress")).toHaveLength(2);
+    const successProgress = screen
+      .getByText("Synthetic success")
+      .parentElement?.querySelector<HTMLElement>(
+        '[data-testid="toast-progress"]',
+      );
+    const errorProgress = screen
+      .getByText("Synthetic error")
+      .parentElement?.querySelector<HTMLElement>(
+        '[data-testid="toast-progress"]',
+      );
+    expect(successProgress?.style.animationDuration).toBe("5000ms");
+    expect(errorProgress?.style.animationDuration).toBe("8000ms");
 
     act(() => {
       vi.advanceTimersByTime(4999);
@@ -55,16 +71,28 @@ describe("Toaster", () => {
     render(<Toaster />);
     push("success", "Paused on hover");
 
+    const progress = screen.getByTestId<HTMLElement>("toast-progress");
+    expect(progress.style.animationDuration).toBe("5000ms");
+    expect(progress.style.animationPlayState).toBe("running");
+
     act(() => {
       vi.advanceTimersByTime(2000);
     });
     fireEvent.mouseEnter(screen.getByText("Paused on hover"));
+    expect(
+      screen.getByTestId<HTMLElement>("toast-progress").style
+        .animationPlayState,
+    ).toBe("paused");
     act(() => {
       vi.advanceTimersByTime(10000);
     });
     expect(screen.getByText("Paused on hover")).toBeInTheDocument();
 
     fireEvent.mouseLeave(screen.getByText("Paused on hover"));
+    expect(
+      screen.getByTestId<HTMLElement>("toast-progress").style
+        .animationPlayState,
+    ).toBe("running");
     act(() => {
       vi.advanceTimersByTime(2999);
     });

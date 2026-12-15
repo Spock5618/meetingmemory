@@ -11,8 +11,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Global toast notifications (UX-022): a small React `Toaster` and zustand
   store, with no new dependencies, show success/error results in the bottom
-  right corner. Toasts auto-hide after 5 s (8 s for errors), pause on hover and
-  keyboard focus and resume the remaining time, have a close button, stack up
+  right corner. Toasts auto-hide after 5 s (8 s for errors) and show a
+  countdown progress bar, pause on hover and keyboard focus and resume the
+  remaining time, have a close button, stack up
   to four (oldest evicted), respect `prefers-reduced-motion`, expose
   `role="status"`/`aria-live="polite"` or `role="alert"`, and use the semantic
   `status-*` tokens. Meeting deletion/export, Voice directory update/merge/
