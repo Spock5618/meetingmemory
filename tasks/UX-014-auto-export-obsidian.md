@@ -1,7 +1,7 @@
 # UX-014 — авто-экспорт транскриптов в папку (Obsidian)
 
-Status: REVIEW — реализовано 2026-12-17, ветка `ux/auto-export`, коммит
-`a98bfab`; автопроверки (`npm run ci`, `cargo test`, Rust-тесты) зелёные,
+Status: REVIEW — реализовано 2026-12-17, ветка `ux/auto-export`, коммиты
+`a98bfab`, `e118fe3`; автопроверки (`npm run ci`, `cargo test`, Rust-тесты) зелёные,
 ждём ручную проверку
 Type: FEATURE (настройки, пайплайн, UI; схема БД не меняется)
 Связано: TASK-019 (экспорт JSON + Markdown), TASK-013 (очередь), UX-002
