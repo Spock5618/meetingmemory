@@ -627,6 +627,49 @@ describe("global processing polling", () => {
     ).toBeInTheDocument();
   });
 
+  it("shows a safe error toast when the retry fails", async () => {
+    const listenMock = listen as unknown as Mock;
+    const retryMock = meetingsApi.retryAutoExport as unknown as Mock;
+    let handler:
+      | ((event: {
+          payload: { meetingId: string; code: string };
+        }) => void)
+      | undefined;
+    listenMock.mockImplementation(
+      async (
+        _event: string,
+        callback: (event: {
+          payload: { meetingId: string; code: string };
+        }) => void,
+      ) => {
+        handler = callback;
+        return () => undefined;
+      },
+    );
+    listMeetingsMock.mockResolvedValue([meetingItem()]);
+    retryMock.mockRejectedValue({ code: "export_dir_missing" });
+    const user = userEvent.setup();
+
+    render(<App />);
+    await flushPromises();
+    await waitFor(() => expect(handler).toBeDefined());
+
+    act(() => {
+      handler?.({
+        payload: { meetingId: "mtg_1", code: "export_dir_unwritable" },
+      });
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Повторить экспорт" }),
+    );
+    await waitFor(() => expect(retryMock).toHaveBeenCalledWith("mtg_1"));
+    const failure = await screen.findByText(
+      "Папка экспорта не найдена. Выберите папку заново в настройках.",
+    );
+    expect(failure).toBeInTheDocument();
+    expect(failure).not.toHaveTextContent("/tmp/");
+  });
+
   it("shows the completion toast while the same meeting card is open", async () => {
     vi.useFakeTimers();
     useAppStore.setState({ view: "meetings" });

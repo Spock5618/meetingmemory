@@ -2313,6 +2313,324 @@ fn moved_export_folder_keeps_processing_and_reports_safe_code() {
 }
 
 #[test]
+fn auto_export_refreshes_after_cluster_rename_and_visibility_change() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let db = export_db(MeetingStatus::Ready);
+    let person_id = db
+        .with_conn(|conn| {
+            let person = PeopleRepo::create(
+                conn,
+                &NewPerson {
+                    display_name: Some("Person A".to_string()),
+                    aliases: Vec::new(),
+                    notes: None,
+                    color: None,
+                    created_at: AT.to_string(),
+                },
+            )?;
+            let cluster =
+                MeetingSpeakersRepo::get_by_label(conn, MEETING, "SPK_00")?.expect("cluster");
+            confirm_cluster(conn, &cluster.id, &person.id, None);
+            Ok(person.id)
+        })
+        .expect("person");
+    save_auto_export(&db, directory.path(), true, "en");
+    let markdown = directory
+        .path()
+        .join("2026-12-05 00-00 — Synthetic meeting_01 — meeting_01.md");
+    assert!(crate::export::auto_export_failure_after_ready(&db, MEETING, AT).is_none());
+    assert!(
+        fs::read_to_string(&markdown)
+            .expect("md")
+            .contains("Person A")
+    );
+
+    let (_, failures) =
+        service::rename_speaker_person_and_export(&db, MEETING, "SPK_00", "Person B", LATER)
+            .expect("rename speaker");
+    assert!(failures.is_empty());
+    let renamed = fs::read_to_string(&markdown).expect("md");
+    assert!(renamed.contains("Person B"));
+    assert!(!renamed.contains("Person A"));
+
+    let (_, failures) = service::update_person_and_export(
+        &db,
+        &person_id,
+        super::dto::PersonUpdateInput {
+            name: Some("Person C".to_string()),
+            aliases: Vec::new(),
+            notes: None,
+            color: None,
+            name_scope: Some(super::dto::NameScopeInput::Future),
+        },
+        LATER,
+    )
+    .expect("hide name in past");
+    assert!(failures.is_empty());
+    let hidden = fs::read_to_string(&markdown).expect("md");
+    assert!(!hidden.contains("Person B"));
+    assert!(!hidden.contains("Person C"));
+
+    let (_, failures) = service::update_person_and_export(
+        &db,
+        &person_id,
+        super::dto::PersonUpdateInput {
+            name: Some("Person C".to_string()),
+            aliases: Vec::new(),
+            notes: None,
+            color: None,
+            name_scope: Some(super::dto::NameScopeInput::All),
+        },
+        LATER,
+    )
+    .expect("show name");
+    assert!(failures.is_empty());
+    let shown = fs::read_to_string(&markdown).expect("md");
+    assert!(shown.contains("Person C"));
+}
+
+#[test]
+fn merge_speakers_and_export_recreates_files() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(&db, new_meeting(MEETING, AT, MeetingStatus::Ready, None));
+    db.with_conn(|conn| {
+        MeetingSpeakersRepo::create(
+            conn,
+            &cluster_with_turns(
+                "SPK_00",
+                vec![TimeRange {
+                    start_ms: 0,
+                    end_ms: 10_000,
+                }],
+                10_000,
+                0.9,
+            ),
+        )?;
+        MeetingSpeakersRepo::create(
+            conn,
+            &cluster_with_turns(
+                "SPK_01",
+                vec![TimeRange {
+                    start_ms: 10_000,
+                    end_ms: 20_000,
+                }],
+                10_000,
+                0.8,
+            ),
+        )?;
+        SegmentsRepo::replace_for_meeting(
+            conn,
+            MEETING,
+            &[
+                NewSegment {
+                    start_ms: 0,
+                    end_ms: 10_000,
+                    local_label: "SPK_00".to_string(),
+                    text: "first".to_string(),
+                    words: Vec::new(),
+                    speakers: Vec::new(),
+                },
+                NewSegment {
+                    start_ms: 10_000,
+                    end_ms: 20_000,
+                    local_label: "SPK_01".to_string(),
+                    text: "second".to_string(),
+                    words: Vec::new(),
+                    speakers: Vec::new(),
+                },
+            ],
+        )
+    })
+    .expect("fixture");
+    save_auto_export(&db, directory.path(), true, "en");
+    assert!(crate::export::auto_export_failure_after_ready(&db, MEETING, AT).is_none());
+    let json = directory
+        .path()
+        .join("2026-12-05 00-00 — Synthetic meeting_01 — meeting_01.json");
+    fs::remove_file(&json).expect("remove exported json");
+
+    let (_audio_dir, importer) = test_audio();
+    let (_, failures) = service::merge_speakers_and_export(
+        &db,
+        &importer,
+        MEETING,
+        &["SPK_00".to_string(), "SPK_01".to_string()],
+        LATER,
+    )
+    .expect("merge speakers");
+    assert!(failures.is_empty());
+    assert!(json.is_file(), "merge must rewrite the auto-export files");
+}
+
+#[test]
+fn unmatch_speaker_and_export_recreates_files() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let (_audio_dir, importer) = test_audio();
+    let db = Database::open_in_memory().expect("open db");
+    create_meeting(&db, new_meeting(MEETING, AT, MeetingStatus::Ready, None));
+    db.with_conn(|conn| {
+        let person = PeopleRepo::create(
+            conn,
+            &NewPerson {
+                display_name: Some("Person A".to_string()),
+                aliases: Vec::new(),
+                notes: None,
+                color: None,
+                created_at: AT.to_string(),
+            },
+        )?;
+        let profile = VoiceProfilesRepo::create(
+            conn,
+            &NewVoiceProfile {
+                person_id: person.id.clone(),
+                embedding: vec![1.0, 0.0],
+                model: "synthetic".to_string(),
+                model_version: "1".to_string(),
+                source_meeting_id: None,
+                speech_ms: 60_000,
+                samples: 2,
+                quality: 0.9,
+                status: ProfileStatus::Active,
+                created_at: AT.to_string(),
+                rejected_at: None,
+            },
+        )?;
+        MeetingSpeakersRepo::create(
+            conn,
+            &cluster_with_turns(
+                "SPK_00",
+                vec![TimeRange {
+                    start_ms: 0,
+                    end_ms: 1_000,
+                }],
+                1_000,
+                0.9,
+            ),
+        )?;
+        let cluster = MeetingSpeakersRepo::get_by_label(conn, MEETING, "SPK_00")?.expect("cluster");
+        MeetingSpeakersRepo::update_link_in(
+            conn,
+            &cluster.id,
+            &SpeakerLinkUpdate {
+                profile_id: Some(profile.id),
+                person_id: Some(person.id),
+                confidence: Some(0.9),
+                runner_up: None,
+                margin: None,
+                candidates: Vec::new(),
+                status: SpeakerStatus::Auto,
+                link_source: Some(LinkSource::Auto),
+                updated_at: AT.to_string(),
+            },
+            None,
+        )?;
+        SegmentsRepo::replace_for_meeting(
+            conn,
+            MEETING,
+            &[NewSegment {
+                start_ms: 0,
+                end_ms: 1_000,
+                local_label: "SPK_00".to_string(),
+                text: "Synthetic line.".to_string(),
+                words: Vec::new(),
+                speakers: Vec::new(),
+            }],
+        )
+    })
+    .expect("fixture");
+    save_auto_export(&db, directory.path(), true, "en");
+    assert!(crate::export::auto_export_failure_after_ready(&db, MEETING, AT).is_none());
+    let markdown = directory
+        .path()
+        .join("2026-12-05 00-00 — Synthetic meeting_01 — meeting_01.md");
+    assert!(
+        fs::read_to_string(&markdown)
+            .expect("md")
+            .contains("Person A")
+    );
+    fs::remove_file(&markdown).expect("remove exported markdown");
+
+    let (_, failures) =
+        service::unmatch_speaker_and_export(&db, &importer, MEETING, "SPK_00", LATER)
+            .expect("unmatch speaker");
+    assert!(failures.is_empty());
+    let text = fs::read_to_string(&markdown).expect("md");
+    assert!(!text.contains("Person A"));
+}
+
+#[test]
+fn delete_person_and_export_rewrites_files_without_the_name() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let (_audio_dir, importer) = test_audio();
+    let db = export_db(MeetingStatus::Ready);
+    let person_id = db
+        .with_conn(|conn| {
+            let person = PeopleRepo::create(
+                conn,
+                &NewPerson {
+                    display_name: Some("Person A".to_string()),
+                    aliases: Vec::new(),
+                    notes: None,
+                    color: None,
+                    created_at: AT.to_string(),
+                },
+            )?;
+            let cluster =
+                MeetingSpeakersRepo::get_by_label(conn, MEETING, "SPK_00")?.expect("cluster");
+            confirm_cluster(conn, &cluster.id, &person.id, None);
+            Ok(person.id)
+        })
+        .expect("person");
+    save_auto_export(&db, directory.path(), true, "en");
+    assert!(crate::export::auto_export_failure_after_ready(&db, MEETING, AT).is_none());
+    let markdown = directory
+        .path()
+        .join("2026-12-05 00-00 — Synthetic meeting_01 — meeting_01.md");
+    assert!(
+        fs::read_to_string(&markdown)
+            .expect("md")
+            .contains("Person A")
+    );
+    fs::remove_file(&markdown).expect("remove exported markdown");
+
+    let failures = service::delete_person_and_export(&db, &importer, &person_id, LATER)
+        .expect("delete person");
+    assert!(failures.is_empty());
+    let text = fs::read_to_string(&markdown).expect("md");
+    assert!(!text.contains("Person A"));
+}
+
+#[test]
+fn deleting_a_meeting_keeps_auto_export_notes() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let app_root = tempfile::tempdir().expect("app root");
+    let app_data = app_root.path().join("appdata");
+    let importer = AudioImporter::new(&app_data);
+    let db = export_db(MeetingStatus::Ready);
+    save_auto_export(&db, directory.path(), true, "en");
+    assert!(crate::export::auto_export_failure_after_ready(&db, MEETING, AT).is_none());
+    let json = directory
+        .path()
+        .join("2026-12-05 00-00 — Synthetic meeting_01 — meeting_01.json");
+    let markdown = directory
+        .path()
+        .join("2026-12-05 00-00 — Synthetic meeting_01 — meeting_01.md");
+    let before = fs::read_to_string(&markdown).expect("md");
+
+    let pipeline = runtime_state(&app_data);
+    service::delete_meeting(&db, &importer, &pipeline, MEETING, false, LATER)
+        .expect("delete meeting");
+
+    assert!(json.is_file(), "deleting a meeting keeps exported notes");
+    assert!(
+        markdown.is_file(),
+        "deleting a meeting keeps exported notes"
+    );
+    assert_eq!(fs::read_to_string(&markdown).expect("md"), before);
+}
+
+#[test]
 fn local_mode_without_a_model_reports_model_missing_and_delete_clears_it() {
     let temp = tempfile::tempdir().expect("temp");
     let db = Database::open_in_memory().expect("open db");

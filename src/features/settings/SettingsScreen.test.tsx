@@ -1469,6 +1469,19 @@ describe("settings", () => {
       }),
     ).toBeDisabled();
 
+    chooseExportDirMock.mockResolvedValue("/tmp/synthetic-export-vault-2");
+    saveExportMock.mockResolvedValue(unavailable);
+    await user.click(
+      screen.getByRole("button", { name: "Выбрать папку заново" }),
+    );
+    await waitFor(() =>
+      expect(saveExportMock).toHaveBeenCalledWith({
+        dir: "/tmp/synthetic-export-vault-2",
+        auto: true,
+        locale: "ru",
+      }),
+    );
+
     first.unmount();
     const available = fixture({
       export: { ...unavailable.export, dirAvailable: true, dirError: null },
