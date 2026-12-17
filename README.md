@@ -455,6 +455,30 @@ diarizations; real runs need a configured ASR endpoint and ONNX models.
   they may have been edited. A failed auto-export shows a toast with a
   **Retry export** action and never blocks processing.
 
+### Incoming recordings folder
+
+- In **Settings → Recordings folder** choose the folder where call recordings
+  are saved (for example, the output folder of Zoom, Teams or a voice
+  recorder). The app checks it on start, when the **Meetings** screen opens,
+  every 30 seconds while the window is visible and via **Check now**. Only
+  the chosen folder is scanned, without subfolders.
+- Supported extensions are `mp3`, `m4a`, `wav`, `ogg`, `flac`, `mp4`, `mov`
+  and `webm` (case-insensitive). Hidden files, `.part`/`.tmp`/`.crdownload`
+  files, symlinks, non-regular files and files modified less than 10 seconds
+  ago are skipped. Files are never moved or deleted: the app only reads them.
+- New files appear in the **Incoming** block above the meeting list:
+  **Recognize** imports the file and starts processing, **Add** imports it
+  without starting processing, **Skip** hides it. Nothing is imported or
+  processed automatically. The app checks the folder only while it is open.
+- A file is remembered by a content fingerprint: SHA-256 of the whole file up
+  to 2 MiB, otherwise SHA-256 of the size plus the first and last 1 MiB.
+  Renaming does not offer the file again, deleting the meeting does not bring
+  it back, and a changed file is treated as a new one. Changing only the
+  middle of a file larger than 2 MiB keeps the fingerprint; this limitation is
+  deliberate.
+- Folder and file paths stay local: they never appear in errors, logs, events
+  or git. The UI shows file names, and errors are localized safe codes.
+
 ### Updates
 
 - Production builds check GitHub Releases once after launch and the

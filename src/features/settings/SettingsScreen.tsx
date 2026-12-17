@@ -9,6 +9,7 @@ import { AsrForm } from "./AsrForm";
 import { DiagnosticsSection } from "./DiagnosticsSection";
 import { ExportSection } from "./ExportSection";
 import { IdentitySection } from "./IdentitySection";
+import { ImportFolderSection } from "./ImportFolderSection";
 import { ModelsSection } from "./ModelsSection";
 import { RetentionSection } from "./RetentionSection";
 import { useSettingsStore } from "./useSettingsStore";
@@ -79,6 +80,7 @@ export function SettingsScreen() {
 
       <RetentionSection settings={settings} />
       <ExportSection settings={settings} />
+      <ImportFolderSection settings={settings} />
       <ModelsSection settings={settings} />
       <IdentitySection settings={settings} />
       <DiagnosticsSection settings={settings} />

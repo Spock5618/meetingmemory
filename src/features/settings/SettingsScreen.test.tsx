@@ -31,6 +31,9 @@ vi.mock("./api", () => ({
   chooseExportDirectory: vi.fn(),
   saveExportSettings: vi.fn(),
   exportAllReady: vi.fn(),
+  chooseImportDirectory: vi.fn(),
+  saveImportFolder: vi.fn(),
+  scanImportFolder: vi.fn(),
 }));
 
 const getSettingsMock = api.getSettings as unknown as ReturnType<typeof vi.fn>;
@@ -69,6 +72,15 @@ const saveExportMock = api.saveExportSettings as unknown as ReturnType<
 const exportAllMock = api.exportAllReady as unknown as ReturnType<
   typeof vi.fn
 >;
+const chooseImportDirMock = api.chooseImportDirectory as unknown as ReturnType<
+  typeof vi.fn
+>;
+const saveImportMock = api.saveImportFolder as unknown as ReturnType<
+  typeof vi.fn
+>;
+const scanImportMock = api.scanImportFolder as unknown as ReturnType<
+  typeof vi.fn
+>;
 
 function fixture(overrides: Partial<SettingsView> = {}): SettingsView {
   return {
@@ -93,6 +105,13 @@ function fixture(overrides: Partial<SettingsView> = {}): SettingsView {
       readyCount: 0,
       dirAvailable: false,
       dirError: null,
+    },
+    importFolder: {
+      dir: null,
+      dirAvailable: false,
+      dirError: null,
+      newCount: 0,
+      extensions: ["mp3", "m4a", "wav", "ogg", "flac", "mp4", "mov", "webm"],
     },
     identity: {
       scoreAuto: 0.8,
@@ -199,6 +218,11 @@ function asrForm(): HTMLElement {
   return heading.closest("section") as HTMLElement;
 }
 
+function exportSection(): HTMLElement {
+  const heading = screen.getByRole("heading", { name: "Экспорт в папку" });
+  return heading.closest("section") as HTMLElement;
+}
+
 function lastAsrInput(): Record<string, unknown> {
   const call = saveAsrMock.mock.calls.at(-1);
   return (call?.[0] ?? {}) as Record<string, unknown>;
@@ -214,6 +238,7 @@ function resetStore(settings: SettingsView | null) {
     migrationReport: null,
     retentionPreview: null,
     retentionReport: null,
+    scanResult: null,
   });
 }
 
@@ -1339,7 +1364,7 @@ describe("settings", () => {
       }),
     ).toBeDisabled();
 
-    await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+    await user.click(within(exportSection()).getByRole("button", { name: "Выбрать папку" }));
 
     await waitFor(() =>
       expect(saveExportMock).toHaveBeenCalledWith({
@@ -1397,7 +1422,7 @@ describe("settings", () => {
         },
       }),
     );
-    await user.click(screen.getByRole("button", { name: "Убрать папку" }));
+    await user.click(within(exportSection()).getByRole("button", { name: "Убрать папку" }));
     await waitFor(() =>
       expect(saveExportMock).toHaveBeenLastCalledWith({
         dir: null,
@@ -1461,7 +1486,7 @@ describe("settings", () => {
     );
     expect(warning).not.toHaveTextContent("/tmp/synthetic-export-vault");
     expect(
-      screen.getByRole("button", { name: "Выбрать папку заново" }),
+      within(exportSection()).getByRole("button", { name: "Выбрать папку заново" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", {
@@ -1472,7 +1497,7 @@ describe("settings", () => {
     chooseExportDirMock.mockResolvedValue("/tmp/synthetic-export-vault-2");
     saveExportMock.mockResolvedValue(unavailable);
     await user.click(
-      screen.getByRole("button", { name: "Выбрать папку заново" }),
+      within(exportSection()).getByRole("button", { name: "Выбрать папку заново" }),
     );
     await waitFor(() =>
       expect(saveExportMock).toHaveBeenCalledWith({
@@ -1504,5 +1529,99 @@ describe("settings", () => {
       "В папку экспорта нельзя записать файлы. Выберите другую папку.",
     );
     expect(alert).not.toHaveTextContent("/tmp/synthetic-export-vault");
+  });
+
+  it("saves the incoming recordings folder and shows its status", async () => {
+    const user = userEvent.setup();
+    const current = fixture();
+    const chosen = "/tmp/synthetic-incoming-recordings";
+    getSettingsMock.mockResolvedValue(current);
+    resetStore(current);
+    chooseImportDirMock.mockResolvedValue(chosen);
+    const saved = fixture({
+      importFolder: {
+        ...current.importFolder,
+        dir: chosen,
+        dirAvailable: true,
+        newCount: 2,
+      },
+    });
+    saveImportMock.mockResolvedValue(saved);
+    scanImportMock.mockResolvedValue({
+      candidates: [],
+      newCount: 0,
+      dirAvailable: true,
+      dirError: null,
+    });
+
+    const { unmount } = render(<SettingsScreen />);
+    let importSection = screen
+      .getByRole("heading", { name: "Папка с записями" })
+      .closest("section") as HTMLElement;
+    await user.click(within(importSection).getByRole("button", { name: "Выбрать папку" }));
+
+    expect(chooseImportDirMock).toHaveBeenCalled();
+    await waitFor(() => expect(saveImportMock).toHaveBeenCalledWith(chosen));
+    expect(await screen.findByText("Сохранено.")).toBeInTheDocument();
+    unmount();
+
+    resetStore(saved);
+    getSettingsMock.mockResolvedValue(saved);
+    render(<SettingsScreen />);
+    importSection = screen
+      .getByRole("heading", { name: "Папка с записями" })
+      .closest("section") as HTMLElement;
+    expect(screen.getByText(chosen)).toBeInTheDocument();
+    expect(screen.getByText("Новые записи: 2")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        "Поддерживаемые расширения: mp3, m4a, wav, ogg, flac, mp4, mov, webm.",
+      ),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(importSection).getByRole("button", { name: "Проверить сейчас" }),
+    );
+    await waitFor(() => expect(scanImportMock).toHaveBeenCalled());
+    expect(
+      await screen.findByText("Проверено, новых записей нет."),
+    ).toBeInTheDocument();
+
+    await user.click(
+      within(importSection).getByRole("button", { name: "Убрать папку" }),
+    );
+    await waitFor(() => expect(saveImportMock).toHaveBeenLastCalledWith(null));
+  });
+
+  it("warns about an unavailable incoming folder without leaking the path", async () => {
+    const user = userEvent.setup();
+    const current = fixture();
+    const broken = fixture({
+      importFolder: {
+        ...current.importFolder,
+        dir: "/tmp/synthetic-incoming-recordings",
+        dirAvailable: false,
+        dirError: "import_dir_missing",
+      },
+    });
+    getSettingsMock.mockResolvedValue(broken);
+    resetStore(broken);
+
+    render(<SettingsScreen />);
+    const note = screen.getByRole("note");
+    expect(note).toHaveTextContent("Папка с записями не найдена");
+    expect(note).not.toHaveTextContent("/tmp/synthetic-incoming-recordings");
+
+    chooseImportDirMock.mockResolvedValue("/tmp/synthetic-incoming-2");
+    saveImportMock.mockResolvedValue(fixture());
+    const importSection = screen
+      .getByRole("heading", { name: "Папка с записями" })
+      .closest("section") as HTMLElement;
+    await user.click(
+      within(importSection).getByRole("button", { name: "Выбрать папку заново" }),
+    );
+    await waitFor(() =>
+      expect(saveImportMock).toHaveBeenCalledWith("/tmp/synthetic-incoming-2"),
+    );
   });
 });

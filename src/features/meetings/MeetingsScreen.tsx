@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import { Button } from "@/components/ui/button";
 import { useAppStore } from "@/stores/useAppStore";
 
+import { IncomingRecordings } from "./IncomingRecordings";
 import { MeetingDetail } from "./MeetingDetail";
 import { MeetingList } from "./MeetingList";
 import { chooseAudioFile, onFileDrop } from "./api";
@@ -24,6 +25,7 @@ export function MeetingsScreen() {
   const loadMeetings = useMeetingsStore((state) => state.loadMeetings);
   const selectMeeting = useMeetingsStore((state) => state.selectMeeting);
   const importFromPath = useMeetingsStore((state) => state.importFromPath);
+  const scanIncoming = useMeetingsStore((state) => state.scanIncoming);
   const setError = useMeetingsStore((state) => state.setError);
   const setView = useAppStore((state) => state.setView);
   const setDetailCollapsed = useMeetingsStore(
@@ -38,6 +40,26 @@ export function MeetingsScreen() {
     void loadRuntime();
     void loadMeetings();
   }, [loadRuntime, loadMeetings]);
+
+  useEffect(() => {
+    void scanIncoming(true);
+    const tick = () => {
+      if (document.visibilityState === "visible") {
+        void scanIncoming(true);
+      }
+    };
+    const interval = window.setInterval(tick, 30_000);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") {
+        void scanIncoming(true);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, [scanIncoming]);
 
   useEffect(() => {
     if (selectedId) {
@@ -318,6 +340,7 @@ export function MeetingsScreen() {
 
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,340px)_minmax(0,1fr)]">
         <div className="flex flex-col gap-3">
+          <IncomingRecordings />
           <MeetingList onToggleSelected={toggleSelected} />
           {meetings.length === 0 && !importing ? (
             <Button

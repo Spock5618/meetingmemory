@@ -30,13 +30,14 @@ use crate::worker::Worker;
 pub use dto::{
     AddSpeakerProfileResult, AsrProbeInput, CandidateView, CleanupView, ClusterEditResult,
     DeleteMeetingResult, DeletionPersonView, ExcerptView, ExportAllResult, ExportResult,
-    ExportSettingsView, JobView, MeetingDeletionInfo, MeetingDetail, MeetingListItem, MeetingView,
-    MergePeopleResult, ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView,
-    PersonClusterView, PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView,
-    PersonUpdateInput, PersonView, ProfileAddStatus, ProfileEligibility, ReprocessResult,
-    RetentionApplyReport, RetentionPreview, RuntimeStatus, SegmentSpeakerView, SegmentStatusView,
-    SegmentView, SettingsView, SpeakerView, TimeRangeInput, TurnView, VoiceExampleView,
-    VoiceExamplesView, VoiceProfileView,
+    ExportSettingsView, ImportCandidateView, ImportFolderSettingsView, JobView,
+    MeetingDeletionInfo, MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult,
+    ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView,
+    PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
+    PersonView, ProfileAddStatus, ProfileEligibility, ReprocessResult, RetentionApplyReport,
+    RetentionPreview, RuntimeStatus, SegmentSpeakerView, SegmentStatusView, SegmentView,
+    SettingsView, SpeakerView, TimeRangeInput, TurnView, VoiceExampleView, VoiceExamplesView,
+    VoiceProfileView, WatchScanResult,
 };
 pub use error::{UiError, UiErrorCode};
 
@@ -486,6 +487,81 @@ pub fn save_export_settings(
         &paths,
         &EnvSettings::from_process(),
     )
+}
+
+/// Persist the incoming-recordings folder chosen via the dialog plugin.
+#[tauri::command]
+pub fn save_import_folder(
+    dir: Option<String>,
+    db: tauri::State<'_, Database>,
+    runtime: tauri::State<'_, Runtime>,
+    secrets: tauri::State<'_, Arc<dyn SecretStore>>,
+    paths: tauri::State<'_, AppPaths>,
+) -> Result<SettingsView, UiError> {
+    service::save_import_folder(&db, dir)?;
+    service::settings_view(
+        &db,
+        &runtime,
+        secrets.inner().as_ref(),
+        &paths,
+        &EnvSettings::from_process(),
+    )
+}
+
+/// Scan the incoming-recordings folder off the UI thread.
+#[tauri::command]
+pub async fn scan_import_folder(app: tauri::AppHandle) -> Result<WatchScanResult, UiError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Database>();
+        let gate = app.state::<crate::watch::ScanGate>();
+        let now = queue::now_rfc3339();
+        service::scan_import_folder(&db, &now, &gate)
+    })
+    .await
+    .map_err(|_| UiError::internal())?
+}
+
+/// Import a scanned candidate and optionally start processing it.
+#[tauri::command]
+pub async fn import_from_watch(
+    app: tauri::AppHandle,
+    fingerprint: String,
+    start: bool,
+) -> Result<MeetingDetail, UiError> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let db = app.state::<Database>();
+        let audio = app.state::<AudioImporter>();
+        let runtime = app.state::<Runtime>();
+        let secrets = app.state::<Arc<dyn SecretStore>>();
+        let paths = app.state::<AppPaths>();
+        let worker = app.state::<Worker>();
+        let env = EnvSettings::from_process();
+        let status =
+            service::runtime_status(&db, &runtime, secrets.inner().as_ref(), &paths, &env)?;
+        let detail = service::import_from_watch(
+            &db,
+            &audio,
+            status,
+            &fingerprint,
+            start,
+            &queue::now_rfc3339(),
+        )?;
+        if start {
+            worker.notify();
+        }
+        Ok(detail)
+    })
+    .await
+    .map_err(|_| UiError::internal())?
+}
+
+/// Hide a candidate until the user chooses; the fingerprint stays recorded.
+#[tauri::command]
+pub fn ignore_watched_file(
+    fingerprint: String,
+    db: tauri::State<'_, Database>,
+) -> Result<(), UiError> {
+    service::ignore_watched_file(&db, &fingerprint, &queue::now_rfc3339())
 }
 
 #[tauri::command]

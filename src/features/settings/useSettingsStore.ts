@@ -12,6 +12,8 @@ import {
   migrateEmbeddingModel,
   previewRetentionChange,
   saveAsrSettings,
+  saveImportFolder as saveImportFolderApi,
+  scanImportFolder as scanImportFolderApi,
   saveAudioRetention,
   saveExportSettings,
   saveIdentitySettings,
@@ -22,6 +24,7 @@ import type {
   ExportAllResult,
   ExportSettingsInput,
   IdentitySettingsInput,
+  WatchScanResult,
   ModelMigrationPreview,
   ModelMigrationReport,
   RetentionApplyReport,
@@ -39,6 +42,7 @@ interface SettingsState {
   migrationReport: ModelMigrationReport | null;
   retentionPreview: RetentionPreview | null;
   retentionReport: RetentionApplyReport | null;
+  scanResult: WatchScanResult | null;
   loadSettings: () => Promise<void>;
   saveAsr: (input: AsrSettingsInput) => Promise<boolean>;
   clearApiKey: () => Promise<boolean>;
@@ -47,6 +51,8 @@ interface SettingsState {
   applyRetention: (days: number) => Promise<boolean>;
   saveIdentity: (input: IdentitySettingsInput) => Promise<boolean>;
   saveExport: (input: ExportSettingsInput) => Promise<boolean>;
+  saveImportFolder: (dir: string | null) => Promise<boolean>;
+  scanImportFolderNow: () => Promise<boolean>;
   exportAllReady: (
     directory: string,
     locale: "ru" | "en",
@@ -91,9 +97,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
     migrationReport: null,
     retentionPreview: null,
     retentionReport: null,
+    scanResult: null,
 
     loadSettings: async () => {
-      set({ loading: true, error: null });
+      set({ loading: true, error: null, scanResult: null });
       try {
         const settings = await getSettings();
         set({ settings, loading: false });
@@ -107,6 +114,27 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
     saveRetention: (mode, days) => run(() => saveAudioRetention(mode, days)),
     saveIdentity: (input) => run(() => saveIdentitySettings(input)),
     saveExport: (input) => run(() => saveExportSettings(input)),
+
+    saveImportFolder: async (dir) => {
+      const saved = await run(() => saveImportFolderApi(dir));
+      if (saved) {
+        set({ scanResult: null });
+      }
+      return saved;
+    },
+
+    scanImportFolderNow: async () => {
+      set({ busy: true, error: null });
+      try {
+        const result = await scanImportFolderApi();
+        const settings = await getSettings();
+        set({ settings, busy: false, scanResult: result });
+        return true;
+      } catch (error) {
+        set({ busy: false, error: errorCodeFrom(error) });
+        return false;
+      }
+    },
 
     exportAllReady: async (directory, locale) => {
       set({ busy: true, error: null });

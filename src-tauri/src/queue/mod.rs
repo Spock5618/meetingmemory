@@ -21,7 +21,7 @@ pub use lifecycle::{
 };
 pub use pipeline::{LocalPipeline, PipelineExecutor, PipelineOutput};
 pub use runner::{RunOutcome, run_next};
-pub use time::now_rfc3339;
+pub use time::{add_ms, format_rfc3339_ms, now_rfc3339, parse_rfc3339_ms};
 
 /// Job type used for the end-to-end meeting pipeline.
 pub const JOB_TYPE_PIPELINE: &str = "pipeline";

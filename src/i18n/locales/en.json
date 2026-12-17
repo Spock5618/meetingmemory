@@ -107,7 +107,25 @@
     "deleteSuccess": "Meeting “{{title}}” deleted.\nSpeakers deleted: {{people}}\nVoice profiles deleted: {{profiles}}\nVoice profiles kept (used in other meetings): {{keptShared}}\nVoice profiles kept (by your choice): {{keptByChoice}}",
     "processingSuccess": "Meeting “{{title}}” is ready.",
     "processingFailed": "Meeting “{{title}}”: {{error}}",
-    "reprocessNoAudio": "Audio was deleted — import the recording again to reprocess the meeting."
+    "reprocessNoAudio": "Audio was deleted — import the recording again to reprocess the meeting.",
+    "incoming": {
+      "title": "Incoming",
+      "count_one": "{{count}} recording",
+      "count_few": "{{count}} recordings",
+      "count_many": "{{count}} recordings",
+      "count_other": "{{count}} recordings",
+      "refresh": "Refresh",
+      "refreshing": "Refreshing…",
+      "recognize": "Recognize",
+      "add": "Add",
+      "skip": "Skip",
+      "importing": "Importing…",
+      "recognized": "“{{fileName}}” imported, recognition started.",
+      "added": "“{{fileName}}” added.",
+      "errorWithFile": "Could not process “{{fileName}}”: {{message}}",
+      "sizeKb": "{{value}} KB",
+      "sizeMb": "{{value}} MB"
+    }
   },
   "people": {
     "listTitle": "Voice directory",
@@ -330,7 +348,12 @@
     "asr_model_not_downloadable": "This model cannot be downloaded.",
     "asr_model_in_progress": "This model is already being downloaded.",
     "asr_model_download_cancelled": "The model download was cancelled.",
-    "asr_model_download_failed": "The Whisper model could not be downloaded."
+    "asr_model_download_failed": "The Whisper model could not be downloaded.",
+    "import_dir_missing": "The recordings folder was not found. Choose the folder again in Settings.",
+    "import_dir_unreadable": "No access to the recordings folder. Choose another folder.",
+    "watch_file_changed": "The file changed before import. Check the folder again and retry.",
+    "watch_file_outside_folder": "The file is outside the chosen recordings folder.",
+    "watch_file_not_new": "This recording was already added or skipped."
   },
   "format": {
     "untitled": "Untitled",
@@ -656,6 +679,29 @@
       },
       "cancelDownloadConfirm": "Do not download",
       "cancelDelete": "Keep file"
+    },
+    "importFolder": {
+      "title": "Recordings folder",
+      "hint": "New files from this folder appear in Incoming on the meetings screen. Files are never moved or deleted — the app only reads them. Checking works while the app is open.",
+      "dirLabel": "Recordings folder",
+      "noDir": "No folder selected",
+      "choose": "Choose folder",
+      "change": "Change folder",
+      "clear": "Clear folder",
+      "chooseAgain": "Choose the folder again",
+      "scanNow": "Check now",
+      "scanning": "Checking…",
+      "newCount_one": "New recording: {{count}}",
+      "newCount_few": "New recordings: {{count}}",
+      "newCount_many": "New recordings: {{count}}",
+      "newCount_other": "New recordings: {{count}}",
+      "scanNew_one": "Found a new recording: {{count}}",
+      "scanNew_few": "Found new recordings: {{count}}",
+      "scanNew_many": "Found new recordings: {{count}}",
+      "scanNew_other": "Found new recordings: {{count}}",
+      "scanDone": "Checked, no new recordings.",
+      "extensionsHint": "Supported extensions: {{extensions}}.",
+      "filesHint": "Only the chosen folder is scanned, without nested folders."
     }
   },
   "updates": {

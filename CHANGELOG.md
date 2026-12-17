@@ -9,6 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Incoming recordings folder (UX-015): Settings can now store an incoming
+  recordings folder (`import_dir` in the `settings` key-value table, absolute
+  path or null), validated and canonicalized on save. An additive migration
+  `0007_watched_files.sql` creates `watched_files` (content fingerprint,
+  file name, local path, size, mtime, status `new`/`imported`/`ignored`,
+  optional `meeting_id` with `ON DELETE SET NULL`, timestamps). New commands
+  `save_import_folder`, `scan_import_folder`, `import_from_watch` and
+  `ignore_watched_file` bring the command count to 51; new DTOs
+  `ImportFolderSettingsView` (embedded as `SettingsView.importFolder`),
+  `ImportCandidateView` and `WatchScanResult`, and new error codes
+  `import_dir_missing`, `import_dir_unreadable`, `watch_file_changed`,
+  `watch_file_outside_folder`, `watch_file_not_new` are added. The scan reads
+  only the chosen folder without recursion, accepts `mp3`, `m4a`, `wav`,
+  `ogg`, `flac`, `mp4`, `mov`, `webm` (case-insensitive), skips hidden files,
+  `.part`/`.tmp`/`.crdownload`, symlinks, non-regular files and files modified
+  less than 10 seconds ago, and never runs concurrently with itself. A file
+  is identified by SHA-256 of the whole file up to 2 MiB, otherwise SHA-256
+  of size + first 1 MiB + last 1 MiB, so renaming keeps it handled and a
+  changed file is new (middle-only changes in files above 2 MiB keep the
+  fingerprint as a documented limitation). The **Meetings** screen shows an
+  **Incoming** block with **Recognize** (import + start processing), **Add**
+  (import only) and **Skip**, refreshes on open, every 30 seconds while the
+  window is visible and on demand; nothing is imported or started
+  automatically, files are never moved or deleted, and paths never appear in
+  errors, logs, events or DTOs. Settings has a **Recordings folder** section
+  with folder choice, **Check now**, supported extensions and status. New
+  RU/EN i18n keys `settings.importFolder.*`, `meetings.incoming.*` and
+  `errors.*` for the new codes are added; migration, watch filters,
+  fingerprint, repository upsert, service flows and frontend blocks are
+  covered by tests.
+
 - Folder auto-export (UX-014): Settings can now store an export folder
   (`export_dir`, absolute path or null), an auto-export flag (`export_auto`)
   and a locale (`export_locale`, `ru`/`en`, default `en`). New commands

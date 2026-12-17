@@ -63,6 +63,11 @@ pub enum UiErrorCode {
     ExportDirUnwritable,
     ExportFailed,
     InvalidExportSettings,
+    ImportDirMissing,
+    ImportDirUnreadable,
+    WatchFileChanged,
+    WatchFileOutsideFolder,
+    WatchFileNotNew,
     SpeakerNotMergeable,
     SpeakerTurnsOverlap,
     InvalidSplitRanges,
@@ -307,6 +312,29 @@ impl UiError {
             crate::export::AutoExportError::Failed => UiErrorCode::ExportFailed,
         };
         Self::new(code)
+    }
+
+    /// Map watched-folder errors to stable codes; paths stay in Rust.
+    pub fn from_watch(error: crate::watch::WatchError) -> Self {
+        let code = match error {
+            crate::watch::WatchError::DirMissing => UiErrorCode::ImportDirMissing,
+            crate::watch::WatchError::DirUnreadable => UiErrorCode::ImportDirUnreadable,
+            crate::watch::WatchError::FileMissing => UiErrorCode::SourceNotFound,
+            crate::watch::WatchError::FileNotRegular => UiErrorCode::SourceNotFile,
+            crate::watch::WatchError::FileChanged => UiErrorCode::WatchFileChanged,
+            crate::watch::WatchError::FileOutsideFolder => UiErrorCode::WatchFileOutsideFolder,
+            crate::watch::WatchError::FileNotNew => UiErrorCode::WatchFileNotNew,
+            crate::watch::WatchError::Io(_) => UiErrorCode::InternalError,
+        };
+        Self::new(code)
+    }
+
+    /// Serialized snake_case code for DTO fields that carry a safe code.
+    pub fn code_string(&self) -> String {
+        serde_json::to_value(self.code)
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_string))
+            .unwrap_or_else(|| "internal_error".to_string())
     }
 }
 

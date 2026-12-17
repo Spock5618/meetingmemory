@@ -13,6 +13,8 @@ import {
   exportMeeting as exportMeetingApi,
   getMeeting,
   getMeetingDeletionInfo,
+  ignoreWatchedFile,
+  importFromWatch,
   importMeeting,
   listMeetings,
   markSpeakerUnknown as markSpeakerUnknownApi,
@@ -21,6 +23,7 @@ import {
   renameSpeakerPerson as renameSpeakerPersonApi,
   reprocessMeeting as reprocessMeetingApi,
   runtimeStatus,
+  scanImportFolder as scanImportFolderApi,
   splitSpeaker as splitSpeakerApi,
   startMeeting,
   toAudioUrl,
@@ -31,6 +34,7 @@ import {
   type AddSpeakerProfileResult,
   type DeleteMeetingResult,
   type ErrorCode,
+  type ImportCandidateView,
   type MeetingDeletionInfo,
   type MeetingDetail,
   type MeetingListItem,
@@ -52,6 +56,10 @@ interface MeetingsState {
   exporting: boolean;
   reprocessing: boolean;
   deleting: boolean;
+  incoming: ImportCandidateView[];
+  incomingBusy: string | null;
+  incomingLoading: boolean;
+  incomingScanned: boolean;
   loadRuntime: () => Promise<void>;
   loadMeetings: () => Promise<void>;
   selectMeeting: (meetingId: string) => Promise<void>;
@@ -88,17 +96,32 @@ interface MeetingsState {
     directory: string,
     locale: "ru" | "en",
   ) => Promise<boolean>;
+  scanIncoming: (silent: boolean) => Promise<void>;
+  recognizeIncoming: (candidate: ImportCandidateView) => Promise<void>;
+  addIncoming: (candidate: ImportCandidateView) => Promise<void>;
+  ignoreIncoming: (candidate: ImportCandidateView) => Promise<void>;
   setError: (code: ErrorCode) => void;
 }
 
 let detailRequest = 0;
 let runtimeRequest: Promise<void> | null = null;
 let meetingsRequest: Promise<void> | null = null;
+let incomingRequest: Promise<void> | null = null;
 
 function notifyError(code: ErrorCode) {
   useToastStore.getState().push({
     kind: "error",
     message: i18n.t(`errors.${code}`),
+  });
+}
+
+function notifyIncomingError(fileName: string, code: ErrorCode) {
+  useToastStore.getState().push({
+    kind: "error",
+    message: i18n.t("meetings.incoming.errorWithFile", {
+      fileName,
+      message: i18n.t(`errors.${code}`),
+    }),
   });
 }
 
@@ -166,6 +189,10 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
     exporting: false,
     reprocessing: false,
     deleting: false,
+    incoming: [],
+    incomingBusy: null,
+    incomingLoading: false,
+    incomingScanned: false,
 
   loadRuntime: () => {
     if (runtimeRequest) {
@@ -482,6 +509,99 @@ export const useMeetingsStore = create<MeetingsState>((set, get) => {
     return mutateCluster(localLabel, (meetingId) =>
       unmatchSpeakerApi(meetingId, localLabel),
     );
+  },
+
+  scanIncoming: (silent) => {
+    if (incomingRequest) {
+      return incomingRequest;
+    }
+    const request = (async () => {
+      set({ incomingLoading: true });
+      try {
+        const result = await scanImportFolderApi();
+        set({
+          incoming: result.candidates,
+          incomingScanned: true,
+          incomingLoading: false,
+        });
+      } catch (error) {
+        set({ incomingLoading: false });
+        if (!silent) {
+          notifyError(errorCodeFrom(error));
+        }
+      }
+    })();
+    incomingRequest = request;
+    void request.finally(() => {
+      if (incomingRequest === request) {
+        incomingRequest = null;
+      }
+    });
+    return request;
+  },
+
+  recognizeIncoming: async (candidate) => {
+    set({ incomingBusy: candidate.fingerprint });
+    try {
+      const detail = await importFromWatch(candidate.fingerprint, true);
+      set((state) => ({
+        incoming: state.incoming.filter(
+          (item) => item.fingerprint !== candidate.fingerprint,
+        ),
+        incomingBusy: null,
+      }));
+      useToastStore.getState().push({
+        kind: "success",
+        message: i18n.t("meetings.incoming.recognized", {
+          fileName: candidate.fileName,
+        }),
+      });
+      await get().loadMeetings();
+      await get().selectMeeting(detail.meeting.id);
+    } catch (error) {
+      set({ incomingBusy: null });
+      notifyIncomingError(candidate.fileName, errorCodeFrom(error));
+    }
+  },
+
+  addIncoming: async (candidate) => {
+    set({ incomingBusy: candidate.fingerprint });
+    try {
+      const detail = await importFromWatch(candidate.fingerprint, false);
+      set((state) => ({
+        incoming: state.incoming.filter(
+          (item) => item.fingerprint !== candidate.fingerprint,
+        ),
+        incomingBusy: null,
+      }));
+      useToastStore.getState().push({
+        kind: "success",
+        message: i18n.t("meetings.incoming.added", {
+          fileName: candidate.fileName,
+        }),
+      });
+      await get().loadMeetings();
+      await get().selectMeeting(detail.meeting.id);
+    } catch (error) {
+      set({ incomingBusy: null });
+      notifyIncomingError(candidate.fileName, errorCodeFrom(error));
+    }
+  },
+
+  ignoreIncoming: async (candidate) => {
+    set({ incomingBusy: candidate.fingerprint });
+    try {
+      await ignoreWatchedFile(candidate.fingerprint);
+      set((state) => ({
+        incoming: state.incoming.filter(
+          (item) => item.fingerprint !== candidate.fingerprint,
+        ),
+        incomingBusy: null,
+      }));
+    } catch (error) {
+      set({ incomingBusy: null });
+      notifyIncomingError(candidate.fileName, errorCodeFrom(error));
+    }
   },
 
   exportSelected: async (directory, locale) => {

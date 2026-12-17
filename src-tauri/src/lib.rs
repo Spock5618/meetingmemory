@@ -11,6 +11,7 @@ pub mod retention;
 pub mod runtime;
 pub mod settings;
 pub mod voices;
+pub mod watch;
 pub mod worker;
 
 use std::path::PathBuf;
@@ -89,6 +90,7 @@ pub fn run() {
             app.manage(secret_store);
             app.manage(runtime);
             app.manage(Arc::new(DownloadRegistry::default()));
+            app.manage(watch::ScanGate::new());
             let worker = worker::Worker::spawn(app.handle().clone())?;
             app.manage(worker);
             Ok(())
@@ -120,6 +122,10 @@ pub fn run() {
             commands::preview_retention_change,
             commands::apply_retention_to_existing,
             commands::save_export_settings,
+            commands::save_import_folder,
+            commands::scan_import_folder,
+            commands::import_from_watch,
+            commands::ignore_watched_file,
             commands::save_identity_settings,
             commands::set_onboarding_completed,
             commands::get_model_migration_preview,
