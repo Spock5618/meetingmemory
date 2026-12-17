@@ -67,6 +67,23 @@ describe("Toaster", () => {
     expect(screen.queryByText("Synthetic error")).not.toBeInTheDocument();
   });
 
+  it("renders an action button and dismisses on click", () => {
+    const onClick = vi.fn();
+    render(<Toaster />);
+    act(() => {
+      useToastStore.getState().push({
+        kind: "error",
+        message: "Synthetic failure",
+        action: { label: "Повторить экспорт", onClick },
+      });
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: "Повторить экспорт" }),
+    );
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText("Synthetic failure")).not.toBeInTheDocument();
+  });
+
   it("pauses on hover and resumes the remaining time", () => {
     render(<Toaster />);
     push("success", "Paused on hover");

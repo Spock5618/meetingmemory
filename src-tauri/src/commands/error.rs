@@ -59,6 +59,10 @@ pub enum UiErrorCode {
     ExportDirectoryInvalid,
     ExportWriteFailed,
     ExportInconsistent,
+    ExportDirMissing,
+    ExportDirUnwritable,
+    ExportFailed,
+    InvalidExportSettings,
     SpeakerNotMergeable,
     SpeakerTurnsOverlap,
     InvalidSplitRanges,
@@ -295,6 +299,15 @@ impl UiError {
         };
         Self::new(code)
     }
+
+    pub fn from_auto_export(error: crate::export::AutoExportError) -> Self {
+        let code = match error {
+            crate::export::AutoExportError::DirMissing => UiErrorCode::ExportDirMissing,
+            crate::export::AutoExportError::DirUnwritable => UiErrorCode::ExportDirUnwritable,
+            crate::export::AutoExportError::Failed => UiErrorCode::ExportFailed,
+        };
+        Self::new(code)
+    }
 }
 
 impl From<DbError> for UiError {
@@ -324,6 +337,12 @@ impl From<RetentionError> for UiError {
 impl From<ExportError> for UiError {
     fn from(error: ExportError) -> Self {
         Self::from_export(error)
+    }
+}
+
+impl From<crate::export::AutoExportError> for UiError {
+    fn from(error: crate::export::AutoExportError) -> Self {
+        Self::from_auto_export(error)
     }
 }
 

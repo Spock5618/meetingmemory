@@ -189,6 +189,11 @@ export function exportMeeting(
   });
 }
 
+/** Retry automatic export into the saved folder. */
+export function retryAutoExport(meetingId: string): Promise<ExportResult> {
+  return invoke<ExportResult>("retry_auto_export", { meetingId });
+}
+
 /** Choose an existing directory for the export files. */
 export async function chooseExportDirectory(): Promise<string | null> {
   const selected = await open({

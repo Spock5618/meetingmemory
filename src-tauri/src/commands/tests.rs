@@ -1960,7 +1960,7 @@ fn export_meeting_maps_directory_and_timestamp_errors() {
 
 #[test]
 fn export_error_codes_are_stable() {
-    use crate::export::ExportError;
+    use crate::export::{AutoExportError, ExportError};
 
     for (error, code) in [
         (ExportError::MeetingNotReady, UiErrorCode::MeetingNotReady),
@@ -1978,6 +1978,338 @@ fn export_error_codes_are_stable() {
     ] {
         assert_eq!(UiError::from(error).code, code);
     }
+    for (error, code) in [
+        (AutoExportError::DirMissing, UiErrorCode::ExportDirMissing),
+        (
+            AutoExportError::DirUnwritable,
+            UiErrorCode::ExportDirUnwritable,
+        ),
+        (AutoExportError::Failed, UiErrorCode::ExportFailed),
+    ] {
+        assert_eq!(UiError::from(error).code, code);
+    }
+    let failure = crate::export::AutoExportFailure {
+        meeting_id: MEETING.to_string(),
+        code: AutoExportError::DirMissing.code().to_string(),
+    };
+    assert_eq!(
+        serde_json::to_value(&failure).expect("event"),
+        json!({
+            "meetingId": "meeting_01",
+            "code": "export_dir_missing",
+        })
+    );
+}
+
+fn save_auto_export(db: &Database, directory: &Path, auto: bool, locale: &str) {
+    service::save_export_settings(
+        db,
+        crate::settings::ExportSettingsInput {
+            dir: Some(directory.to_string_lossy().into_owned()),
+            auto,
+            locale: locale.to_string(),
+        },
+    )
+    .expect("save export settings");
+}
+
+#[test]
+fn export_settings_are_saved_validated_and_exposed() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let db = export_db(MeetingStatus::Ready);
+    create_meeting(
+        &db,
+        new_meeting("meeting_02", AT, MeetingStatus::Imported, None),
+    );
+
+    service::save_export_settings(
+        &db,
+        crate::settings::ExportSettingsInput {
+            dir: Some(format!(" {} ", directory.path().display())),
+            auto: true,
+            locale: "ru".to_string(),
+        },
+    )
+    .expect("save");
+
+    let stored = db
+        .with_conn(|conn| SettingsRepo::export_settings(conn))
+        .expect("read");
+    assert_eq!(
+        stored.directory.as_deref(),
+        Some(
+            directory
+                .path()
+                .canonicalize()
+                .expect("canonical")
+                .to_str()
+                .expect("utf8")
+        )
+    );
+    assert!(stored.auto);
+    assert_eq!(stored.locale, "ru");
+
+    let env = EnvSettings::default();
+    let secrets = MemorySecretStore::new();
+    let paths = crate::AppPaths {
+        app_data: std::path::PathBuf::from("unused-test-dir"),
+        resource: None,
+    };
+    let settings = AppSettings::fallback();
+    let models = model_catalog::resolve(None, &env, &paths.app_data, None);
+    let runtime = Runtime::build(&settings, &models, &secrets, &env, &paths.app_data);
+    let view = service::settings_view(&db, &runtime, &secrets, &paths, &env).expect("view");
+    assert_eq!(view.export.ready_count, 1);
+    assert!(view.export.auto);
+    assert_eq!(view.export.locale, "ru");
+    assert!(view.export.dir_available);
+    assert!(view.export.dir_error.is_none());
+
+    // No folder means automatic export is off, even if the flag was sent.
+    service::save_export_settings(
+        &db,
+        crate::settings::ExportSettingsInput {
+            dir: None,
+            auto: true,
+            locale: "en".to_string(),
+        },
+    )
+    .expect("clear folder");
+    let stored = db
+        .with_conn(|conn| SettingsRepo::export_settings(conn))
+        .expect("read");
+    assert!(stored.directory.is_none());
+    assert!(!stored.auto);
+
+    let error = service::save_export_settings(
+        &db,
+        crate::settings::ExportSettingsInput {
+            dir: Some(directory.path().to_string_lossy().into_owned()),
+            auto: false,
+            locale: "de".to_string(),
+        },
+    )
+    .expect_err("invalid locale");
+    assert_eq!(error.code, UiErrorCode::InvalidExportSettings);
+
+    let missing = directory.path().join("missing");
+    let error = service::save_export_settings(
+        &db,
+        crate::settings::ExportSettingsInput {
+            dir: Some(missing.to_string_lossy().into_owned()),
+            auto: false,
+            locale: "ru".to_string(),
+        },
+    )
+    .expect_err("missing dir");
+    assert_eq!(error.code, UiErrorCode::ExportDirMissing);
+    assert!(
+        !serde_json::to_string(&error)
+            .expect("error")
+            .contains(&missing.to_string_lossy().to_string())
+    );
+}
+
+#[test]
+fn auto_export_after_ready_writes_both_files_with_readable_names() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let db = export_db(MeetingStatus::Ready);
+    save_auto_export(&db, directory.path(), true, "ru");
+
+    let failure = crate::export::auto_export_failure_after_ready(&db, MEETING, LATER);
+    assert!(failure.is_none());
+
+    let markdown = directory
+        .path()
+        .join("2026-12-05 00-00 — Synthetic meeting_01 — meeting_01.md");
+    let json_file = directory
+        .path()
+        .join("2026-12-05 00-00 — Synthetic meeting_01 — meeting_01.json");
+    assert!(markdown.is_file());
+    assert!(json_file.is_file());
+    let markdown_text = fs::read_to_string(&markdown).expect("markdown");
+    assert!(markdown_text.contains("Synthetic line."));
+    let parsed: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&json_file).expect("json")).expect("parse");
+    assert_eq!(parsed["version"], 2);
+    assert_eq!(parsed["meeting"]["id"], MEETING);
+}
+
+#[test]
+fn auto_export_is_skipped_when_disabled_or_without_folder() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let db = export_db(MeetingStatus::Ready);
+    save_auto_export(&db, directory.path(), false, "en");
+    assert!(crate::export::auto_export_if_enabled(&db, MEETING, LATER).is_none());
+    assert_eq!(fs::read_dir(directory.path()).expect("dir").count(), 0);
+
+    service::save_export_settings(
+        &db,
+        crate::settings::ExportSettingsInput {
+            dir: None,
+            auto: false,
+            locale: "en".to_string(),
+        },
+    )
+    .expect("clear");
+    assert!(crate::export::auto_export_if_enabled(&db, MEETING, LATER).is_none());
+}
+
+#[test]
+fn auto_export_refreshes_files_after_rename_and_merge() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let db = export_db(MeetingStatus::Ready);
+    let (person_a, person_b) = db
+        .with_conn(|conn| {
+            let person_a = PeopleRepo::create(
+                conn,
+                &NewPerson {
+                    display_name: Some("Person A".to_string()),
+                    aliases: Vec::new(),
+                    notes: None,
+                    color: None,
+                    created_at: AT.to_string(),
+                },
+            )?;
+            let person_b = PeopleRepo::create(
+                conn,
+                &NewPerson {
+                    display_name: Some("Person B".to_string()),
+                    aliases: Vec::new(),
+                    notes: None,
+                    color: None,
+                    created_at: AT.to_string(),
+                },
+            )?;
+            let cluster =
+                MeetingSpeakersRepo::get_by_label(conn, MEETING, "SPK_00")?.expect("cluster");
+            confirm_cluster(conn, &cluster.id, &person_a.id, None);
+            Ok((person_a.id, person_b.id))
+        })
+        .expect("people");
+    save_auto_export(&db, directory.path(), true, "en");
+    let markdown = directory
+        .path()
+        .join("2026-12-05 00-00 — Synthetic meeting_01 — meeting_01.md");
+
+    crate::export::auto_export_failure_after_ready(&db, MEETING, AT);
+    assert!(
+        fs::read_to_string(&markdown)
+            .expect("md")
+            .contains("Person A")
+    );
+
+    let (_audio_dir, importer) = test_audio();
+    let (_, failures) =
+        service::merge_people_and_export(&db, &importer, &person_a, &person_b, LATER)
+            .expect("merge");
+    assert!(failures.is_empty());
+    let after_merge = fs::read_to_string(&markdown).expect("md");
+    assert!(after_merge.contains("Person B"));
+    assert!(!after_merge.contains("Person A"));
+
+    let (_, failures) = service::update_person_and_export(
+        &db,
+        &person_b,
+        super::dto::PersonUpdateInput {
+            name: Some("Person C".to_string()),
+            aliases: Vec::new(),
+            notes: None,
+            color: None,
+            name_scope: None,
+        },
+        LATER,
+    )
+    .expect("rename");
+    assert!(failures.is_empty());
+    let after_rename = fs::read_to_string(&markdown).expect("md");
+    assert!(after_rename.contains("Person C"));
+    assert!(!after_rename.contains("Person B"));
+}
+
+#[test]
+fn export_all_ready_exports_every_ready_meeting_and_reports_errors() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let db = export_db(MeetingStatus::Ready);
+    db.with_conn(|conn| {
+        MeetingsRepo::create(
+            conn,
+            &new_meeting("meeting_02", LATER, MeetingStatus::Ready, None),
+        )?;
+        MeetingSpeakersRepo::create_in(
+            conn,
+            &NewMeetingSpeaker {
+                meeting_id: "meeting_02".to_string(),
+                ..cluster("SPK_00", vec![1.0, 0.0])
+            },
+        )?;
+        SegmentsRepo::replace_for_meeting(
+            conn,
+            "meeting_02",
+            &[NewSegment {
+                start_ms: 0,
+                end_ms: 1_000,
+                local_label: "SPK_00".to_string(),
+                text: "Second line.".to_string(),
+                words: Vec::new(),
+                speakers: Vec::new(),
+            }],
+        )
+    })
+    .expect("second meeting");
+
+    let result = service::export_all_ready(&db, &directory.path().to_string_lossy(), "en", LATER)
+        .expect("export all");
+    assert_eq!(result.exported, 2);
+    assert_eq!(result.failed, 0);
+    assert!(result.error.is_none());
+    assert_eq!(fs::read_dir(directory.path()).expect("dir").count(), 4);
+
+    let missing = directory.path().join("missing");
+    let result = service::export_all_ready(&db, &missing.to_string_lossy(), "en", LATER)
+        .expect("missing directory summary");
+    assert_eq!(result.exported, 0);
+    assert_eq!(result.failed, 2);
+    assert_eq!(result.error.as_deref(), Some("export_dir_missing"));
+
+    let error = service::export_all_ready(&db, &directory.path().to_string_lossy(), "de", LATER)
+        .expect_err("invalid locale");
+    assert_eq!(error.code, UiErrorCode::InvalidExportSettings);
+}
+
+#[test]
+fn moved_export_folder_keeps_processing_and_reports_safe_code() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let db = export_db(MeetingStatus::Ready);
+    save_auto_export(&db, directory.path(), true, "en");
+    let path = directory.path().to_path_buf();
+    let canonical = path.canonicalize().expect("canonical");
+    drop(directory);
+
+    let failure =
+        crate::export::auto_export_failure_after_ready(&db, MEETING, LATER).expect("failure");
+    assert_eq!(failure.meeting_id, MEETING);
+    assert_eq!(failure.code, "export_dir_missing");
+    let serialized = serde_json::to_string(&failure).expect("serialize");
+    assert!(!serialized.contains(&path.to_string_lossy().to_string()));
+    assert!(serialized.contains("export_dir_missing"));
+
+    let meeting = db
+        .with_conn(|conn| MeetingsRepo::get(conn, MEETING))
+        .expect("meeting")
+        .expect("exists");
+    assert_eq!(meeting.status, MeetingStatus::Ready);
+
+    let error = service::retry_auto_export(&db, MEETING, LATER).expect_err("retry");
+    assert_eq!(error.code, UiErrorCode::ExportDirMissing);
+
+    let stored = db
+        .with_conn(|conn| SettingsRepo::export_settings(conn))
+        .expect("read");
+    assert_eq!(
+        stored.directory.as_deref(),
+        Some(canonical.to_string_lossy().as_ref())
+    );
 }
 
 #[test]

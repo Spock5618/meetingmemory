@@ -24,7 +24,7 @@ use crate::retention::{RetentionError, RetentionMode, RetentionSettings};
 
 pub use asr::{AsrMode, AsrSettings, SettingsSource};
 pub use error::{SettingsError, SettingsResult};
-pub use input::{AsrSettingsInput, IdentitySettingsInput};
+pub use input::{AsrSettingsInput, ExportSettingsInput, IdentitySettingsInput};
 pub use models::{ModelDefinition, ModelOption, ModelResolution};
 pub use models_download::{DownloadEvent, DownloadRegistry, ModelDownloadError};
 /// Persisted settings plus the built remote/local clients. A local build

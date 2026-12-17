@@ -46,6 +46,27 @@ export interface RetentionSettingsView {
   maxDays: number;
 }
 
+export interface ExportSettingsView {
+  dir: string | null;
+  auto: boolean;
+  locale: "ru" | "en";
+  readyCount: number;
+  dirAvailable: boolean;
+  dirError: string | null;
+}
+
+export interface ExportSettingsInput {
+  dir: string | null;
+  auto: boolean;
+  locale: "ru" | "en";
+}
+
+export interface ExportAllResult {
+  exported: number;
+  failed: number;
+  error: string | null;
+}
+
 export interface IdentitySettingsView {
   scoreAuto: number;
   marginAuto: number;
@@ -93,6 +114,7 @@ export interface SettingsView {
   onboardingCompleted: boolean;
   asr: AsrSettingsView;
   retention: RetentionSettingsView;
+  export: ExportSettingsView;
   identity: IdentitySettingsView;
   models: ModelsView;
   asrModels: AsrModelsView;

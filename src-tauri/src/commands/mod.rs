@@ -22,21 +22,33 @@ use crate::queue;
 use crate::retention::RetentionMode;
 use crate::runtime::Runtime;
 use crate::settings::models_download::{self, DownloadEvent, DownloadRegistry};
-use crate::settings::{AsrSettingsInput, EnvSettings, IdentitySettingsInput, SecretStore};
+use crate::settings::{
+    AsrSettingsInput, EnvSettings, ExportSettingsInput, IdentitySettingsInput, SecretStore,
+};
 use crate::worker::Worker;
 
 pub use dto::{
     AddSpeakerProfileResult, AsrProbeInput, CandidateView, CleanupView, ClusterEditResult,
-    DeleteMeetingResult, DeletionPersonView, ExcerptView, ExportResult, JobView,
-    MeetingDeletionInfo, MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult,
-    ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView,
-    PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
-    PersonView, ProfileAddStatus, ProfileEligibility, ReprocessResult, RetentionApplyReport,
-    RetentionPreview, RuntimeStatus, SegmentSpeakerView, SegmentStatusView, SegmentView,
-    SettingsView, SpeakerView, TimeRangeInput, TurnView, VoiceExampleView, VoiceExamplesView,
-    VoiceProfileView,
+    DeleteMeetingResult, DeletionPersonView, ExcerptView, ExportAllResult, ExportResult,
+    ExportSettingsView, JobView, MeetingDeletionInfo, MeetingDetail, MeetingListItem, MeetingView,
+    MergePeopleResult, ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView,
+    PersonClusterView, PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView,
+    PersonUpdateInput, PersonView, ProfileAddStatus, ProfileEligibility, ReprocessResult,
+    RetentionApplyReport, RetentionPreview, RuntimeStatus, SegmentSpeakerView, SegmentStatusView,
+    SegmentView, SettingsView, SpeakerView, TimeRangeInput, TurnView, VoiceExampleView,
+    VoiceExamplesView, VoiceProfileView,
 };
 pub use error::{UiError, UiErrorCode};
+
+fn emit_auto_export_failures(
+    app: &tauri::AppHandle,
+    failures: Vec<crate::export::AutoExportFailure>,
+) {
+    use tauri::Emitter;
+    for failure in failures {
+        let _ = app.emit(crate::export::AUTO_EXPORT_FAILED_EVENT, &failure);
+    }
+}
 
 #[tauri::command]
 pub fn list_meetings(db: tauri::State<'_, Database>) -> Result<Vec<MeetingListItem>, UiError> {
@@ -188,69 +200,81 @@ pub fn meeting_audio_source(
 
 #[tauri::command]
 pub fn assign_speaker(
+    app: tauri::AppHandle,
     meeting_id: String,
     local_label: String,
     person_id: String,
     db: tauri::State<'_, Database>,
 ) -> Result<MeetingDetail, UiError> {
-    service::assign_speaker(
-        &db,
-        &meeting_id,
-        &local_label,
-        &person_id,
-        &queue::now_rfc3339(),
-    )
+    let now = queue::now_rfc3339();
+    let (detail, failures) =
+        service::assign_speaker_and_export(&db, &meeting_id, &local_label, &person_id, &now)?;
+    emit_auto_export_failures(&app, failures);
+    Ok(detail)
 }
 
 #[tauri::command]
 pub fn create_speaker_person(
+    app: tauri::AppHandle,
     meeting_id: String,
     local_label: String,
     name: Option<String>,
     db: tauri::State<'_, Database>,
 ) -> Result<MeetingDetail, UiError> {
-    service::create_speaker_person(
+    let now = queue::now_rfc3339();
+    let (detail, failures) = service::create_speaker_person_and_export(
         &db,
         &meeting_id,
         &local_label,
         name.as_deref(),
-        &queue::now_rfc3339(),
-    )
+        &now,
+    )?;
+    emit_auto_export_failures(&app, failures);
+    Ok(detail)
 }
 
 #[tauri::command]
 pub fn rename_speaker_person(
+    app: tauri::AppHandle,
     meeting_id: String,
     local_label: String,
     name: String,
     db: tauri::State<'_, Database>,
 ) -> Result<MeetingDetail, UiError> {
-    service::rename_speaker_person(&db, &meeting_id, &local_label, &name, &queue::now_rfc3339())
+    let now = queue::now_rfc3339();
+    let (detail, failures) =
+        service::rename_speaker_person_and_export(&db, &meeting_id, &local_label, &name, &now)?;
+    emit_auto_export_failures(&app, failures);
+    Ok(detail)
 }
 
 #[tauri::command]
 pub fn mark_speaker_unknown(
+    app: tauri::AppHandle,
     meeting_id: String,
     local_label: String,
     db: tauri::State<'_, Database>,
 ) -> Result<MeetingDetail, UiError> {
-    service::mark_speaker_unknown(&db, &meeting_id, &local_label, &queue::now_rfc3339())
+    let now = queue::now_rfc3339();
+    let (detail, failures) =
+        service::mark_speaker_unknown_and_export(&db, &meeting_id, &local_label, &now)?;
+    emit_auto_export_failures(&app, failures);
+    Ok(detail)
 }
 
 #[tauri::command]
 pub fn merge_speakers(
+    app: tauri::AppHandle,
     meeting_id: String,
     local_labels: Vec<String>,
     db: tauri::State<'_, Database>,
     audio: tauri::State<'_, AudioImporter>,
 ) -> Result<ClusterEditResult, UiError> {
-    service::merge_speakers(
-        &db,
-        &audio,
-        &meeting_id,
-        &local_labels,
-        &queue::now_rfc3339(),
-    )
+    let now = queue::now_rfc3339();
+    let (result, failures) =
+        service::merge_speakers_and_export(&db, &audio, &meeting_id, &local_labels, &now)?;
+    emit_auto_export_failures(&app, failures);
+    Ok(result)
 }
 
 /// Split recomputes range embeddings from the WAV, so it runs off the UI
@@ -262,13 +286,14 @@ pub async fn split_speaker(
     local_label: String,
     ranges: Vec<TimeRangeInput>,
 ) -> Result<ClusterEditResult, UiError> {
+    let emit_app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let db = app.state::<Database>();
         let audio = app.state::<AudioImporter>();
         let runtime = app.state::<Runtime>();
         let diarizer = runtime.diarizer();
         let now = queue::now_rfc3339();
-        service::split_speaker(
+        let (result, failures) = service::split_speaker_and_export(
             &db,
             &audio,
             diarizer.as_deref(),
@@ -276,7 +301,9 @@ pub async fn split_speaker(
             &local_label,
             &ranges,
             &now,
-        )
+        )?;
+        emit_auto_export_failures(&emit_app, failures);
+        Ok(result)
     })
     .await
     .map_err(|_| UiError::internal())?
@@ -284,18 +311,17 @@ pub async fn split_speaker(
 
 #[tauri::command]
 pub fn unmatch_speaker(
+    app: tauri::AppHandle,
     meeting_id: String,
     local_label: String,
     db: tauri::State<'_, Database>,
     audio: tauri::State<'_, AudioImporter>,
 ) -> Result<MeetingDetail, UiError> {
-    service::unmatch_speaker(
-        &db,
-        &audio,
-        &meeting_id,
-        &local_label,
-        &queue::now_rfc3339(),
-    )
+    let now = queue::now_rfc3339();
+    let (detail, failures) =
+        service::unmatch_speaker_and_export(&db, &audio, &meeting_id, &local_label, &now)?;
+    emit_auto_export_failures(&app, failures);
+    Ok(detail)
 }
 
 #[tauri::command]
@@ -445,6 +471,24 @@ pub fn save_identity_settings(
 }
 
 #[tauri::command]
+pub fn save_export_settings(
+    input: ExportSettingsInput,
+    db: tauri::State<'_, Database>,
+    runtime: tauri::State<'_, Runtime>,
+    secrets: tauri::State<'_, Arc<dyn SecretStore>>,
+    paths: tauri::State<'_, AppPaths>,
+) -> Result<SettingsView, UiError> {
+    service::save_export_settings(&db, input)?;
+    service::settings_view(
+        &db,
+        &runtime,
+        secrets.inner().as_ref(),
+        &paths,
+        &EnvSettings::from_process(),
+    )
+}
+
+#[tauri::command]
 pub fn set_onboarding_completed(
     completed: bool,
     db: tauri::State<'_, Database>,
@@ -558,36 +602,43 @@ pub fn voice_example_source(
 
 #[tauri::command]
 pub fn update_person(
+    app: tauri::AppHandle,
     person_id: String,
     input: PersonUpdateInput,
     db: tauri::State<'_, Database>,
 ) -> Result<PersonDetail, UiError> {
-    service::update_person(&db, &person_id, input, &queue::now_rfc3339())
+    let now = queue::now_rfc3339();
+    let (detail, failures) = service::update_person_and_export(&db, &person_id, input, &now)?;
+    emit_auto_export_failures(&app, failures);
+    Ok(detail)
 }
 
 #[tauri::command]
 pub fn merge_people(
+    app: tauri::AppHandle,
     source_person_id: String,
     target_person_id: String,
     db: tauri::State<'_, Database>,
     audio: tauri::State<'_, AudioImporter>,
 ) -> Result<MergePeopleResult, UiError> {
-    service::merge_people(
-        &db,
-        &audio,
-        &source_person_id,
-        &target_person_id,
-        &queue::now_rfc3339(),
-    )
+    let now = queue::now_rfc3339();
+    let (result, failures) =
+        service::merge_people_and_export(&db, &audio, &source_person_id, &target_person_id, &now)?;
+    emit_auto_export_failures(&app, failures);
+    Ok(result)
 }
 
 #[tauri::command]
 pub fn delete_person(
+    app: tauri::AppHandle,
     person_id: String,
     db: tauri::State<'_, Database>,
     audio: tauri::State<'_, AudioImporter>,
 ) -> Result<(), UiError> {
-    service::delete_person(&db, &audio, &person_id, &queue::now_rfc3339())
+    let now = queue::now_rfc3339();
+    let failures = service::delete_person_and_export(&db, &audio, &person_id, &now)?;
+    emit_auto_export_failures(&app, failures);
+    Ok(())
 }
 
 #[tauri::command]
@@ -613,6 +664,26 @@ pub fn export_meeting(
         &locale,
         &queue::now_rfc3339(),
     )
+}
+
+/// Export every ready meeting into the chosen folder without changing the
+/// saved settings.
+#[tauri::command]
+pub fn export_all_ready(
+    directory: String,
+    locale: String,
+    db: tauri::State<'_, Database>,
+) -> Result<ExportAllResult, UiError> {
+    service::export_all_ready(&db, &directory, &locale, &queue::now_rfc3339())
+}
+
+/// Retry automatic export into the saved folder.
+#[tauri::command]
+pub fn retry_auto_export(
+    meeting_id: String,
+    db: tauri::State<'_, Database>,
+) -> Result<ExportResult, UiError> {
+    service::retry_auto_export(&db, &meeting_id, &queue::now_rfc3339())
 }
 
 /// Download one optional model after an explicit user action.

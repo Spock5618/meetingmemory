@@ -9,6 +9,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Folder auto-export (UX-014): Settings can now store an export folder
+  (`export_dir`, absolute path or null), an auto-export flag (`export_auto`)
+  and a locale (`export_locale`, `ru`/`en`, default `en`). New commands
+  `save_export_settings`, `export_all_ready` (one-shot export of all ready
+  meetings) and `retry_auto_export` bring the command count to 47; new DTOs
+  `ExportSettingsInput`, `ExportSettingsView` and `ExportAllResult` and new
+  error codes `invalid_export_settings`, `export_dir_missing`,
+  `export_dir_unwritable`, `export_failed` are added, while the manual
+  export codes (`export_directory_invalid`, `export_write_failed`,
+  `export_inconsistent`) stay unchanged. A ready meeting is written to the
+  folder automatically as `YYYY-MM-DD HH-MM — <title> — <meeting_id>.md` and
+  `.json` (date/time from `started_at` UTC, sanitized title up to 80 chars,
+  unique `meeting_id` suffix, atomic `.part` + rename) and re-exported after
+  renaming people/speakers, merging people, cluster merge/split/unmatch and
+  name-visibility changes; an auto-export failure never breaks processing,
+  emits the `auto-export-failed` Tauri event with `{ meetingId, code }` and
+  shows a toast with a `Retry export` action. The Settings section has an
+  `Export all ready meetings (N)` button and warns with a `Choose the folder
+  again` action when the folder is unavailable. Manual export from the
+  meeting card is unchanged, audio is never copied to the folder, and
+  deleting a meeting keeps its notes in the folder. New RU/EN i18n keys
+  `settings.export.*`, `meetings.autoExport*`, `errors.export_dir_missing`
+  and others are added.
+
 - Unified modal confirmations (UX-023): a shared `Modal` component in
   `src/components/ui/modal.tsx` with no new dependencies provides the dark
   backdrop, the centered `max-w-lg` panel, `role="dialog"`/`aria-modal`,

@@ -6,17 +6,21 @@ import { errorCodeFrom, type ErrorCode } from "@/features/meetings/types";
 import {
   applyRetentionToExisting,
   clearAsrApiKey,
+  exportAllReady as exportAllReadyApi,
   getModelMigrationPreview,
   getSettings,
   migrateEmbeddingModel,
   previewRetentionChange,
   saveAsrSettings,
   saveAudioRetention,
+  saveExportSettings,
   saveIdentitySettings,
   setOnboardingCompleted,
 } from "./api";
 import type {
   AsrSettingsInput,
+  ExportAllResult,
+  ExportSettingsInput,
   IdentitySettingsInput,
   ModelMigrationPreview,
   ModelMigrationReport,
@@ -42,6 +46,11 @@ interface SettingsState {
   previewRetention: (days: number) => Promise<RetentionPreview | null>;
   applyRetention: (days: number) => Promise<boolean>;
   saveIdentity: (input: IdentitySettingsInput) => Promise<boolean>;
+  saveExport: (input: ExportSettingsInput) => Promise<boolean>;
+  exportAllReady: (
+    directory: string,
+    locale: "ru" | "en",
+  ) => Promise<ExportAllResult | null>;
   completeOnboarding: () => Promise<boolean>;
   previewMigration: (modelId: string) => Promise<ModelMigrationPreview | null>;
   migrateModel: (
@@ -97,6 +106,20 @@ export const useSettingsStore = create<SettingsState>((set, get) => {
     clearApiKey: () => run(async () => clearAsrApiKey()),
     saveRetention: (mode, days) => run(() => saveAudioRetention(mode, days)),
     saveIdentity: (input) => run(() => saveIdentitySettings(input)),
+    saveExport: (input) => run(() => saveExportSettings(input)),
+
+    exportAllReady: async (directory, locale) => {
+      set({ busy: true, error: null });
+      try {
+        const result = await exportAllReadyApi(directory, locale);
+        set({ busy: false });
+        await get().loadSettings();
+        return result;
+      } catch (error) {
+        set({ busy: false, error: errorCodeFrom(error) });
+        return null;
+      }
+    },
 
     previewRetention: async (days) => {
       set({ busy: true, error: null });

@@ -192,6 +192,12 @@ export interface ExportResult {
   markdownFile: string;
 }
 
+/** Payload of the `auto-export-failed` Tauri event; safe code, no paths. */
+export interface AutoExportFailure {
+  meetingId: string;
+  code: string;
+}
+
 export type AsrMode = "local" | "remote" | "not_configured";
 
 export interface RuntimeStatus {
@@ -248,6 +254,10 @@ export const uiErrorCodes = [
   "export_directory_invalid",
   "export_write_failed",
   "export_inconsistent",
+  "export_dir_missing",
+  "export_dir_unwritable",
+  "export_failed",
+  "invalid_export_settings",
   "speaker_not_mergeable",
   "speaker_turns_overlap",
   "invalid_split_ranges",

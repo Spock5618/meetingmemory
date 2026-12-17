@@ -119,6 +119,7 @@ pub fn run() {
             commands::save_audio_retention,
             commands::preview_retention_change,
             commands::apply_retention_to_existing,
+            commands::save_export_settings,
             commands::save_identity_settings,
             commands::set_onboarding_completed,
             commands::get_model_migration_preview,
@@ -138,6 +139,8 @@ pub fn run() {
             commands::delete_person,
             commands::add_speaker_profile,
             commands::export_meeting,
+            commands::export_all_ready,
+            commands::retry_auto_export,
         ])
         .run(tauri::generate_context!())
         .expect("error while running MeetingMemory");

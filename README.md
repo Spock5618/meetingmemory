@@ -439,6 +439,22 @@ diarizations; real runs need a configured ASR endpoint and ONNX models.
   files are written through temporary `.part` siblings and only file names are
   returned to the UI.
 
+### Folder auto-export (Obsidian)
+
+- In **Settings → Export to folder** you can choose an export folder and turn
+  on auto-export: every meeting that becomes `ready` is written there
+  automatically as JSON and Markdown, and re-exported after renaming
+  people/speakers, merging people, merging/splitting/unmatching clusters and
+  name-visibility changes. Manual export from the meeting card stays as it
+  was.
+- Auto-export files are named `YYYY-MM-DD HH-MM — <title> — <meeting_id>.md`
+  and `.json`; the `meeting_id` suffix keeps names unique, and writes are
+  atomic (`.part` + rename). Only transcripts are copied — audio never
+  leaves the app data directory.
+- Deleting a meeting in the app does not delete its notes in the folder —
+  they may have been edited. A failed auto-export shows a toast with a
+  **Retry export** action and never blocks processing.
+
 ### Updates
 
 - Production builds check GitHub Releases once after launch and the

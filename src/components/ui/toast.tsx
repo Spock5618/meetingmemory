@@ -38,6 +38,23 @@ export function Toaster() {
             <p className="min-w-0 flex-1 whitespace-pre-line break-words">
               {toast.message}
             </p>
+            {toast.action ? (
+              <button
+                type="button"
+                onClick={() => {
+                  dismiss(toast.id);
+                  toast.action?.onClick();
+                }}
+                className={cn(
+                  "shrink-0 rounded-md px-2 py-1 text-xs font-medium outline-none transition-colors focus-visible:ring-[3px]",
+                  isError
+                    ? "hover:bg-status-danger/10 focus-visible:ring-status-danger/40"
+                    : "hover:bg-status-success/10 focus-visible:ring-status-success/40",
+                )}
+              >
+                {toast.action.label}
+              </button>
+            ) : null}
             <button
               type="button"
               aria-label={t("toast.dismiss")}

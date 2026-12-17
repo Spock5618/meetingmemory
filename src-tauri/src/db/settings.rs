@@ -10,6 +10,17 @@ const ACTIVE_MODEL_KEY: &str = "active_model";
 const AUDIO_RETENTION_DAYS_KEY: &str = "audio_retention_days";
 const AUDIO_RETENTION_MODE_KEY: &str = "audio_retention_mode";
 const ONBOARDING_COMPLETED_KEY: &str = "onboarding_completed";
+const EXPORT_DIR_KEY: &str = "export_dir";
+const EXPORT_AUTO_KEY: &str = "export_auto";
+const EXPORT_LOCALE_KEY: &str = "export_locale";
+
+/// Folder export preferences stored in the key/value settings table.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportSettings {
+    pub directory: Option<String>,
+    pub auto: bool,
+    pub locale: String,
+}
 
 /// Reader and writer for the `settings` key/value table.
 pub struct SettingsRepo;
@@ -44,6 +55,48 @@ impl SettingsRepo {
 
     pub fn set_onboarding_completed(conn: &Connection, completed: bool) -> DbResult<()> {
         write_setting(conn, ONBOARDING_COMPLETED_KEY, &completed)
+    }
+
+    /// Folder export preferences. Missing keys fall back to no folder,
+    /// automatic export off and English notes; malformed values are rejected.
+    pub fn export_settings(conn: &Connection) -> DbResult<ExportSettings> {
+        let directory = read_setting::<Option<String>>(conn, EXPORT_DIR_KEY)?.flatten();
+        let auto = read_setting(conn, EXPORT_AUTO_KEY)?.unwrap_or(false);
+        let locale = read_setting(conn, EXPORT_LOCALE_KEY)?.unwrap_or_else(|| "en".to_string());
+        if !matches!(locale.as_str(), "ru" | "en") {
+            return Err(DbError::invalid("invalid export locale"));
+        }
+        Ok(ExportSettings {
+            directory,
+            auto,
+            locale,
+        })
+    }
+
+    /// Validate and persist folder export preferences in one transaction.
+    pub fn set_export_settings(conn: &mut Connection, settings: &ExportSettings) -> DbResult<()> {
+        if !matches!(settings.locale.as_str(), "ru" | "en") {
+            return Err(DbError::invalid("invalid export locale"));
+        }
+        let directory = settings
+            .directory
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        if settings.auto && directory.is_none() {
+            return Err(DbError::invalid("export auto requires a directory"));
+        }
+        let tx = conn.transaction()?;
+        write_setting(&tx, EXPORT_DIR_KEY, &directory)?;
+        write_setting(
+            &tx,
+            EXPORT_AUTO_KEY,
+            &(settings.auto && directory.is_some()),
+        )?;
+        write_setting(&tx, EXPORT_LOCALE_KEY, &settings.locale)?;
+        tx.commit()?;
+        Ok(())
     }
 
     /// Read identity thresholds. Missing keys fall back to the documented

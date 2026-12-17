@@ -27,6 +27,18 @@ pub struct AsrSettingsInput {
     pub consent: bool,
 }
 
+/// Editable folder export preferences.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportSettingsInput {
+    #[serde(default)]
+    pub dir: Option<String>,
+    #[serde(default)]
+    pub auto: bool,
+    #[serde(default)]
+    pub locale: String,
+}
+
 /// Editable identity thresholds.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]

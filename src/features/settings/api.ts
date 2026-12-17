@@ -1,8 +1,11 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
+import { open } from "@tauri-apps/plugin-dialog";
 
 import type {
   AsrProbeInput,
   AsrSettingsInput,
+  ExportAllResult,
+  ExportSettingsInput,
   IdentitySettingsInput,
   ModelMigrationPreview,
   ModelMigrationReport,
@@ -54,6 +57,28 @@ export function saveIdentitySettings(
   input: IdentitySettingsInput,
 ): Promise<SettingsView> {
   return invoke<SettingsView>("save_identity_settings", { input });
+}
+
+/** Choose an existing folder for automatic export. */
+export async function chooseExportDirectory(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    directory: true,
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export function saveExportSettings(
+  input: ExportSettingsInput,
+): Promise<SettingsView> {
+  return invoke<SettingsView>("save_export_settings", { input });
+}
+
+export function exportAllReady(
+  directory: string,
+  locale: "ru" | "en",
+): Promise<ExportAllResult> {
+  return invoke<ExportAllResult>("export_all_ready", { directory, locale });
 }
 
 export function setOnboardingCompleted(

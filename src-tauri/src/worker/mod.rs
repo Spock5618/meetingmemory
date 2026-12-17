@@ -15,7 +15,7 @@ use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Manager};
+use tauri::{AppHandle, Emitter, Manager};
 
 use crate::audio::AudioImporter;
 use crate::db::Database;
@@ -119,6 +119,11 @@ fn run_loop(app: AppHandle, wake: Arc<(Mutex<bool>, Condvar)>) {
                 if let Some(audio) = app.try_state::<AudioImporter>() {
                     after_success(&db, &audio.audio_dir(), &outcome);
                 }
+                if let Some(failure) =
+                    auto_export_after_success(&db, &outcome, &crate::queue::now_rfc3339())
+                {
+                    let _ = app.emit(crate::export::AUTO_EXPORT_FAILED_EVENT, &failure);
+                }
             }
             Err(_) => wait_for_work(&wake, Duration::from_secs(5)),
         }
@@ -155,6 +160,22 @@ fn after_success(db: &Database, audio_dir: &Path, outcome: &RunOutcome) {
         // Stable code only: no paths, meeting IDs, or file names.
         eprintln!("retention after processing skipped: {error}");
     }
+}
+
+/// Auto-export a completed meeting when the feature is enabled. Errors are
+/// logged as a stable code and returned for a UI event; the job stays done.
+fn auto_export_after_success(
+    db: &Database,
+    outcome: &RunOutcome,
+    now: &str,
+) -> Option<crate::export::AutoExportFailure> {
+    let RunOutcome::Completed { job, .. } = outcome else {
+        return None;
+    };
+    let meeting_id = job.meeting_id.as_deref()?;
+    let failure = crate::export::auto_export_failure_after_ready(db, meeting_id, now)?;
+    eprintln!("auto export after processing failed: {}", failure.code);
+    Some(failure)
 }
 
 fn wait_for_work(wake: &(Mutex<bool>, Condvar), timeout: Duration) {

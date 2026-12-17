@@ -5,6 +5,7 @@
 //! clusters and any dangling speaker reference abort the export instead of
 //! producing a silently corrupted contract for agents.
 
+mod auto;
 mod error;
 mod files;
 mod markdown;
@@ -32,8 +33,13 @@ use crate::db::segments::SegmentsRepo;
 use crate::db::settings::SettingsRepo;
 use crate::queue::time::parse_rfc3339_ms;
 
+pub use auto::{
+    AUTO_EXPORT_FAILED_EVENT, AutoExportError, AutoExportFailure, auto_export_failure_after_ready,
+    auto_export_if_enabled, export_meeting_to_directory, ready_meeting_ids_for_people,
+    reexport_if_enabled, resolve_directory, validate_writable_directory,
+};
 pub use error::{ExportError, ExportResult};
-pub use files::{ExportFiles, write_pair};
+pub use files::{ExportFiles, readable_file_stem, write_named_pair, write_pair};
 pub use markdown::render_markdown;
 pub use transcript::{
     AsrInfo, DiarizationInfo, EmbeddingInfo, Generator, MeetingExport, SegmentExport,

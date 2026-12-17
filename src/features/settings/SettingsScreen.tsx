@@ -7,6 +7,7 @@ import { UpdaterSection } from "@/features/updates/UpdaterSection";
 import { AppearanceSection } from "./AppearanceSection";
 import { AsrForm } from "./AsrForm";
 import { DiagnosticsSection } from "./DiagnosticsSection";
+import { ExportSection } from "./ExportSection";
 import { IdentitySection } from "./IdentitySection";
 import { ModelsSection } from "./ModelsSection";
 import { RetentionSection } from "./RetentionSection";
@@ -77,6 +78,7 @@ export function SettingsScreen() {
       </section>
 
       <RetentionSection settings={settings} />
+      <ExportSection settings={settings} />
       <ModelsSection settings={settings} />
       <IdentitySection settings={settings} />
       <DiagnosticsSection settings={settings} />
