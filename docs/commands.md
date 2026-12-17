@@ -4,7 +4,7 @@
 какие коды ошибок существуют и где они переводятся. Источники истины —
 `src-tauri/src/lib.rs`, `src-tauri/src/commands/` (`mod.rs`, `dto.rs`,
 `error.rs`, `service.rs`, `tests.rs`) и обёртки `src/features/*/api.ts`.
-В `invoke_handler` зарегистрирована **47 команд**, у каждой есть обёртка во
+В `invoke_handler` зарегистрирована **51 команда**, у каждой есть обёртка во
 фронтенде. Диалоги файла/папки и обновления — плагины (`tauri_plugin_dialog`,
 `tauri_plugin_updater`, `tauri_plugin_process`), а не команды.
 
@@ -38,10 +38,11 @@
   `meeting_audio_source` и `voice_example_source`: они отдают абсолютные пути
   к нормализованному WAV и к примеру голоса для `convertFileSrc`, asset scope
   ограничен `$APPDATA/audio/**` и `$APPDATA/voices/**`
-  (`src-tauri/tauri.conf.json`). В DTO путей нет; исключение —
-  `SettingsView.export.dir`: папка авто-экспорта, выбранная пользователем в
-  диалоге (это его настройка, а не внутреннее хранилище; в ошибках,
-  событиях и логах пути не встречаются).
+  (`src-tauri/tauri.conf.json`). В DTO путей нет; исключения —
+  `SettingsView.export.dir` (папка авто-экспорта) и
+  `SettingsView.importFolder.dir` (папка входящих записей), выбранные
+  пользователем в диалоге: это его настройка, а не внутреннее хранилище; в
+  ошибках, событиях и логах пути не встречаются.
 
 ## 2. Команды
 
@@ -55,6 +56,9 @@
 | `list_meetings` | — | `Vec<MeetingListItem>` | — | `listMeetings()` | Список встреч, новые первыми, с последней задачей. |
 | `get_meeting` | `meeting_id: String` | `MeetingDetail` | `invalid_meeting_id`, `meeting_not_found` | `getMeeting()` | Карточка: метаданные, спикеры, транскрипт, задача. |
 | `import_meeting` | `path: String` | `MeetingListItem` | `source_not_found`, `source_not_file`, `source_empty`, `audio_tool_missing`, `invalid_audio`, `audio_import_failed` | `importMeeting()` | ffmpeg-нормализация в `audio/<id>.wav` и запись встречи; путь выбирает пользователь. |
+| `scan_import_folder` | — | `WatchScanResult` | — | `scanImportFolder()` | Сканирует выбранную папку входящих записей без рекурсии, обновляет `watched_files` по отпечатку и возвращает новые файлы; повторный запуск не наслаивается. |
+| `import_from_watch` | `fingerprint: String`, `start: bool` | `MeetingDetail` | `import_dir_missing`, `source_not_found`, `source_not_file`, `watch_file_changed`, `watch_file_outside_folder`, `watch_file_not_new`, `audio_tool_missing`, `invalid_audio`, `audio_import_failed`, плюс коды запуска при `start = true` | `importFromWatch()` | Импортирует запись из папки входящих, помечает отпечаток `imported`; при `start` проверяет runtime и ставит pipeline job. Путь в ошибки не попадает. |
+| `ignore_watched_file` | `fingerprint: String` | `()` | `source_not_found`, `watch_file_not_new` | `ignoreWatchedFile()` | Помечает запись `ignored`; повторно она не предлагается. |
 | `start_meeting` | `meeting_id: String` | `MeetingDetail` | `invalid_meeting_id`, `meeting_not_found`, `meeting_not_startable`, `job_already_active`, `asr_not_configured`, `asr_model_missing`, `asr_model_corrupt`, `asr_engine_missing`, `diarizer_not_configured`, `asr_consent_required`, `meeting_busy` | `startMeeting()` | Проверяет runtime, ставит pending-задачу и будит worker. |
 | `cancel_meeting` | `meeting_id: String` | `MeetingDetail` | `invalid_meeting_id`, `meeting_not_found`, `job_not_cancellable` | `cancelMeeting()` | Отменяет активную задачу и локальный ASR. |
 | `reprocess_meeting` | `meeting_id: String` | `ReprocessResult` | `invalid_meeting_id`, `meeting_not_found`, `meeting_audio_missing`, `job_in_progress`, `meeting_busy`, `asr_not_configured`, `asr_model_missing`, `asr_model_corrupt`, `asr_engine_missing`, `diarizer_not_configured`, `asr_consent_required` | `reprocessMeeting()` | Сбрасывает транскрипт, кластеры и задачи, ставит заново; люди и профили остаются. |
@@ -105,6 +109,7 @@
 | `apply_retention_to_existing` | `days: u32` | `RetentionApplyReport` | `invalid_retention_days` | `applyRetentionToExisting()` | Применяет срок к существующим и чистит файлы. |
 | `save_identity_settings` | `input: IdentitySettingsInput` | `SettingsView` | `invalid_identity_settings` | `saveIdentitySettings()` | Сохраняет пороги матчинга. |
 | `save_export_settings` | `input: ExportSettingsInput` | `SettingsView` | `invalid_export_settings`, `export_dir_missing`, `export_dir_unwritable` | `saveExportSettings()` | Сохраняет папку авто-экспорта (`dir`: абсолютный путь или `null`), флаг `auto` и локаль `locale` (`ru`/`en`, по умолчанию `en`); папку выбирает диалог. |
+| `save_import_folder` | `dir: Option<String>` | `SettingsView` | `import_dir_missing`, `import_dir_unreadable` | `saveImportFolder()` | Сохраняет папку входящих записей (`dir`: абсолютный путь или `null`); канонизирует путь, проверяет доступность; папку выбирает диалог. |
 | `export_all_ready` | `directory: String`, `locale: String` | `ExportAllResult` (`exported`, `failed`, `error`) | `invalid_export_settings` | `exportAllReady()` | Разовая выгрузка всех готовых встреч в указанную папку; настройку не меняет; ошибки папки и отдельных встреч возвращаются в `error` как безопасный код. |
 | `set_onboarding_completed` | `completed: bool` | `SettingsView` | — | `setOnboardingCompleted()` | Флаг завершённого онбординга. |
 | `get_model_migration_preview` | `model_id: String` | `ModelMigrationPreview` | `model_unavailable`, `model_not_installed` | `getModelMigrationPreview()` | Что потребует миграция на другую embedding-модель. |
@@ -141,7 +146,10 @@
   (`mode: keep|after_processing|days`, `days`, `maxDays`),
   `ExportSettingsView` (`dir`, `auto`, `locale`, `readyCount`, `dirAvailable`,
   `dirError`; `dirError` — безопасный код `export_dir_missing`/
-  `export_dir_unwritable` или `null`), `IdentitySettingsView`, `ModelsView` +
+  `export_dir_unwritable` или `null`), `ImportFolderSettingsView` (`dir`,
+  `dirAvailable`, `dirError`, `newCount`, `extensions`), `ImportCandidateView`
+  (`fingerprint`, `fileName`, `sizeBytes`, `modifiedAt`), `WatchScanResult`
+  (`candidates`, `newCount`, `dirAvailable`, `dirError`), `IdentitySettingsView`, `ModelsView` +
   `ModelOptionView`, `AsrModelsView` + `AsrModelOptionView`, `DiagnosticsView`;
   отдельно `RuntimeStatus`, `ModelMigrationPreview`/`ModelMigrationReport`,
   `RetentionPreview`, `RetentionApplyReport`, `CleanupView`,
@@ -156,8 +164,8 @@
 тексты ошибок, абсолютные пути экспорта (только имена). Исключения:
 `meeting_audio_source` и `voice_example_source` (путь к WAV),
 `SettingsView.asr.baseUrl` (своя настройка, не секрет),
-`SettingsView.export.dir` (папка авто-экспорта, выбранная пользователем в
-диалоге).
+`SettingsView.export.dir` и `SettingsView.importFolder.dir` (папки,
+выбранные пользователем в диалоге).
 
 Реэкспорт в `commands/mod.rs` неполный: `AsrSettingsView`, `AsrModelsView`,
 `ModelOptionView`, `AsrModelOptionView`, `DiagnosticsView`, `ClipView`,
@@ -165,7 +173,7 @@
 
 ## 4. Коды ошибок
 
-`UiErrorCode` (`commands/error.rs`) — 79 вариантов в `snake_case`, лежат в
+`UiErrorCode` (`commands/error.rs`) — 84 варианта в `snake_case`, лежат в
 `{ code }`. Переводы — `errors.<code>` в `src/i18n/locales/ru.json` и
 `src/i18n/locales/en.json` (наборы совпадают, проверяет `npm run i18n:check`).
 На фронтенде есть ещё `unknown` (fallback `errorCodeFrom`) и `multiple_files`
@@ -180,6 +188,8 @@
 | `database_error` / `internal_error` | Ошибка SQLite; непредвиденный сбой (детали скрыты). |
 | `export_directory_invalid` / `export_write_failed` / `export_inconsistent` | Плохая папка; не удалось записать; данные транскрипта несогласованы. Коды ручного экспорта из карточки; не изменились в UX-014. |
 | `export_dir_missing` / `export_dir_unwritable` / `export_failed` / `invalid_export_settings` | Сохранённая папка авто-экспорта исчезла; папка недоступна для записи; сбой записи авто-экспорта; некорректные настройки экспорта. |
+| `import_dir_missing` / `import_dir_unreadable` | Папка входящих записей не задана, не найдена или не каталог; нет прав на чтение папки. |
+| `watch_file_changed` / `watch_file_outside_folder` / `watch_file_not_new` | Файл изменился между сканированием и импортом; путь вне выбранной папки (или symlink); запись уже импортирована или пропущена. |
 | `source_not_found` / `source_not_file` / `source_empty` | Файла нет; это не файл; файл пуст. |
 | `audio_tool_missing` / `invalid_audio` / `audio_import_failed` | Нет ffmpeg/ffprobe; поток не распознан; ошибка I/O или нормализации. |
 | `speaker_not_found` / `speaker_not_assignable` | Кластер не найден; его статус не допускает действие. |

@@ -7,6 +7,7 @@ import type {
   ExportAllResult,
   ExportSettingsInput,
   IdentitySettingsInput,
+  WatchScanResult,
   ModelMigrationPreview,
   ModelMigrationReport,
   RetentionApplyReport,
@@ -79,6 +80,25 @@ export function exportAllReady(
   locale: "ru" | "en",
 ): Promise<ExportAllResult> {
   return invoke<ExportAllResult>("export_all_ready", { directory, locale });
+}
+
+/** Choose an existing folder with incoming recordings; read-only. */
+export async function chooseImportDirectory(): Promise<string | null> {
+  const selected = await open({
+    multiple: false,
+    directory: true,
+  });
+  return typeof selected === "string" ? selected : null;
+}
+
+export function saveImportFolder(
+  dir: string | null,
+): Promise<SettingsView> {
+  return invoke<SettingsView>("save_import_folder", { dir });
+}
+
+export function scanImportFolder(): Promise<WatchScanResult> {
+  return invoke<WatchScanResult>("scan_import_folder");
 }
 
 export function setOnboardingCompleted(

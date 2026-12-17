@@ -18,12 +18,14 @@ use crate::db::people::{NewPerson, PeopleRepo};
 use crate::db::profiles::{NewVoiceProfile, VoiceProfilesRepo};
 use crate::db::segments::{NewSegment, SegmentsRepo};
 use crate::db::settings::SettingsRepo;
+use crate::db::watched_files::{WatchedFileInput, WatchedFilesRepo, WatchedStatus};
 use crate::queue;
 use crate::runtime::Runtime;
 use crate::settings::{
     AppSettings, AsrMode, AsrSettingsInput, EnvSettings, MemorySecretStore, SecretStore,
     models as model_catalog,
 };
+use crate::watch;
 
 use super::dto::RuntimeStatus;
 use super::error::{UiError, UiErrorCode};
@@ -3787,4 +3789,543 @@ fn import_leaves_no_deadline_outside_days_mode() {
             "mode {mode:?} must not schedule deletion"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// Incoming recordings folder (UX-015)
+// ---------------------------------------------------------------------------
+
+fn future_now(offset_ms: i64) -> String {
+    let base = queue::parse_rfc3339_ms(&queue::now_rfc3339()).expect("now");
+    queue::format_rfc3339_ms(base + offset_ms)
+}
+
+fn write_distinct_wav(path: &Path, marker: u8) {
+    write_synthetic_wav(path);
+    let mut bytes = fs::read(path).expect("read wav");
+    let last = bytes.len() - 1;
+    bytes[last] ^= marker;
+    fs::write(path, bytes).expect("write wav");
+}
+
+#[test]
+fn import_folder_settings_are_saved_validated_and_exposed() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let watched = directory.path().join("watched");
+    std::fs::create_dir(&watched).expect("watched dir");
+    let db = Database::open_in_memory().expect("open db");
+
+    service::save_import_folder(&db, Some(format!(" {} ", watched.display())))
+        .expect("save folder");
+
+    let stored = db
+        .with_conn(|conn| SettingsRepo::import_dir(conn))
+        .expect("read");
+    let canonical = watched.canonicalize().expect("canonical");
+    assert_eq!(stored.as_deref(), Some(canonical.to_str().expect("utf8")));
+
+    let env = EnvSettings::default();
+    let secrets = MemorySecretStore::new();
+    let paths = crate::AppPaths {
+        app_data: std::path::PathBuf::from("unused-test-dir"),
+        resource: None,
+    };
+    let settings = AppSettings::fallback();
+    let models = model_catalog::resolve(None, &env, &paths.app_data, None);
+    let runtime = Runtime::build(&settings, &models, &secrets, &env, &paths.app_data);
+    let view = service::settings_view(&db, &runtime, &secrets, &paths, &env).expect("view");
+    assert_eq!(
+        view.import_folder.dir.as_deref(),
+        Some(canonical.to_str().expect("utf8"))
+    );
+    assert!(view.import_folder.dir_available);
+    assert!(view.import_folder.dir_error.is_none());
+    assert_eq!(view.import_folder.new_count, 0);
+    assert_eq!(
+        view.import_folder.extensions,
+        watch::SUPPORTED_EXTENSIONS
+            .iter()
+            .map(|extension| extension.to_string())
+            .collect::<Vec<_>>()
+    );
+
+    std::fs::write(watched.join("pending.mp3"), b"synthetic pending").expect("write");
+    let gate = watch::ScanGate::new();
+    let now = future_now(20_000);
+    let scanned = service::scan_import_folder(&db, &now, &gate).expect("scan");
+    assert_eq!(scanned.new_count, 1);
+    assert_eq!(
+        db.with_conn(|conn| WatchedFilesRepo::count_new(conn))
+            .expect("count"),
+        1
+    );
+
+    service::save_import_folder(&db, None).expect("clear folder");
+    let view = service::settings_view(&db, &runtime, &secrets, &paths, &env).expect("view");
+    assert!(view.import_folder.dir.is_none());
+    assert!(!view.import_folder.dir_available);
+    assert!(view.import_folder.dir_error.is_none());
+    assert_eq!(view.import_folder.new_count, 0);
+    assert_eq!(
+        db.with_conn(|conn| WatchedFilesRepo::count_new(conn))
+            .expect("count"),
+        0
+    );
+
+    let missing = watched.join("missing");
+    let error = service::save_import_folder(&db, Some(missing.to_string_lossy().into_owned()))
+        .expect_err("missing dir");
+    assert_eq!(error.code, UiErrorCode::ImportDirMissing);
+    let serialized = serde_json::to_string(&error).expect("error");
+    assert!(!serialized.contains(&missing.to_string_lossy().to_string()));
+
+    let file = directory.path().join("plain.txt");
+    std::fs::write(&file, b"synthetic").expect("write");
+    let error = service::save_import_folder(&db, Some(file.to_string_lossy().into_owned()))
+        .expect_err("file instead of dir");
+    assert_eq!(error.code, UiErrorCode::ImportDirMissing);
+}
+
+#[test]
+fn import_folder_setting_survives_restart() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let watched = directory.path().join("watched");
+    std::fs::create_dir(&watched).expect("watched dir");
+    let db_path = directory.path().join("meetingmemory.sqlite3");
+    let canonical = watched.canonicalize().expect("canonical");
+
+    {
+        let db = Database::open(&db_path).expect("open");
+        service::save_import_folder(&db, Some(watched.to_string_lossy().into_owned()))
+            .expect("save");
+    }
+    {
+        let db = Database::open(&db_path).expect("reopen");
+        let stored = db
+            .with_conn(|conn| SettingsRepo::import_dir(conn))
+            .expect("read");
+        assert_eq!(stored.as_deref(), Some(canonical.to_str().expect("utf8")));
+    }
+}
+
+#[test]
+fn scan_import_folder_upserts_and_filters_candidates() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let watched = directory.path().join("watched");
+    std::fs::create_dir(&watched).expect("watched dir");
+    let call = watched.join("call.mp3");
+    let other = watched.join("talk.WAV");
+    std::fs::write(&call, b"synthetic call").expect("write");
+    std::fs::write(&other, b"synthetic talk").expect("write");
+    for skipped in [
+        watched.join("notes.txt"),
+        watched.join(".hidden.mp3"),
+        watched.join("call.mp3.part"),
+        watched.join("call.mp3.tmp"),
+        watched.join("call.mp3.crdownload"),
+    ] {
+        std::fs::write(skipped, b"synthetic").expect("write");
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&call, watched.join("link.mp3")).expect("symlink");
+
+    let db = Database::open_in_memory().expect("open db");
+    service::save_import_folder(&db, Some(watched.to_string_lossy().into_owned()))
+        .expect("save folder");
+    let gate = watch::ScanGate::new();
+    let now = future_now(20_000);
+
+    let result = service::scan_import_folder(&db, &now, &gate).expect("scan");
+    assert!(result.dir_available);
+    assert!(result.dir_error.is_none());
+    assert_eq!(result.new_count, 2);
+    let names: Vec<&str> = result
+        .candidates
+        .iter()
+        .map(|candidate| candidate.file_name.as_str())
+        .collect();
+    assert_eq!(names, vec!["call.mp3", "talk.WAV"]);
+    for candidate in &result.candidates {
+        assert_eq!(candidate.fingerprint.len(), 64);
+        assert!(candidate.fingerprint.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+    let call_candidate = result
+        .candidates
+        .iter()
+        .find(|candidate| candidate.file_name == "call.mp3")
+        .expect("call");
+    let call_fingerprint = call_candidate.fingerprint.clone();
+    let talk_candidate = result
+        .candidates
+        .iter()
+        .find(|candidate| candidate.file_name == "talk.WAV")
+        .expect("talk");
+    let talk_fingerprint = talk_candidate.fingerprint.clone();
+
+    // A second scan keeps one row per content and does not duplicate.
+    let repeated = service::scan_import_folder(&db, &now, &gate).expect("rescan");
+    assert_eq!(repeated.new_count, 2);
+
+    // Renaming keeps the fingerprint and refreshes the name.
+    std::fs::rename(&call, watched.join("renamed.mp3")).expect("rename");
+    let renamed = service::scan_import_folder(&db, &now, &gate).expect("rename scan");
+    assert_eq!(renamed.new_count, 2);
+    let renamed_candidate = renamed
+        .candidates
+        .iter()
+        .find(|candidate| candidate.fingerprint == call_fingerprint)
+        .expect("renamed candidate");
+    assert_eq!(renamed_candidate.file_name, "renamed.mp3");
+
+    // A removed file is not a candidate and its pending row is pruned so the
+    // settings counter cannot disagree with the incoming list.
+    std::fs::remove_file(&other).expect("remove");
+    let after_remove = service::scan_import_folder(&db, &now, &gate).expect("scan");
+    assert_eq!(after_remove.new_count, 1);
+    assert_eq!(after_remove.candidates[0].fingerprint, call_fingerprint);
+    let removed_row = db
+        .with_conn(|conn| WatchedFilesRepo::find_by_fingerprint(conn, &talk_fingerprint))
+        .expect("find");
+    assert!(removed_row.is_none());
+    let pending = db
+        .with_conn(|conn| WatchedFilesRepo::count_new(conn))
+        .expect("count");
+    assert_eq!(pending, 1);
+
+    // A file whose content changed is offered under a new fingerprint; the
+    // stale pending row is gone and the counter stays in sync.
+    std::fs::write(watched.join("renamed.mp3"), b"changed content").expect("rewrite");
+    let after_change = service::scan_import_folder(&db, &now, &gate).expect("changed scan");
+    assert_eq!(after_change.new_count, 1);
+    let changed_fingerprint = after_change.candidates[0].fingerprint.clone();
+    assert_ne!(changed_fingerprint, call_fingerprint);
+    let stale = db
+        .with_conn(|conn| WatchedFilesRepo::find_by_fingerprint(conn, &call_fingerprint))
+        .expect("find");
+    assert!(stale.is_none());
+    assert_eq!(
+        db.with_conn(|conn| WatchedFilesRepo::count_new(conn))
+            .expect("count"),
+        1
+    );
+
+    // Overlapping scans never stack: the gate reports the stored snapshot.
+    let guard = gate.try_begin().expect("guard");
+    let snapshot = service::scan_import_folder(&db, &now, &gate).expect("snapshot");
+    assert!(snapshot.dir_available);
+    drop(guard);
+
+    // A folder that disappears yields a safe code and no candidates.
+    std::fs::remove_dir_all(&watched).expect("remove dir");
+    let missing = service::scan_import_folder(&db, &now, &gate).expect("missing");
+    assert!(!missing.dir_available);
+    assert_eq!(missing.dir_error.as_deref(), Some("import_dir_missing"));
+    assert!(missing.candidates.is_empty());
+    assert_eq!(missing.new_count, 0);
+}
+
+#[test]
+fn import_from_watch_imports_and_starts_processing() {
+    if !tools_available() {
+        eprintln!("skipping ffmpeg integration test: tools are not available");
+        return;
+    }
+    let directory = tempfile::tempdir().expect("tempdir");
+    let watched = directory.path().join("watched");
+    std::fs::create_dir(&watched).expect("watched dir");
+    write_synthetic_wav(&watched.join("first.wav"));
+    let db = Database::open_in_memory().expect("open db");
+    let importer = AudioImporter::new(directory.path().join("appdata"));
+    service::save_import_folder(&db, Some(watched.to_string_lossy().into_owned()))
+        .expect("save folder");
+    let gate = watch::ScanGate::new();
+    let now = future_now(20_000);
+
+    let scanned = service::scan_import_folder(&db, &now, &gate).expect("scan");
+    assert_eq!(scanned.new_count, 1);
+    let fingerprint = scanned.candidates[0].fingerprint.clone();
+
+    let detail = service::import_from_watch(
+        &db,
+        &importer,
+        runtime(true, true),
+        &fingerprint,
+        false,
+        &now,
+    )
+    .expect("import");
+    let meeting_id = detail.meeting.id.clone();
+    assert!(meeting_id.starts_with("mtg_"));
+    assert_eq!(detail.meeting.status, MeetingStatus::Imported);
+    assert!(detail.job.is_none());
+    let stored = db
+        .with_conn(|conn| WatchedFilesRepo::find_by_fingerprint(conn, &fingerprint))
+        .expect("find")
+        .expect("row");
+    assert_eq!(stored.status, WatchedStatus::Imported);
+    assert_eq!(stored.meeting_id.as_deref(), Some(meeting_id.as_str()));
+
+    // Re-importing the same fingerprint never creates a duplicate meeting.
+    let error = service::import_from_watch(
+        &db,
+        &importer,
+        runtime(true, true),
+        &fingerprint,
+        false,
+        &now,
+    )
+    .expect_err("repeat");
+    assert_eq!(error.code, UiErrorCode::WatchFileNotNew);
+    let count = db
+        .with_conn(|conn| MeetingsRepo::list(conn))
+        .expect("list")
+        .len();
+    assert_eq!(count, 1);
+
+    // A second file with start = true imports and queues the pipeline job.
+    write_distinct_wav(&watched.join("second.wav"), 0x01);
+    let scanned = service::scan_import_folder(&db, &now, &gate).expect("rescan");
+    assert_eq!(scanned.new_count, 1);
+    let second = scanned.candidates[0].fingerprint.clone();
+    let started =
+        service::import_from_watch(&db, &importer, runtime(true, true), &second, true, &now)
+            .expect("start");
+    assert!(started.job.is_some(), "start = true queues a job");
+    assert!(started.job.expect("job").active);
+
+    // A third file cannot start without ready runtime, stays `new`, no meeting.
+    write_distinct_wav(&watched.join("third.wav"), 0x02);
+    let scanned = service::scan_import_folder(&db, &now, &gate).expect("rescan");
+    assert_eq!(scanned.new_count, 1);
+    let third = scanned.candidates[0].fingerprint.clone();
+    let error =
+        service::import_from_watch(&db, &importer, runtime(false, true), &third, true, &now)
+            .expect_err("not configured");
+    assert_eq!(error.code, UiErrorCode::AsrNotConfigured);
+    let stored = db
+        .with_conn(|conn| WatchedFilesRepo::find_by_fingerprint(conn, &third))
+        .expect("find")
+        .expect("row");
+    assert_eq!(stored.status, WatchedStatus::New);
+    assert_eq!(
+        db.with_conn(|conn| MeetingsRepo::list(conn))
+            .expect("list")
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn import_from_watch_rejects_changed_outside_and_missing_files() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let watched = directory.path().join("watched");
+    std::fs::create_dir(&watched).expect("watched dir");
+    let outside_dir = tempfile::tempdir().expect("outside");
+    let file = watched.join("call.mp3");
+    std::fs::write(&file, b"synthetic call").expect("write");
+    let db = Database::open_in_memory().expect("open db");
+    let importer = AudioImporter::new(directory.path().join("appdata"));
+    service::save_import_folder(&db, Some(watched.to_string_lossy().into_owned()))
+        .expect("save folder");
+    let gate = watch::ScanGate::new();
+    let now = future_now(20_000);
+    let scanned = service::scan_import_folder(&db, &now, &gate).expect("scan");
+    let fingerprint = scanned.candidates[0].fingerprint.clone();
+
+    // File changed between scan and import.
+    std::fs::write(&file, b"synthetic call changed").expect("write");
+    let error = service::import_from_watch(
+        &db,
+        &importer,
+        runtime(true, true),
+        &fingerprint,
+        false,
+        &now,
+    )
+    .expect_err("changed");
+    assert_eq!(error.code, UiErrorCode::WatchFileChanged);
+    let stored = db
+        .with_conn(|conn| WatchedFilesRepo::find_by_fingerprint(conn, &fingerprint))
+        .expect("find")
+        .expect("row");
+    assert_eq!(stored.status, WatchedStatus::New);
+
+    // A stored path outside the watched folder is rejected.
+    let outside = outside_dir.path().join("outside.mp3");
+    std::fs::write(&outside, b"synthetic outside").expect("write");
+    let outside_fingerprint = watch::fingerprint(&outside).expect("fingerprint");
+    db.with_conn(|conn| {
+        WatchedFilesRepo::upsert(
+            conn,
+            &WatchedFileInput {
+                fingerprint: outside_fingerprint.clone(),
+                file_name: "outside.mp3".to_string(),
+                path: outside.to_string_lossy().into_owned(),
+                size_bytes: 17,
+                modified_at: now.clone(),
+            },
+            &now,
+        )
+    })
+    .expect("upsert outside");
+    let error = service::import_from_watch(
+        &db,
+        &importer,
+        runtime(true, true),
+        &outside_fingerprint,
+        false,
+        &now,
+    )
+    .expect_err("outside");
+    assert_eq!(error.code, UiErrorCode::WatchFileOutsideFolder);
+    let serialized = serde_json::to_string(&error).expect("error");
+    assert!(!serialized.contains(&outside_dir.path().to_string_lossy().to_string()));
+
+    // A symlink in place of the stored file is rejected.
+    #[cfg(unix)]
+    {
+        let link_fingerprint = "link-fingerprint".to_string();
+        let link = watched.join("link.mp3");
+        std::os::unix::fs::symlink(&file, &link).expect("symlink");
+        db.with_conn(|conn| {
+            WatchedFilesRepo::upsert(
+                conn,
+                &WatchedFileInput {
+                    fingerprint: link_fingerprint.clone(),
+                    file_name: "link.mp3".to_string(),
+                    path: link.to_string_lossy().into_owned(),
+                    size_bytes: 1,
+                    modified_at: now.clone(),
+                },
+                &now,
+            )
+        })
+        .expect("upsert link");
+        let error = service::import_from_watch(
+            &db,
+            &importer,
+            runtime(true, true),
+            &link_fingerprint,
+            false,
+            &now,
+        )
+        .expect_err("symlink");
+        assert_eq!(error.code, UiErrorCode::SourceNotFile);
+    }
+
+    // A deleted file maps to a safe source code.
+    std::fs::remove_file(&file).expect("remove");
+    let error = service::import_from_watch(
+        &db,
+        &importer,
+        runtime(true, true),
+        &fingerprint,
+        false,
+        &now,
+    )
+    .expect_err("missing");
+    assert_eq!(error.code, UiErrorCode::SourceNotFound);
+
+    // An unknown fingerprint maps to a safe source code too.
+    let error = service::import_from_watch(
+        &db,
+        &importer,
+        runtime(true, true),
+        "unknown-fingerprint",
+        false,
+        &now,
+    )
+    .expect_err("unknown");
+    assert_eq!(error.code, UiErrorCode::SourceNotFound);
+}
+
+#[test]
+fn ignore_watched_file_marks_ignored_and_keeps_row() {
+    let directory = tempfile::tempdir().expect("tempdir");
+    let watched = directory.path().join("watched");
+    std::fs::create_dir(&watched).expect("watched dir");
+    let file = watched.join("call.mp3");
+    std::fs::write(&file, b"synthetic call").expect("write");
+    let db = Database::open_in_memory().expect("open db");
+    service::save_import_folder(&db, Some(watched.to_string_lossy().into_owned()))
+        .expect("save folder");
+    let gate = watch::ScanGate::new();
+    let now = future_now(20_000);
+    let scanned = service::scan_import_folder(&db, &now, &gate).expect("scan");
+    let fingerprint = scanned.candidates[0].fingerprint.clone();
+
+    service::ignore_watched_file(&db, &fingerprint, &now).expect("ignore");
+    let stored = db
+        .with_conn(|conn| WatchedFilesRepo::find_by_fingerprint(conn, &fingerprint))
+        .expect("find")
+        .expect("row");
+    assert_eq!(stored.status, WatchedStatus::Ignored);
+
+    // Repeated skip is idempotent and the file is not offered again.
+    service::ignore_watched_file(&db, &fingerprint, &now).expect("ignore again");
+    let rescan = service::scan_import_folder(&db, &now, &gate).expect("rescan");
+    assert!(rescan.candidates.is_empty());
+    assert_eq!(rescan.new_count, 0);
+
+    let error =
+        service::ignore_watched_file(&db, "unknown-fingerprint", &now).expect_err("unknown");
+    assert_eq!(error.code, UiErrorCode::SourceNotFound);
+
+    // An imported fingerprint cannot be skipped.
+    create_meeting(&db, new_meeting(MEETING, AT, MeetingStatus::Imported, None));
+    let imported_fingerprint = "imported-fingerprint".to_string();
+    db.with_conn(|conn| {
+        WatchedFilesRepo::upsert(
+            conn,
+            &WatchedFileInput {
+                fingerprint: imported_fingerprint.clone(),
+                file_name: "imported.mp3".to_string(),
+                path: "/synthetic/imported.mp3".to_string(),
+                size_bytes: 1,
+                modified_at: now.clone(),
+            },
+            &now,
+        )?;
+        WatchedFilesRepo::mark_imported(conn, &imported_fingerprint, MEETING, &now)?;
+        Ok(())
+    })
+    .expect("imported row");
+    let error =
+        service::ignore_watched_file(&db, &imported_fingerprint, &now).expect_err("imported");
+    assert_eq!(error.code, UiErrorCode::WatchFileNotNew);
+}
+
+#[test]
+fn watch_errors_map_to_stable_codes() {
+    for (error, code) in [
+        (watch::WatchError::DirMissing, UiErrorCode::ImportDirMissing),
+        (
+            watch::WatchError::DirUnreadable,
+            UiErrorCode::ImportDirUnreadable,
+        ),
+        (watch::WatchError::FileMissing, UiErrorCode::SourceNotFound),
+        (
+            watch::WatchError::FileNotRegular,
+            UiErrorCode::SourceNotFile,
+        ),
+        (
+            watch::WatchError::FileChanged,
+            UiErrorCode::WatchFileChanged,
+        ),
+        (
+            watch::WatchError::FileOutsideFolder,
+            UiErrorCode::WatchFileOutsideFolder,
+        ),
+        (watch::WatchError::FileNotNew, UiErrorCode::WatchFileNotNew),
+        (
+            watch::WatchError::Io(std::io::Error::other("synthetic")),
+            UiErrorCode::InternalError,
+        ),
+    ] {
+        assert_eq!(UiError::from_watch(error).code, code);
+    }
+    assert_eq!(
+        UiError::new(UiErrorCode::WatchFileChanged).code_string(),
+        "watch_file_changed"
+    );
 }

@@ -30,6 +30,7 @@ use crate::db::people::PeopleRepo;
 use crate::db::profiles::VoiceProfilesRepo;
 use crate::db::segments::SegmentsRepo;
 use crate::db::settings::{ExportSettings, SettingsRepo};
+use crate::db::watched_files::{WatchedFileInput, WatchedFilesRepo, WatchedStatus};
 use crate::db::{Database, DbResult};
 use crate::diarize::{AttributionTarget, DiarizeError, Diarizer, Turn};
 use crate::export::{self, AutoExportFailure, ExportLocale};
@@ -46,18 +47,20 @@ use crate::settings::{
     IdentitySettingsInput, SecretStore, models as model_catalog,
 };
 use crate::voices;
+use crate::watch;
 
 use super::dto::{
     AddSpeakerProfileResult, AsrModelOptionView, AsrModelsView, AsrProbeInput, AsrSettingsView,
     CandidateView, CleanupView, ClipView, ClusterEditResult, DeleteMeetingResult,
     DeletionPersonView, DiagnosticsView, ExcerptView, ExportAllResult, ExportResult,
-    ExportSettingsView, IdentitySettingsView, JobView, MeetingDeletionInfo, MeetingDetail,
-    MeetingListItem, MeetingView, MergePeopleResult, ModelMigrationPreview, ModelMigrationReport,
-    ModelOptionView, ModelsView, PersonClusterView, PersonDetail, PersonListItem, PersonMatchView,
-    PersonMeetingView, PersonUpdateInput, PersonView, ProfileAddStatus, ProfileEligibility,
-    ReprocessResult, RetentionApplyReport, RetentionPreview, RetentionSettingsView, RuntimeStatus,
-    SegmentSpeakerView, SegmentStatusView, SegmentView, SettingsView, SpeakerView, TimeRangeInput,
-    TurnView, VoiceExampleView, VoiceExamplesView, VoiceProfileView,
+    ExportSettingsView, IdentitySettingsView, ImportCandidateView, ImportFolderSettingsView,
+    JobView, MeetingDeletionInfo, MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult,
+    ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView,
+    PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
+    PersonView, ProfileAddStatus, ProfileEligibility, ReprocessResult, RetentionApplyReport,
+    RetentionPreview, RetentionSettingsView, RuntimeStatus, SegmentSpeakerView, SegmentStatusView,
+    SegmentView, SettingsView, SpeakerView, TimeRangeInput, TurnView, VoiceExampleView,
+    VoiceExamplesView, VoiceProfileView, WatchScanResult,
 };
 use super::error::{UiError, UiErrorCode};
 
@@ -1887,6 +1890,7 @@ pub fn settings_view(
             max_days: retention::MAX_AUDIO_RETENTION_DAYS,
         },
         export: export_view(db)?,
+        import_folder: import_folder_view(db)?,
         identity: identity_view(&settings.identity),
         models: ModelsView {
             active: Some(models.active.id.to_string()),
@@ -1922,6 +1926,210 @@ fn export_view(db: &Database) -> Result<ExportSettingsView, UiError> {
         dir_available,
         dir_error,
     })
+}
+
+fn import_folder_view(db: &Database) -> Result<ImportFolderSettingsView, UiError> {
+    let directory = db.with_conn(|conn| SettingsRepo::import_dir(conn))?;
+    let new_count = db.with_conn(|conn| WatchedFilesRepo::count_new(conn))?;
+    let (dir_available, dir_error) = match directory.as_deref() {
+        Some(dir) => match watch::validate_directory(Path::new(dir)) {
+            Ok(_) => (true, None),
+            Err(error) => (false, Some(UiError::from_watch(error).code_string())),
+        },
+        None => (false, None),
+    };
+    Ok(ImportFolderSettingsView {
+        dir: directory,
+        dir_available,
+        dir_error,
+        new_count,
+        extensions: watch::SUPPORTED_EXTENSIONS
+            .iter()
+            .map(|extension| (*extension).to_string())
+            .collect(),
+    })
+}
+
+/// Validate and persist the incoming-recordings folder. The path is stored
+/// canonically and never returned in errors.
+pub fn save_import_folder(db: &Database, directory: Option<String>) -> Result<(), UiError> {
+    let directory = match directory {
+        Some(raw) if !raw.trim().is_empty() => {
+            let canonical =
+                watch::validate_directory(Path::new(raw.trim())).map_err(UiError::from_watch)?;
+            Some(canonical.to_string_lossy().into_owned())
+        }
+        _ => None,
+    };
+    let previous = db.with_conn(|conn| SettingsRepo::import_dir(conn))?;
+    db.with_conn(|conn| SettingsRepo::set_import_dir(conn, directory.as_deref()))?;
+    if previous != directory {
+        // Pending rows belong to the previous folder: drop them so the counter
+        // does not show files from a folder the user no longer watches. The
+        // next scan re-discovers files that are present in the new folder.
+        db.with_conn(|conn| WatchedFilesRepo::delete_new_except(conn, &BTreeSet::new()))?;
+    }
+    Ok(())
+}
+
+fn candidate_view(row: crate::db::watched_files::WatchedFile) -> ImportCandidateView {
+    ImportCandidateView {
+        fingerprint: row.fingerprint,
+        file_name: row.file_name,
+        size_bytes: row.size_bytes,
+        modified_at: row.modified_at,
+    }
+}
+
+fn empty_scan(dir_available: bool, dir_error: Option<String>) -> WatchScanResult {
+    WatchScanResult {
+        candidates: Vec::new(),
+        new_count: 0,
+        dir_available,
+        dir_error,
+    }
+}
+
+fn watch_snapshot(
+    db: &Database,
+    dir_available: bool,
+    dir_error: Option<String>,
+) -> Result<WatchScanResult, UiError> {
+    let candidates: Vec<ImportCandidateView> = db
+        .with_conn(|conn| WatchedFilesRepo::list_new(conn))?
+        .into_iter()
+        .map(candidate_view)
+        .collect();
+    let new_count = i64::try_from(candidates.len()).unwrap_or(i64::MAX);
+    Ok(WatchScanResult {
+        candidates,
+        new_count,
+        dir_available,
+        dir_error,
+    })
+}
+
+/// Scan the configured folder, upsert fingerprints and return the new files
+/// that are currently present. The scan never runs concurrently with itself.
+pub fn scan_import_folder(
+    db: &Database,
+    now: &str,
+    gate: &watch::ScanGate,
+) -> Result<WatchScanResult, UiError> {
+    let directory = db.with_conn(|conn| SettingsRepo::import_dir(conn))?;
+    let Some(directory) = directory else {
+        return Ok(empty_scan(false, None));
+    };
+    let now_ms = queue::parse_rfc3339_ms(now).ok_or_else(UiError::internal)?;
+    let Some(_guard) = gate.try_begin() else {
+        // Another scan is in flight: report the current database snapshot.
+        return watch_snapshot(db, true, None);
+    };
+    let canonical = match watch::validate_directory(Path::new(&directory)) {
+        Ok(path) => path,
+        Err(error) => {
+            let code = UiError::from_watch(error).code_string();
+            return Ok(empty_scan(false, Some(code)));
+        }
+    };
+    let scanned = match watch::scan_directory(&canonical, now_ms) {
+        Ok(files) => files,
+        Err(error) => {
+            let code = UiError::from_watch(error).code_string();
+            return Ok(empty_scan(false, Some(code)));
+        }
+    };
+    let present: BTreeSet<String> = scanned
+        .iter()
+        .map(|file| file.fingerprint.clone())
+        .collect();
+    db.with_conn(|conn| {
+        for file in &scanned {
+            WatchedFilesRepo::upsert(
+                conn,
+                &WatchedFileInput {
+                    fingerprint: file.fingerprint.clone(),
+                    file_name: file.file_name.clone(),
+                    path: file.path.clone(),
+                    size_bytes: file.size_bytes,
+                    modified_at: file.modified_at.clone(),
+                },
+                now,
+            )?;
+        }
+        WatchedFilesRepo::delete_new_except(conn, &present)?;
+        Ok(())
+    })?;
+    let candidates: Vec<ImportCandidateView> = db
+        .with_conn(|conn| WatchedFilesRepo::list_new(conn))?
+        .into_iter()
+        .map(candidate_view)
+        .collect();
+    let new_count = i64::try_from(candidates.len()).unwrap_or(i64::MAX);
+    Ok(WatchScanResult {
+        candidates,
+        new_count,
+        dir_available: true,
+        dir_error: None,
+    })
+}
+
+/// Import one watched recording and optionally queue it for processing.
+///
+/// The file must still exist inside the configured folder and keep the same
+/// fingerprint that was recorded by the scan.
+pub fn import_from_watch(
+    db: &Database,
+    audio: &AudioImporter,
+    runtime_status: RuntimeStatus,
+    fingerprint: &str,
+    start: bool,
+    now: &str,
+) -> Result<MeetingDetail, UiError> {
+    let directory = db
+        .with_conn(|conn| SettingsRepo::import_dir(conn))?
+        .ok_or_else(|| UiError::new(UiErrorCode::ImportDirMissing))?;
+    let row = db
+        .with_conn(|conn| WatchedFilesRepo::find_by_fingerprint(conn, fingerprint))?
+        .ok_or_else(|| UiError::new(UiErrorCode::SourceNotFound))?;
+    if row.status != WatchedStatus::New {
+        return Err(UiError::new(UiErrorCode::WatchFileNotNew));
+    }
+    let canonical_dir =
+        watch::validate_directory(Path::new(&directory)).map_err(UiError::from_watch)?;
+    let path = watch::resolve_watched_path(&canonical_dir, Path::new(&row.path))
+        .map_err(UiError::from_watch)?;
+    let current =
+        watch::fingerprint(&path).map_err(|_| UiError::new(UiErrorCode::SourceNotFound))?;
+    if current != row.fingerprint {
+        return Err(UiError::new(UiErrorCode::WatchFileChanged));
+    }
+    if start {
+        ensure_runtime_ready(&runtime_status)?;
+    }
+    let imported = import_meeting(db, audio, &path, now)?;
+    let meeting_id = imported.id;
+    db.with_conn(|conn| WatchedFilesRepo::mark_imported(conn, &row.fingerprint, &meeting_id, now))?;
+    if start {
+        start_meeting(db, &meeting_id, now, runtime_status)
+    } else {
+        meeting_detail(db, &meeting_id)
+    }
+}
+
+/// Mark a candidate as skipped so it is not offered again.
+pub fn ignore_watched_file(db: &Database, fingerprint: &str, now: &str) -> Result<(), UiError> {
+    let row = db
+        .with_conn(|conn| WatchedFilesRepo::find_by_fingerprint(conn, fingerprint))?
+        .ok_or_else(|| UiError::new(UiErrorCode::SourceNotFound))?;
+    match row.status {
+        WatchedStatus::Ignored => Ok(()),
+        WatchedStatus::Imported => Err(UiError::new(UiErrorCode::WatchFileNotNew)),
+        WatchedStatus::New => {
+            db.with_conn(|conn| WatchedFilesRepo::mark_ignored(conn, fingerprint, now))?;
+            Ok(())
+        }
+    }
 }
 
 /// Metadata-only model discovery. This never uploads audio, creates a job or

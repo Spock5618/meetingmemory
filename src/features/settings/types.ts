@@ -67,6 +67,28 @@ export interface ExportAllResult {
   error: string | null;
 }
 
+export interface ImportFolderSettingsView {
+  dir: string | null;
+  dirAvailable: boolean;
+  dirError: string | null;
+  newCount: number;
+  extensions: string[];
+}
+
+export interface ImportCandidateView {
+  fingerprint: string;
+  fileName: string;
+  sizeBytes: number;
+  modifiedAt: string;
+}
+
+export interface WatchScanResult {
+  candidates: ImportCandidateView[];
+  newCount: number;
+  dirAvailable: boolean;
+  dirError: string | null;
+}
+
 export interface IdentitySettingsView {
   scoreAuto: number;
   marginAuto: number;
@@ -115,6 +137,7 @@ export interface SettingsView {
   asr: AsrSettingsView;
   retention: RetentionSettingsView;
   export: ExportSettingsView;
+  importFolder: ImportFolderSettingsView;
   identity: IdentitySettingsView;
   models: ModelsView;
   asrModels: AsrModelsView;

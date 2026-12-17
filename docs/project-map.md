@@ -123,7 +123,7 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 | `src/components/ui/` | Примитивы shadcn/ui (`button.tsx`), модальная оболочка подтверждений (`modal.tsx`: backdrop, панель `max-w-lg`, `role="dialog"`, Escape при `!busy`, клик по backdrop не закрывает) и свой тостер (`toast.tsx`) |
 | `src/features/meetings/` | Список встреч, карточка, транскрипт, плеер, проверка и правка спикеров, импорт/экспорт/переобработка/удаление |
 | `src/features/people/` | Справочник голосов, карточка человека, алиасы, слияние/удаление, применение имени |
-| `src/features/settings/` | Настройки ASR, локальные модели, retention, пороги идентичности, диагностика, onboarding |
+| `src/features/settings/` | Настройки ASR, локальные модели, retention, папка входящих записей, авто-экспорт, пороги идентичности, диагностика, onboarding |
 | `src/features/updates/` | Проверка/установка обновлений, прогресс, баннер; raw updater не покидает модуль |
 | `src/i18n/` | `index.ts`, `locales/ru.json`, `locales/en.json` |
 | `src/lib/` | `utils.ts` (cn), `people-refresh.ts` (кросс-стор обновление) |
@@ -149,6 +149,7 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 | `voices/` | **Примеры голоса**: чистые окна 3–8 с из `exclusive_turns`, категории качества, WAV + JSON-манифест в `voices/<person_id>/`, ленивое досоздание и замена устаревших | `create_for_meeting`, `ensure_for_person`, `prune_meeting_clusters`, `slice_wav` |
 | `export/` | `transcript.json` v2 и детерминированный Markdown; авто-экспорт в папку (`auto.rs`) | `build_export`, `write_export`, `export_meeting_to_directory` |
 | `settings/` | Настройки, keychain, каталог моделей, скачивание | `AppSettings`, `save_asr`, `models` |
+| `watch/` | Сканирование папки входящих записей: фильтры, отпечаток содержимого, защита от параллельного скана | `fingerprint`, `scan_directory`, `resolve_watched_path`, `ScanGate` |
 | `commands/` | Тонкий Tauri-слой, безопасные DTO и коды ошибок | `commands/mod.rs`, `dto.rs`, `service.rs` |
 | `worker/` | Один фоновый поток: очередь + retention раз в 6 часов | `Worker::spawn`, `run_iteration` |
 | `db/` | SQLite-соединение, репозитории, миграции, модели | `Database::open`, `migrations::apply` |
@@ -196,7 +197,7 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 БД: `<app_data_dir>/meetingmemory.sqlite3`, одно соединение
 `rusqlite::Connection` в `std::sync::Mutex`. Включены `foreign_keys = ON`,
 `journal_mode = WAL`, `busy_timeout = 5 s`, `synchronous = NORMAL`. Схема
-встроена в бинарник, версия — `PRAGMA user_version` (сейчас **6**). Правило:
+встроена в бинарник, версия — `PRAGMA user_version` (сейчас **7**). Правило:
 применённые миграции не редактировать, только добавлять новую.
 
 Таблицы (`src-tauri/migrations/0001_init.sql`):
@@ -211,6 +212,7 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 | `segments` | Реплики: время, `local_label`, текст, `words_json` |
 | `jobs` | Очередь: тип, статус, прогресс, ошибка, попытки, `next_retry_at` |
 | `settings` | Пары `key`/`value_json`; JSON-текст |
+| `watched_files` | Папка входящих записей (UX-015): `fingerprint` (SHA-256), имя, локальный путь, размер, mtime, статус `new`/`imported`/`ignored`, `meeting_id` |
 | `id_sequences` | Монотонные счётчики `person`/`voice_profile`/`meeting_speaker` |
 
 Миграции:
@@ -221,7 +223,10 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 - `0004_meeting_person_name_hidden.sql` — таблица
   `meeting_person_name_hidden(meeting_id, person_id, hidden_at)`;
 - `0005_speaker_attribution.sql` — `meeting_speakers.exclusive_turns_json`,
-  `meeting_speakers.active_turns_json`, `segments.speakers_json` (UX-003).
+  `meeting_speakers.active_turns_json`, `segments.speakers_json` (UX-003);
+- `0006_profile_speech_10s.sql` — порог речи профиля 10 с;
+- `0007_watched_files.sql` — таблица `watched_files` и индекс по статусу
+  (UX-015).
 
 Ключевые настройки идентичности по умолчанию: `score_auto = 0.80`,
 `margin_auto = 0.10`, `score_review = 0.70`,
@@ -290,6 +295,24 @@ service `io.github.spock5618.meetingmemory`, account `asr_api_key`
 `auto`/`confirmed`/`new` имеют `id`, `needs_review`/`unknown`/`rejected` —
 `id = null`, `superseded` в экспорт не попадает. В файлах нет путей, аудио,
 эмбеддингов, SQL, URL ASR и ключей.
+
+Папка входящих записей (UX-015) — `watch/`: в настройках хранится
+`import_dir` (ключ `settings`), сканируется только выбранная папка без
+рекурсии (расширения `mp3`, `m4a`, `wav`, `ogg`, `flac`, `mp4`, `mov`, `webm`;
+пропускаются скрытые, `.part`/`.tmp`/`.crdownload`, symlink, не-обычные файлы и
+файлы, изменённые меньше 10 секунд назад). Отпечаток — SHA-256 всего файла до
+2 МиБ, иначе SHA-256 от `size + первые 1 МиБ + последние 1 МиБ` (смена
+содержимого в середине большого файла не меняет отпечаток — известное
+ограничение). Новые файлы попадают в таблицу `watched_files` и в блок
+«Входящие»; «Распознать» импортирует и ставит job, «Добавить» — только
+импортирует, «Пропустить» ставит `ignored`; повторно файл не предлагается,
+переименование не создаёт дубль. Автоматический импорт/запуск не делается.
+Ожидающие (`new`) строки исчезнувших файлов удаляются при сканировании,
+при смене/очистке папки — старые ожидающие строки; `imported`/`ignored`
+остаются навсегда. Пути хранятся только в локальной БД и не попадают в
+логи, ошибки и DTO;
+`import_from_watch` проверяет, что файл всё ещё внутри папки и отпечаток
+совпадает (`watch_file_changed`).
 
 Авто-экспорт (UX-014) — `export/auto.rs`: после `ready` и после
 переименования/merge/split/unmatch/видимости имени перезаписывает
@@ -386,7 +409,8 @@ import → ffmpeg normalize → queue job → ASR → diarize → identity match
   `MergePersonDialog`, `DeletePersonDialog`.
 - **Settings** (`src/features/settings/`): `SettingsScreen`, `AsrForm`,
   `LocalWhisperSection`, `ModelsSection`, `RetentionSection`,
-  `IdentitySection`, `DiagnosticsSection`, `Onboarding`.
+  `ImportFolderSection`, `ExportSection`, `IdentitySection`, `DiagnosticsSection`,
+  `Onboarding`.
 - **Updates** (`src/features/updates/`): `UpdateBanner`,
   `UpdateProgressView`, `UpdaterSection`; raw `Update`, `rawJson`, URL и
   подпись остаются внутри `api.ts`, release notes очищаются и рендерятся как
@@ -662,7 +686,7 @@ git diff --check
   Rust-ядра;
 - `tasks/TEMPLATE.md` — единый шаблон задачи;
 - `docs/adr/README.md` — индекс 15 ADR с addendum'ами и маршрутизацией;
-- `docs/commands.md` — 44 Tauri-команды, DTO и 75 кодов `UiErrorCode`;
+- `docs/commands.md` — 51 Tauri-команда, DTO и 84 кода `UiErrorCode`;
 - `.editorconfig` — базовый стиль (2 пробела, LF, UTF-8; Rust — 4);
 - команда `/scout` — перепроверка этой карты.
 

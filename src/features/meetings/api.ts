@@ -14,6 +14,7 @@ import type {
   ReprocessResult,
   RuntimeStatus,
   TimeRangeInput,
+  WatchScanResult,
 } from "./types";
 
 const audioExtensions = [
@@ -210,6 +211,24 @@ export async function chooseAudioFile(): Promise<string | null> {
     filters: [{ name: "Audio and video", extensions: audioExtensions }],
   });
   return typeof selected === "string" ? selected : null;
+}
+
+/** Scan the configured incoming-recordings folder off the UI thread. */
+export function scanImportFolder(): Promise<WatchScanResult> {
+  return invoke<WatchScanResult>("scan_import_folder");
+}
+
+/** Import a watched candidate and optionally queue it for processing. */
+export function importFromWatch(
+  fingerprint: string,
+  start: boolean,
+): Promise<MeetingDetail> {
+  return invoke<MeetingDetail>("import_from_watch", { fingerprint, start });
+}
+
+/** Mark a watched candidate as skipped. */
+export function ignoreWatchedFile(fingerprint: string): Promise<void> {
+  return invoke<void>("ignore_watched_file", { fingerprint });
 }
 
 export function toAudioUrl(path: string): string {

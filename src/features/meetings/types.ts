@@ -192,6 +192,20 @@ export interface ExportResult {
   markdownFile: string;
 }
 
+export interface ImportCandidateView {
+  fingerprint: string;
+  fileName: string;
+  sizeBytes: number;
+  modifiedAt: string;
+}
+
+export interface WatchScanResult {
+  candidates: ImportCandidateView[];
+  newCount: number;
+  dirAvailable: boolean;
+  dirError: string | null;
+}
+
 /** Payload of the `auto-export-failed` Tauri event; safe code, no paths. */
 export interface AutoExportFailure {
   meetingId: string;
@@ -258,6 +272,11 @@ export const uiErrorCodes = [
   "export_dir_unwritable",
   "export_failed",
   "invalid_export_settings",
+  "import_dir_missing",
+  "import_dir_unreadable",
+  "watch_file_changed",
+  "watch_file_outside_folder",
+  "watch_file_not_new",
   "speaker_not_mergeable",
   "speaker_turns_overlap",
   "invalid_split_ranges",

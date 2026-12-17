@@ -13,6 +13,7 @@ const ONBOARDING_COMPLETED_KEY: &str = "onboarding_completed";
 const EXPORT_DIR_KEY: &str = "export_dir";
 const EXPORT_AUTO_KEY: &str = "export_auto";
 const EXPORT_LOCALE_KEY: &str = "export_locale";
+const IMPORT_DIR_KEY: &str = "import_dir";
 
 /// Folder export preferences stored in the key/value settings table.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +56,23 @@ impl SettingsRepo {
 
     pub fn set_onboarding_completed(conn: &Connection, completed: bool) -> DbResult<()> {
         write_setting(conn, ONBOARDING_COMPLETED_KEY, &completed)
+    }
+
+    /// Incoming-recordings folder. A missing or blank value means `None`.
+    pub fn import_dir(conn: &Connection) -> DbResult<Option<String>> {
+        let directory = read_setting::<Option<String>>(conn, IMPORT_DIR_KEY)?.flatten();
+        Ok(directory
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty()))
+    }
+
+    /// Persist the incoming-recordings folder; blank values clear it.
+    pub fn set_import_dir(conn: &Connection, directory: Option<&str>) -> DbResult<()> {
+        let directory = directory
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string);
+        write_setting(conn, IMPORT_DIR_KEY, &directory)
     }
 
     /// Folder export preferences. Missing keys fall back to no folder,
@@ -302,5 +320,31 @@ mod tests {
             })
             .is_err()
         );
+    }
+
+    #[test]
+    fn import_dir_round_trips_and_blank_clears() {
+        let db = crate::db::Database::open_in_memory().expect("open");
+        db.with_conn(|conn| {
+            assert_eq!(SettingsRepo::import_dir(conn)?, None);
+            SettingsRepo::set_import_dir(conn, Some(" /synthetic/incoming "))?;
+            assert_eq!(
+                SettingsRepo::import_dir(conn)?,
+                Some("/synthetic/incoming".to_string())
+            );
+            SettingsRepo::set_import_dir(conn, Some("   "))?;
+            assert_eq!(SettingsRepo::import_dir(conn)?, None);
+            SettingsRepo::set_import_dir(conn, Some("/synthetic/again"))?;
+            SettingsRepo::set_import_dir(conn, None)?;
+            assert_eq!(SettingsRepo::import_dir(conn)?, None);
+            conn.execute(
+                "INSERT INTO settings (key, value_json) VALUES ('import_dir', '42')
+                 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json",
+                [],
+            )?;
+            assert!(SettingsRepo::import_dir(conn).is_err());
+            Ok(())
+        })
+        .expect("import dir");
     }
 }

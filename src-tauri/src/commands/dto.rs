@@ -297,6 +297,7 @@ pub struct SettingsView {
     pub asr: AsrSettingsView,
     pub retention: RetentionSettingsView,
     pub export: ExportSettingsView,
+    pub import_folder: ImportFolderSettingsView,
     pub identity: IdentitySettingsView,
     pub models: ModelsView,
     pub asr_models: AsrModelsView,
@@ -314,6 +315,40 @@ pub struct ExportSettingsView {
     pub auto: bool,
     pub locale: String,
     pub ready_count: i64,
+    pub dir_available: bool,
+    pub dir_error: Option<String>,
+}
+
+/// Incoming-recordings folder settings shown in the settings screen.
+///
+/// `dir` is the folder explicitly chosen by the user via the dialog plugin.
+/// Error codes never include paths; `dir_error` only names a stable code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportFolderSettingsView {
+    pub dir: Option<String>,
+    pub dir_available: bool,
+    pub dir_error: Option<String>,
+    pub new_count: i64,
+    pub extensions: Vec<String>,
+}
+
+/// One new recording waiting for a user decision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportCandidateView {
+    pub fingerprint: String,
+    pub file_name: String,
+    pub size_bytes: i64,
+    pub modified_at: String,
+}
+
+/// Result of scanning the incoming-recordings folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WatchScanResult {
+    pub candidates: Vec<ImportCandidateView>,
+    pub new_count: i64,
     pub dir_available: bool,
     pub dir_error: Option<String>,
 }

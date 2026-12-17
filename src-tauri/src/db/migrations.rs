@@ -9,6 +9,7 @@ const PROVENANCE_SQL: &str = include_str!("../../migrations/0003_meeting_provena
 const NAME_HIDDEN_SQL: &str = include_str!("../../migrations/0004_meeting_person_name_hidden.sql");
 const ATTRIBUTION_SQL: &str = include_str!("../../migrations/0005_speaker_attribution.sql");
 const PROFILE_10S_SQL: &str = include_str!("../../migrations/0006_profile_speech_10s.sql");
+const WATCHED_FILES_SQL: &str = include_str!("../../migrations/0007_watched_files.sql");
 
 /// All schema migrations, embedded in the binary. Never edit an applied
 /// migration; append a new one instead.
@@ -20,6 +21,7 @@ fn migrations() -> Migrations<'static> {
         M::up(NAME_HIDDEN_SQL),
         M::up(ATTRIBUTION_SQL),
         M::up(PROFILE_10S_SQL),
+        M::up(WATCHED_FILES_SQL),
     ])
 }
 
@@ -42,9 +44,9 @@ mod tests {
     fn migration_is_idempotent() {
         let mut conn = Connection::open_in_memory().expect("open");
         apply(&mut conn).expect("first apply");
-        assert_eq!(schema_version(&conn).expect("version"), 6);
+        assert_eq!(schema_version(&conn).expect("version"), 7);
         apply(&mut conn).expect("second apply");
-        assert_eq!(schema_version(&conn).expect("version"), 6);
+        assert_eq!(schema_version(&conn).expect("version"), 7);
     }
 
     #[test]
@@ -73,7 +75,7 @@ mod tests {
         .expect("v1 cluster");
 
         apply(&mut conn).expect("upgrade");
-        assert_eq!(schema_version(&conn).expect("version"), 6);
+        assert_eq!(schema_version(&conn).expect("version"), 7);
         let samples: i64 = conn
             .query_row(
                 "SELECT samples FROM meeting_speakers WHERE id = 'ms_0001'",
@@ -100,7 +102,7 @@ mod tests {
         .expect("meeting");
 
         apply(&mut conn).expect("upgrade");
-        assert_eq!(schema_version(&conn).expect("version"), 6);
+        assert_eq!(schema_version(&conn).expect("version"), 7);
         let (model, version): (Option<String>, Option<String>) = conn
             .query_row(
                 "SELECT diarization_model, diarization_version
@@ -139,7 +141,7 @@ mod tests {
             .expect("insert setting");
         }
         apply(&mut conn).expect("upgrade");
-        assert_eq!(schema_version(&conn).expect("version"), 6);
+        assert_eq!(schema_version(&conn).expect("version"), 7);
         let value: String = conn
             .query_row(
                 "SELECT value_json FROM settings WHERE key = 'min_speech_profile_ms'",
@@ -187,7 +189,7 @@ mod tests {
         .expect("segment");
 
         apply(&mut conn).expect("upgrade");
-        assert_eq!(schema_version(&conn).expect("version"), 6);
+        assert_eq!(schema_version(&conn).expect("version"), 7);
         let (exclusive, active): (String, String) = conn
             .query_row(
                 "SELECT exclusive_turns_json, active_turns_json
@@ -240,7 +242,7 @@ mod tests {
         .expect("cluster");
 
         apply(&mut conn).expect("upgrade");
-        assert_eq!(schema_version(&conn).expect("version"), 6);
+        assert_eq!(schema_version(&conn).expect("version"), 7);
 
         let hidden: i64 = conn
             .query_row(
@@ -258,5 +260,62 @@ mod tests {
             )
             .expect("person");
         assert_eq!(person, "Person A");
+    }
+    #[test]
+    fn upgrade_from_v6_creates_watched_files() {
+        let mut conn = Connection::open_in_memory().expect("open");
+        Migrations::new(vec![
+            M::up(INIT_SQL),
+            M::up(SAMPLES_SQL),
+            M::up(PROVENANCE_SQL),
+            M::up(NAME_HIDDEN_SQL),
+            M::up(ATTRIBUTION_SQL),
+            M::up(PROFILE_10S_SQL),
+        ])
+        .to_latest(&mut conn)
+        .expect("v6");
+        assert_eq!(schema_version(&conn).expect("version"), 6);
+
+        conn.execute(
+            "INSERT INTO meetings (id, started_at, duration_ms, status)
+             VALUES ('meeting_01', '2026-12-04T00:00:00Z', 1000, 'ready')",
+            [],
+        )
+        .expect("meeting");
+
+        apply(&mut conn).expect("upgrade");
+        assert_eq!(schema_version(&conn).expect("version"), 7);
+        conn.execute(
+            "INSERT INTO watched_files
+                (fingerprint, file_name, path, size_bytes, modified_at, status,
+                 meeting_id, first_seen_at, updated_at)
+             VALUES ('fp_01', 'call.mp3', '/synthetic/call.mp3', 42,
+                     '2026-12-04T00:00:00Z', 'imported', 'meeting_01',
+                     '2026-12-04T00:00:01Z', '2026-12-04T00:00:02Z')",
+            [],
+        )
+        .expect("watched file");
+        assert!(
+            conn.execute(
+                "INSERT INTO watched_files
+                    (fingerprint, file_name, path, size_bytes, modified_at, status,
+                     first_seen_at, updated_at)
+                 VALUES ('fp_02', 'bad.mp3', '/synthetic/bad.mp3', 1,
+                         '2026-12-04T00:00:00Z', 'bogus',
+                         '2026-12-04T00:00:01Z', '2026-12-04T00:00:02Z')",
+                [],
+            )
+            .is_err()
+        );
+        conn.execute("DELETE FROM meetings WHERE id = 'meeting_01'", [])
+            .expect("delete meeting");
+        let meeting_id: Option<String> = conn
+            .query_row(
+                "SELECT meeting_id FROM watched_files WHERE fingerprint = 'fp_01'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("watched row");
+        assert!(meeting_id.is_none());
     }
 }
