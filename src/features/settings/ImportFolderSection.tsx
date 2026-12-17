@@ -129,7 +129,9 @@ export function ImportFolderSection({ settings }: ImportFolderSectionProps) {
         })}
       </p>
 
-      {scanResult !== null ? (
+      {scanResult !== null &&
+      scanResult.dirAvailable &&
+      scanResult.dirError === null ? (
         scanResult.newCount > 0 ? (
           <p role="status" className="text-sm text-status-success">
             {t("settings.importFolder.scanNew", {

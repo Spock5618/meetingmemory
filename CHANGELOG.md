@@ -28,7 +28,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is identified by SHA-256 of the whole file up to 2 MiB, otherwise SHA-256
   of size + first 1 MiB + last 1 MiB, so renaming keeps it handled and a
   changed file is new (middle-only changes in files above 2 MiB keep the
-  fingerprint as a documented limitation). The **Meetings** screen shows an
+  fingerprint as a documented limitation). Pending rows for files no longer
+  present are pruned on scan, and changing or clearing the folder drops old
+  pending rows, so the settings counter matches the incoming list. The
+  **Meetings** screen shows an
   **Incoming** block with **Recognize** (import + start processing), **Add**
   (import only) and **Skip**, refreshes on open, every 30 seconds while the
   window is visible and on demand; nothing is imported or started

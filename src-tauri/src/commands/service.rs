@@ -1961,7 +1961,14 @@ pub fn save_import_folder(db: &Database, directory: Option<String>) -> Result<()
         }
         _ => None,
     };
+    let previous = db.with_conn(|conn| SettingsRepo::import_dir(conn))?;
     db.with_conn(|conn| SettingsRepo::set_import_dir(conn, directory.as_deref()))?;
+    if previous != directory {
+        // Pending rows belong to the previous folder: drop them so the counter
+        // does not show files from a folder the user no longer watches. The
+        // next scan re-discovers files that are present in the new folder.
+        db.with_conn(|conn| WatchedFilesRepo::delete_new_except(conn, &BTreeSet::new()))?;
+    }
     Ok(())
 }
 
@@ -2032,10 +2039,12 @@ pub fn scan_import_folder(
             return Ok(empty_scan(false, Some(code)));
         }
     };
-    let mut present = BTreeSet::new();
-    for file in &scanned {
-        present.insert(file.fingerprint.clone());
-        db.with_conn(|conn| {
+    let present: BTreeSet<String> = scanned
+        .iter()
+        .map(|file| file.fingerprint.clone())
+        .collect();
+    db.with_conn(|conn| {
+        for file in &scanned {
             WatchedFilesRepo::upsert(
                 conn,
                 &WatchedFileInput {
@@ -2046,13 +2055,14 @@ pub fn scan_import_folder(
                     modified_at: file.modified_at.clone(),
                 },
                 now,
-            )
-        })?;
-    }
+            )?;
+        }
+        WatchedFilesRepo::delete_new_except(conn, &present)?;
+        Ok(())
+    })?;
     let candidates: Vec<ImportCandidateView> = db
         .with_conn(|conn| WatchedFilesRepo::list_new(conn))?
         .into_iter()
-        .filter(|row| present.contains(&row.fingerprint))
         .map(candidate_view)
         .collect();
     let new_count = i64::try_from(candidates.len()).unwrap_or(i64::MAX);

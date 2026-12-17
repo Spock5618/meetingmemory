@@ -3849,11 +3849,28 @@ fn import_folder_settings_are_saved_validated_and_exposed() {
             .collect::<Vec<_>>()
     );
 
+    std::fs::write(watched.join("pending.mp3"), b"synthetic pending").expect("write");
+    let gate = watch::ScanGate::new();
+    let now = future_now(20_000);
+    let scanned = service::scan_import_folder(&db, &now, &gate).expect("scan");
+    assert_eq!(scanned.new_count, 1);
+    assert_eq!(
+        db.with_conn(|conn| WatchedFilesRepo::count_new(conn))
+            .expect("count"),
+        1
+    );
+
     service::save_import_folder(&db, None).expect("clear folder");
     let view = service::settings_view(&db, &runtime, &secrets, &paths, &env).expect("view");
     assert!(view.import_folder.dir.is_none());
     assert!(!view.import_folder.dir_available);
     assert!(view.import_folder.dir_error.is_none());
+    assert_eq!(view.import_folder.new_count, 0);
+    assert_eq!(
+        db.with_conn(|conn| WatchedFilesRepo::count_new(conn))
+            .expect("count"),
+        0
+    );
 
     let missing = watched.join("missing");
     let error = service::save_import_folder(&db, Some(missing.to_string_lossy().into_owned()))
@@ -3960,16 +3977,37 @@ fn scan_import_folder_upserts_and_filters_candidates() {
         .expect("renamed candidate");
     assert_eq!(renamed_candidate.file_name, "renamed.mp3");
 
-    // A removed file is hidden from candidates but keeps its `new` row.
+    // A removed file is not a candidate and its pending row is pruned so the
+    // settings counter cannot disagree with the incoming list.
     std::fs::remove_file(&other).expect("remove");
     let after_remove = service::scan_import_folder(&db, &now, &gate).expect("scan");
     assert_eq!(after_remove.new_count, 1);
     assert_eq!(after_remove.candidates[0].fingerprint, call_fingerprint);
-    let stored = db
+    let removed_row = db
         .with_conn(|conn| WatchedFilesRepo::find_by_fingerprint(conn, &talk_fingerprint))
-        .expect("find")
-        .expect("row");
-    assert_eq!(stored.status, WatchedStatus::New);
+        .expect("find");
+    assert!(removed_row.is_none());
+    let pending = db
+        .with_conn(|conn| WatchedFilesRepo::count_new(conn))
+        .expect("count");
+    assert_eq!(pending, 1);
+
+    // A file whose content changed is offered under a new fingerprint; the
+    // stale pending row is gone and the counter stays in sync.
+    std::fs::write(watched.join("renamed.mp3"), b"changed content").expect("rewrite");
+    let after_change = service::scan_import_folder(&db, &now, &gate).expect("changed scan");
+    assert_eq!(after_change.new_count, 1);
+    let changed_fingerprint = after_change.candidates[0].fingerprint.clone();
+    assert_ne!(changed_fingerprint, call_fingerprint);
+    let stale = db
+        .with_conn(|conn| WatchedFilesRepo::find_by_fingerprint(conn, &call_fingerprint))
+        .expect("find");
+    assert!(stale.is_none());
+    assert_eq!(
+        db.with_conn(|conn| WatchedFilesRepo::count_new(conn))
+            .expect("count"),
+        1
+    );
 
     // Overlapping scans never stack: the gate reports the stored snapshot.
     let guard = gate.try_begin().expect("guard");

@@ -1624,4 +1624,52 @@ describe("settings", () => {
       expect(saveImportMock).toHaveBeenCalledWith("/tmp/synthetic-incoming-2"),
     );
   });
+
+  it("does not report a successful scan when the folder disappeared", async () => {
+    const user = userEvent.setup();
+    const current = fixture();
+    const available = fixture({
+      importFolder: {
+        ...current.importFolder,
+        dir: "/tmp/synthetic-incoming-recordings",
+        dirAvailable: true,
+        newCount: 1,
+      },
+    });
+    const broken = fixture({
+      importFolder: {
+        ...current.importFolder,
+        dir: "/tmp/synthetic-incoming-recordings",
+        dirAvailable: false,
+        dirError: "import_dir_missing",
+        newCount: 0,
+      },
+    });
+    resetStore(available);
+    getSettingsMock.mockResolvedValue(broken);
+    scanImportMock.mockResolvedValue({
+      candidates: [],
+      newCount: 0,
+      dirAvailable: false,
+      dirError: "import_dir_missing",
+    });
+
+    render(<SettingsScreen />);
+    const importSection = screen
+      .getByRole("heading", { name: "Папка с записями" })
+      .closest("section") as HTMLElement;
+    await user.click(
+      within(importSection).getByRole("button", { name: "Проверить сейчас" }),
+    );
+
+    expect(await screen.findByRole("note")).toHaveTextContent(
+      "Папка с записями не найдена",
+    );
+    expect(
+      screen.queryByText("Проверено, новых записей нет."),
+    ).not.toBeInTheDocument();
+    expect(
+      within(importSection).queryByRole("button", { name: "Проверить сейчас" }),
+    ).not.toBeInTheDocument();
+  });
 });

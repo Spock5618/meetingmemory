@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use rusqlite::{Connection, OptionalExtension, Row};
 
 use super::codec::row_enum;
@@ -150,6 +152,32 @@ impl WatchedFilesRepo {
             [],
             |row| row.get(0),
         )?)
+    }
+
+    /// Drop pending rows for files that are no longer present in the folder.
+    /// Decided rows (`imported`/`ignored`) are kept forever so a known file is
+    /// never offered again. Returns the number of removed rows.
+    pub fn delete_new_except(conn: &Connection, keep: &BTreeSet<String>) -> DbResult<usize> {
+        let pending: Vec<String> = {
+            let mut statement =
+                conn.prepare("SELECT fingerprint FROM watched_files WHERE status = 'new'")?;
+            let rows = statement.query_map([], |row| row.get(0))?;
+            let mut values = Vec::new();
+            for row in rows {
+                values.push(row?);
+            }
+            values
+        };
+        let mut removed = 0;
+        for fingerprint in pending {
+            if !keep.contains(&fingerprint) {
+                removed += conn.execute(
+                    "DELETE FROM watched_files WHERE fingerprint = ?1 AND status = 'new'",
+                    [&fingerprint],
+                )?;
+            }
+        }
+        Ok(removed)
     }
 }
 
@@ -333,5 +361,36 @@ mod tests {
             Ok(())
         })
         .expect("list");
+    }
+
+    #[test]
+    fn delete_new_except_drops_only_missing_pending_rows() {
+        let db = db_with_meeting();
+        db.with_conn(|conn| {
+            for (fp, name) in [("p1", "a.mp3"), ("p2", "b.mp3"), ("p3", "c.mp3")] {
+                WatchedFilesRepo::upsert(
+                    conn,
+                    &input(fp, name, 1, "2026-12-04T00:00:00Z"),
+                    "2026-12-04T00:00:01Z",
+                )?;
+            }
+            WatchedFilesRepo::mark_imported(conn, "p1", "meeting_01", "2026-12-04T00:00:02Z")?;
+            WatchedFilesRepo::mark_ignored(conn, "p2", "2026-12-04T00:00:02Z")?;
+
+            let keep: BTreeSet<String> = ["p1", "p3"].into_iter().map(String::from).collect();
+            assert_eq!(WatchedFilesRepo::delete_new_except(conn, &keep)?, 0);
+
+            let keep: BTreeSet<String> = std::iter::once("p2".to_string()).collect();
+            assert_eq!(WatchedFilesRepo::delete_new_except(conn, &keep)?, 1);
+
+            assert!(WatchedFilesRepo::find_by_fingerprint(conn, "p3")?.is_none());
+            assert_eq!(WatchedFilesRepo::count_new(conn)?, 0);
+            let imported = WatchedFilesRepo::find_by_fingerprint(conn, "p1")?.expect("imported");
+            assert_eq!(imported.status, WatchedStatus::Imported);
+            let ignored = WatchedFilesRepo::find_by_fingerprint(conn, "p2")?.expect("ignored");
+            assert_eq!(ignored.status, WatchedStatus::Ignored);
+            Ok(())
+        })
+        .expect("prune");
     }
 }
