@@ -147,7 +147,7 @@ Vitest 5 + Testing Library, jsdom. Алиасы `@/*` → `src/*`, `@core/*` →
 | `queue/` | `jobs`, стадии, прогресс, ретраи, отмена, восстановление | `enqueue`, `run_next`, `LocalPipeline` |
 | `retention/` | Дедлайны и удаление нормализованного WAV | `cleanup`, `deadline_for` |
 | `voices/` | **Примеры голоса**: чистые окна 3–8 с из `exclusive_turns`, категории качества, WAV + JSON-манифест в `voices/<person_id>/`, ленивое досоздание и замена устаревших | `create_for_meeting`, `ensure_for_person`, `prune_meeting_clusters`, `slice_wav` |
-| `export/` | `transcript.json` v2 и детерминированный Markdown | `build_export`, `write_export` |
+| `export/` | `transcript.json` v2 и детерминированный Markdown; авто-экспорт в папку (`auto.rs`) | `build_export`, `write_export`, `export_meeting_to_directory` |
 | `settings/` | Настройки, keychain, каталог моделей, скачивание | `AppSettings`, `save_asr`, `models` |
 | `commands/` | Тонкий Tauri-слой, безопасные DTO и коды ошибок | `commands/mod.rs`, `dto.rs`, `service.rs` |
 | `worker/` | Один фоновый поток: очередь + retention раз в 6 часов | `Worker::spawn`, `run_iteration` |
@@ -290,6 +290,13 @@ service `io.github.spock5618.meetingmemory`, account `asr_api_key`
 `auto`/`confirmed`/`new` имеют `id`, `needs_review`/`unknown`/`rejected` —
 `id = null`, `superseded` в экспорт не попадает. В файлах нет путей, аудио,
 эмбеддингов, SQL, URL ASR и ключей.
+
+Авто-экспорт (UX-014) — `export/auto.rs`: после `ready` и после
+переименования/merge/split/unmatch/видимости имени перезаписывает
+`YYYY-MM-DD HH-MM — <title> — <meeting_id>.md/.json` в настроенную папку;
+сбой приходит событием `auto-export-failed` (`{ meetingId, code }`, без
+путей). Настройки — ключи `settings`: `export_dir`, `export_auto`,
+`export_locale`; при удалении встречи заметки в папке остаются.
 
 Схемы и примеры: `docs/schemas/transcript.schema.json`,
 `docs/schemas/registry.schema.json`, `docs/schemas/examples/*.json`.

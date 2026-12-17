@@ -38,9 +38,115 @@ pub fn write_pair(
     transcript: &TranscriptExport,
     locale: ExportLocale,
 ) -> ExportResult<ExportFiles> {
+    // Re-validate even though the service already did: the file name must never
+    // contain separators, even if a caller bypasses the service.
+    validate_meeting_id(meeting_id).map_err(|_| ExportError::InvalidDirectory)?;
+    let stem = format!("{meeting_id}.transcript");
+    write_stem(directory, &stem, transcript, locale)
+}
+
+/// Write both export files under a readable base name chosen by auto-export.
+pub fn write_named_pair(
+    directory: &Path,
+    file_stem: &str,
+    transcript: &TranscriptExport,
+    locale: ExportLocale,
+) -> ExportResult<ExportFiles> {
+    if !is_safe_stem(file_stem) {
+        return Err(ExportError::InvalidDirectory);
+    }
+    write_stem(directory, file_stem, transcript, locale)
+}
+
+/// Human-readable and stable file stem for automatic folder export:
+/// `YYYY-MM-DD HH-MM — <title> — <meeting_id>`.
+pub fn readable_file_stem(
+    meeting_id: &str,
+    started_at: Option<&str>,
+    title: Option<&str>,
+) -> ExportResult<String> {
+    validate_meeting_id(meeting_id).map_err(|_| ExportError::MeetingNotFound)?;
+    let date = started_at
+        .filter(|value| crate::queue::time::parse_rfc3339_ms(value).is_some())
+        .map(|value| format!("{} {}", &value[0..10], value[11..16].replace(':', "-")))
+        .unwrap_or_else(|| "Undated".to_string());
+    let title = sanitize_title(title);
+    Ok(format!("{date} — {title} — {meeting_id}"))
+}
+
+fn sanitize_title(title: Option<&str>) -> String {
+    let raw = title.unwrap_or("");
+    let mut cleaned = String::new();
+    let mut last_was_space = true;
+    for ch in raw.chars() {
+        let rejected =
+            ch.is_control() || matches!(ch, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*');
+        let next = if rejected || ch.is_whitespace() {
+            ' '
+        } else {
+            ch
+        };
+        if next == ' ' {
+            if !last_was_space {
+                cleaned.push(' ');
+                last_was_space = true;
+            }
+        } else {
+            cleaned.push(next);
+            last_was_space = false;
+        }
+    }
+    let trim_edges = |value: &str| {
+        value
+            .trim_matches(|ch: char| ch == ' ' || ch == '.')
+            .to_string()
+    };
+    let trimmed = trim_edges(&cleaned);
+    if trimmed.is_empty() {
+        return "Meeting".to_string();
+    }
+    // Keep the full stem comfortably below common 255-byte file name limits,
+    // even for multi-byte titles.
+    const MAX_TITLE_CHARS: usize = 80;
+    const MAX_TITLE_BYTES: usize = 120;
+    let mut limited = String::new();
+    for ch in trimmed.chars().take(MAX_TITLE_CHARS) {
+        if limited.len() + ch.len_utf8() > MAX_TITLE_BYTES {
+            break;
+        }
+        limited.push(ch);
+    }
+    let trimmed = trim_edges(&limited);
+    if trimmed.is_empty() {
+        "Meeting".to_string()
+    } else {
+        trimmed
+    }
+}
+
+fn is_safe_stem(stem: &str) -> bool {
+    if stem.is_empty() || stem == "." || stem == ".." {
+        return false;
+    }
+    if stem.contains(['/', '\\', '\0']) || stem.chars().any(char::is_control) {
+        return false;
+    }
+    let mut components = Path::new(stem).components();
+    matches!(
+        (components.next(), components.next()),
+        (Some(std::path::Component::Normal(_)), None)
+    )
+}
+
+fn write_stem(
+    directory: &Path,
+    stem: &str,
+    transcript: &TranscriptExport,
+    locale: ExportLocale,
+) -> ExportResult<ExportFiles> {
     let directory = validate_directory(directory)?;
-    let json_path = target_path(&directory, meeting_id, "json")?;
-    let markdown_path = target_path(&directory, meeting_id, "md")?;
+    let json_path = directory.join(format!("{stem}.json"));
+    let markdown_path = directory.join(format!("{stem}.md"));
     ensure_target_is_regular_file(&json_path)?;
     ensure_target_is_regular_file(&markdown_path)?;
 
@@ -69,13 +175,6 @@ pub fn write_pair(
         json_file: file_name(&json_path)?,
         markdown_file: file_name(&markdown_path)?,
     })
-}
-
-fn target_path(directory: &Path, meeting_id: &str, extension: &str) -> ExportResult<PathBuf> {
-    // Re-validate even though the service already did: the file name must never
-    // contain separators, even if a caller bypasses the service.
-    validate_meeting_id(meeting_id).map_err(|_| ExportError::InvalidDirectory)?;
-    Ok(directory.join(format!("{meeting_id}.transcript.{extension}")))
 }
 
 fn ensure_target_is_regular_file(path: &Path) -> ExportResult<()> {

@@ -19,6 +19,10 @@ vi.mock("@tauri-apps/plugin-process", () => ({
   relaunch: vi.fn(async () => undefined),
 }));
 
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: vi.fn(async () => () => undefined),
+}));
+
 vi.mock("@tauri-apps/api/webview", () => ({
   getCurrentWebview: vi.fn(() => ({
     onDragDropEvent: vi.fn(async () => () => undefined),

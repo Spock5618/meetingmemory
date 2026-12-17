@@ -1,12 +1,16 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { listen } from "@tauri-apps/api/event";
 
 import { Button } from "@/components/ui/button";
 import { Toaster } from "@/components/ui/toast";
 import { MeetingsScreen } from "@/features/meetings/MeetingsScreen";
+import { retryAutoExport } from "@/features/meetings/api";
 import { useMeetingsStore } from "@/features/meetings/useMeetingsStore";
 import {
+  errorCodeFrom,
   isUiErrorCode,
+  type AutoExportFailure,
   type MeetingListItem,
 } from "@/features/meetings/types";
 import { PeopleScreen } from "@/features/people/PeopleScreen";
@@ -158,6 +162,63 @@ function App() {
       }
     }
   }, [meetings, t]);
+
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    void listen<AutoExportFailure>("auto-export-failed", (event) => {
+      const payload = event.payload;
+      const meeting = useMeetingsStore
+        .getState()
+        .meetings.find((item) => item.id === payload.meetingId);
+      const title = meeting?.title ?? t("format.untitled");
+      const errorText = isUiErrorCode(payload.code)
+        ? t(`errors.${payload.code}`)
+        : t("errors.unknown");
+      useToastStore.getState().push({
+        kind: "error",
+        message: t("meetings.autoExportFailed", {
+          title,
+          error: errorText,
+        }),
+        action: {
+          label: t("meetings.autoExportRetry"),
+          onClick: () => {
+            void (async () => {
+              try {
+                const result = await retryAutoExport(payload.meetingId);
+                useToastStore.getState().push({
+                  kind: "success",
+                  message: t("meetings.autoExportRetried", {
+                    jsonFile: result.jsonFile,
+                    markdownFile: result.markdownFile,
+                  }),
+                });
+              } catch (error) {
+                const code = errorCodeFrom(error);
+                useToastStore.getState().push({
+                  kind: "error",
+                  message: t(`errors.${code}`),
+                });
+              }
+            })();
+          },
+        },
+      });
+    })
+      .then((stop) => {
+        if (disposed) {
+          stop();
+        } else {
+          unlisten = stop;
+        }
+      })
+      .catch(() => undefined);
+    return () => {
+      disposed = true;
+      unlisten?.();
+    };
+  }, [t]);
 
   useEffect(() => {
     // One background check per launched production build. Development and

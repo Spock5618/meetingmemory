@@ -85,6 +85,18 @@ impl MeetingsRepo {
         Ok(meetings)
     }
 
+    /// IDs of ready meetings in deterministic order.
+    pub fn list_ready_ids(conn: &Connection) -> DbResult<Vec<String>> {
+        let mut statement =
+            conn.prepare("SELECT id FROM meetings WHERE status = 'ready' ORDER BY started_at, id")?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        let mut ids = Vec::new();
+        for row in rows {
+            ids.push(row?);
+        }
+        Ok(ids)
+    }
+
     pub fn update_status(conn: &Connection, id: &str, status: MeetingStatus) -> DbResult<()> {
         let changed = conn.execute(
             "UPDATE meetings SET status = ?1 WHERE id = ?2",

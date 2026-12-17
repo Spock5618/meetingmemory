@@ -28,6 +28,9 @@ vi.mock("./api", () => ({
   downloadAsrModel: vi.fn(),
   cancelAsrModelDownload: vi.fn(),
   deleteAsrModel: vi.fn(),
+  chooseExportDirectory: vi.fn(),
+  saveExportSettings: vi.fn(),
+  exportAllReady: vi.fn(),
 }));
 
 const getSettingsMock = api.getSettings as unknown as ReturnType<typeof vi.fn>;
@@ -57,6 +60,15 @@ const previewMigrationMock = api.getModelMigrationPreview as unknown as ReturnTy
 const migrateModelMock = api.migrateEmbeddingModel as unknown as ReturnType<
   typeof vi.fn
 >;
+const chooseExportDirMock = api.chooseExportDirectory as unknown as ReturnType<
+  typeof vi.fn
+>;
+const saveExportMock = api.saveExportSettings as unknown as ReturnType<
+  typeof vi.fn
+>;
+const exportAllMock = api.exportAllReady as unknown as ReturnType<
+  typeof vi.fn
+>;
 
 function fixture(overrides: Partial<SettingsView> = {}): SettingsView {
   return {
@@ -74,6 +86,14 @@ function fixture(overrides: Partial<SettingsView> = {}): SettingsView {
       error: null,
     },
     retention: { mode: "days", days: 7, maxDays: 3650 },
+    export: {
+      dir: null,
+      auto: false,
+      locale: "ru",
+      readyCount: 0,
+      dirAvailable: false,
+      dirError: null,
+    },
     identity: {
       scoreAuto: 0.8,
       marginAuto: 0.1,
@@ -1284,5 +1304,205 @@ describe("settings", () => {
         screen.queryByRole("dialog", { name: "Удалить" }),
       ).not.toBeInTheDocument(),
     );
+  });
+
+  it("chooses an export folder and saves it", async () => {
+    const user = userEvent.setup();
+    const initial = fixture({
+      export: {
+        dir: null,
+        auto: false,
+        locale: "ru",
+        readyCount: 2,
+        dirAvailable: false,
+        dirError: null,
+      },
+    });
+    const saved = fixture({
+      export: {
+        dir: "/tmp/synthetic-export-vault",
+        auto: false,
+        locale: "ru",
+        readyCount: 2,
+        dirAvailable: true,
+        dirError: null,
+      },
+    });
+    resetStore(initial);
+    chooseExportDirMock.mockResolvedValue("/tmp/synthetic-export-vault");
+    saveExportMock.mockResolvedValue(saved);
+
+    render(<SettingsScreen />);
+    expect(
+      screen.getByRole("checkbox", {
+        name: "Сохранять готовые транскрипты автоматически",
+      }),
+    ).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: "Выбрать папку" }));
+
+    await waitFor(() =>
+      expect(saveExportMock).toHaveBeenCalledWith({
+        dir: "/tmp/synthetic-export-vault",
+        auto: false,
+        locale: "ru",
+      }),
+    );
+    expect(screen.getByText("/tmp/synthetic-export-vault")).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Сохранено.");
+  });
+
+  it("toggles automatic export and clears the export folder", async () => {
+    const user = userEvent.setup();
+    const withDir = fixture({
+      export: {
+        dir: "/tmp/synthetic-export-vault",
+        auto: false,
+        locale: "ru",
+        readyCount: 1,
+        dirAvailable: true,
+        dirError: null,
+      },
+    });
+    resetStore(withDir);
+    saveExportMock.mockResolvedValue(
+      fixture({
+        export: { ...withDir.export, auto: true },
+      }),
+    );
+
+    render(<SettingsScreen />);
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "Сохранять готовые транскрипты автоматически",
+      }),
+    );
+    await waitFor(() =>
+      expect(saveExportMock).toHaveBeenCalledWith({
+        dir: "/tmp/synthetic-export-vault",
+        auto: true,
+        locale: "ru",
+      }),
+    );
+
+    saveExportMock.mockResolvedValue(
+      fixture({
+        export: {
+          dir: null,
+          auto: false,
+          locale: "ru",
+          readyCount: 1,
+          dirAvailable: false,
+          dirError: null,
+        },
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Убрать папку" }));
+    await waitFor(() =>
+      expect(saveExportMock).toHaveBeenLastCalledWith({
+        dir: null,
+        auto: false,
+        locale: "ru",
+      }),
+    );
+  });
+
+  it("exports all ready meetings and shows the summary", async () => {
+    const user = userEvent.setup();
+    const withDir = fixture({
+      export: {
+        dir: "/tmp/synthetic-export-vault",
+        auto: true,
+        locale: "ru",
+        readyCount: 2,
+        dirAvailable: true,
+        dirError: null,
+      },
+    });
+    resetStore(withDir);
+    exportAllMock.mockResolvedValue({ exported: 2, failed: 0, error: null });
+    getSettingsMock.mockResolvedValue(withDir);
+
+    render(<SettingsScreen />);
+    await user.click(
+      screen.getByRole("button", {
+        name: "Экспортировать все готовые встречи (2)",
+      }),
+    );
+
+    await waitFor(() =>
+      expect(exportAllMock).toHaveBeenCalledWith(
+        "/tmp/synthetic-export-vault",
+        "ru",
+      ),
+    );
+    expect(
+      await screen.findByText("Экспортировано: 2, ошибок: 0."),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a safe warning for an unavailable folder and a failed bulk export", async () => {
+    const user = userEvent.setup();
+    const unavailable = fixture({
+      export: {
+        dir: "/tmp/synthetic-export-vault",
+        auto: true,
+        locale: "ru",
+        readyCount: 2,
+        dirAvailable: false,
+        dirError: "export_dir_missing",
+      },
+    });
+    resetStore(unavailable);
+    const first = render(<SettingsScreen />);
+    const warning = screen.getByRole("note");
+    expect(warning).toHaveTextContent(
+      "Папка экспорта не найдена. Выберите папку заново в настройках.",
+    );
+    expect(warning).not.toHaveTextContent("/tmp/synthetic-export-vault");
+    expect(
+      screen.getByRole("button", { name: "Выбрать папку заново" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", {
+        name: "Экспортировать все готовые встречи (2)",
+      }),
+    ).toBeDisabled();
+
+    chooseExportDirMock.mockResolvedValue("/tmp/synthetic-export-vault-2");
+    saveExportMock.mockResolvedValue(unavailable);
+    await user.click(
+      screen.getByRole("button", { name: "Выбрать папку заново" }),
+    );
+    await waitFor(() =>
+      expect(saveExportMock).toHaveBeenCalledWith({
+        dir: "/tmp/synthetic-export-vault-2",
+        auto: true,
+        locale: "ru",
+      }),
+    );
+
+    first.unmount();
+    const available = fixture({
+      export: { ...unavailable.export, dirAvailable: true, dirError: null },
+    });
+    resetStore(available);
+    exportAllMock.mockResolvedValue({
+      exported: 1,
+      failed: 1,
+      error: "export_dir_unwritable",
+    });
+    getSettingsMock.mockResolvedValue(available);
+    render(<SettingsScreen />);
+    await user.click(
+      screen.getByRole("button", {
+        name: "Экспортировать все готовые встречи (2)",
+      }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "В папку экспорта нельзя записать файлы. Выберите другую папку.",
+    );
+    expect(alert).not.toHaveTextContent("/tmp/synthetic-export-vault");
   });
 });

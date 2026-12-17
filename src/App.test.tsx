@@ -1,4 +1,5 @@
 import { act, render, screen, waitFor } from "@testing-library/react";
+import { listen } from "@tauri-apps/api/event";
 import { check as checkForUpdates } from "@tauri-apps/plugin-updater";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
@@ -47,6 +48,7 @@ vi.mock("@/features/meetings/api", () => ({
     appVersion: "0.1.0",
   })),
   chooseAudioFile: vi.fn(async () => null),
+  retryAutoExport: vi.fn(),
   toAudioUrl: vi.fn((path: string) => path),
   onFileDrop: vi.fn(async () => () => undefined),
 }));
@@ -74,6 +76,14 @@ const settingsFixture = {
     error: null,
   },
   retention: { mode: "days", days: 7, maxDays: 3650 },
+  export: {
+    dir: null,
+    auto: false,
+    locale: "ru",
+    readyCount: 0,
+    dirAvailable: false,
+    dirError: null,
+  },
   identity: {
     scoreAuto: 0.8,
     marginAuto: 0.1,
@@ -123,6 +133,9 @@ vi.mock("@/features/settings/api", () => ({
   saveAudioRetention: vi.fn(async () => settingsFixture),
   previewRetentionChange: vi.fn(),
   applyRetentionToExisting: vi.fn(),
+  chooseExportDirectory: vi.fn(async () => null),
+  saveExportSettings: vi.fn(async () => settingsFixture),
+  exportAllReady: vi.fn(),
   saveIdentitySettings: vi.fn(async () => settingsFixture),
   setOnboardingCompleted: vi.fn(async () => settingsFixture),
   getModelMigrationPreview: vi.fn(),
@@ -560,6 +573,101 @@ describe("global processing polling", () => {
     });
     await flushPromises();
     expect(useToastStore.getState().toasts).toHaveLength(0);
+  });
+
+  it("shows auto-export failures with a retry action", async () => {
+    const listenMock = listen as unknown as Mock;
+    const retryMock = meetingsApi.retryAutoExport as unknown as Mock;
+    let handler:
+      | ((event: {
+          payload: { meetingId: string; code: string };
+        }) => void)
+      | undefined;
+    listenMock.mockImplementation(
+      async (
+        _event: string,
+        callback: (event: {
+          payload: { meetingId: string; code: string };
+        }) => void,
+      ) => {
+        handler = callback;
+        return () => undefined;
+      },
+    );
+    listMeetingsMock.mockResolvedValue([meetingItem()]);
+    retryMock.mockResolvedValue({
+      jsonFile: "2026-12-05 00-00 — Synthetic sync — mtg_1.json",
+      markdownFile: "2026-12-05 00-00 — Synthetic sync — mtg_1.md",
+    });
+    const user = userEvent.setup();
+
+    render(<App />);
+    await flushPromises();
+    await waitFor(() => expect(handler).toBeDefined());
+
+    act(() => {
+      handler?.({
+        payload: { meetingId: "mtg_1", code: "export_dir_missing" },
+      });
+    });
+
+    expect(
+      screen.getByText(/Авто-экспорт не удался: Synthetic sync\./),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/Папка экспорта не найдена/),
+    ).toBeInTheDocument();
+
+    await user.click(
+      screen.getByRole("button", { name: "Повторить экспорт" }),
+    );
+    await waitFor(() => expect(retryMock).toHaveBeenCalledWith("mtg_1"));
+    expect(
+      await screen.findByText(/Экспорт повторён:/),
+    ).toBeInTheDocument();
+  });
+
+  it("shows a safe error toast when the retry fails", async () => {
+    const listenMock = listen as unknown as Mock;
+    const retryMock = meetingsApi.retryAutoExport as unknown as Mock;
+    let handler:
+      | ((event: {
+          payload: { meetingId: string; code: string };
+        }) => void)
+      | undefined;
+    listenMock.mockImplementation(
+      async (
+        _event: string,
+        callback: (event: {
+          payload: { meetingId: string; code: string };
+        }) => void,
+      ) => {
+        handler = callback;
+        return () => undefined;
+      },
+    );
+    listMeetingsMock.mockResolvedValue([meetingItem()]);
+    retryMock.mockRejectedValue({ code: "export_dir_missing" });
+    const user = userEvent.setup();
+
+    render(<App />);
+    await flushPromises();
+    await waitFor(() => expect(handler).toBeDefined());
+
+    act(() => {
+      handler?.({
+        payload: { meetingId: "mtg_1", code: "export_dir_unwritable" },
+      });
+    });
+    await user.click(
+      screen.getByRole("button", { name: "Повторить экспорт" }),
+    );
+    await waitFor(() => expect(retryMock).toHaveBeenCalledWith("mtg_1"));
+    const failure = await screen.findByText(
+      "Папка экспорта не найдена. Выберите папку заново в настройках.",
+    );
+    expect(failure).toBeInTheDocument();
+    expect(failure).not.toHaveTextContent("/tmp/");
   });
 
   it("shows the completion toast while the same meeting card is open", async () => {

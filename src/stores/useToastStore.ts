@@ -2,9 +2,15 @@ import { create } from "zustand";
 
 export type ToastKind = "success" | "error";
 
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+
 export interface ToastInput {
   kind: ToastKind;
   message: string;
+  action?: ToastAction;
 }
 
 export interface ToastEntry extends ToastInput {
@@ -60,6 +66,7 @@ export const useToastStore = create<ToastState>((set, get) => {
         id,
         kind: input.kind,
         message: input.message,
+        action: input.action,
         duration,
         remaining: duration,
         startedAt: Date.now(),

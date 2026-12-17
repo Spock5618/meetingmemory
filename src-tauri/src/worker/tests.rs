@@ -6,6 +6,7 @@ use crate::asr::Transcription;
 use crate::db::Database;
 use crate::db::meetings::{MeetingsRepo, NewMeeting};
 use crate::db::models::{Meeting, MeetingStatus, TimeRange, Word};
+use crate::db::settings::{ExportSettings, SettingsRepo};
 use crate::diarize::{Cluster, Diarization, DiarizationModel, DiarizationStats, Turn};
 use crate::queue::{PipelineError, PipelineExecutor, RetryPolicy, RunOutcome, enqueue};
 use crate::retention::{RetentionMode, save as save_retention};
@@ -170,6 +171,63 @@ fn audio_fixture() -> (tempfile::TempDir, std::path::PathBuf, std::path::PathBuf
     let audio = audio_dir.join(format!("{MEETING}.wav"));
     fs::write(&audio, b"synthetic wav placeholder").expect("write audio");
     (directory, audio_dir, audio)
+}
+
+#[test]
+fn completed_job_auto_exports_and_reports_a_missing_folder_safely() {
+    let (_directory, _audio_dir, audio) = audio_fixture();
+    let audio_path = audio.to_string_lossy().into_owned();
+    let db = database_with_meeting(Some(&audio_path));
+    let export_dir = tempfile::tempdir().expect("export dir");
+    db.with_conn(|conn| {
+        SettingsRepo::set_export_settings(
+            conn,
+            &ExportSettings {
+                directory: Some(export_dir.path().to_string_lossy().into_owned()),
+                auto: true,
+                locale: "en".to_string(),
+            },
+        )
+    })
+    .expect("export settings");
+    enqueue(&db, MEETING, AT).expect("enqueue");
+    let outcome =
+        run_iteration(&db, &FakeExecutor, AT, RetryPolicy::default()).expect("run iteration");
+    assert!(matches!(outcome, RunOutcome::Completed { .. }));
+
+    assert!(super::auto_export_after_success(&db, &outcome, AT).is_none());
+    let markdown = export_dir
+        .path()
+        .join("2026-12-05 00-00 — Synthetic sync — meeting_01.md");
+    let json = export_dir
+        .path()
+        .join("2026-12-05 00-00 — Synthetic sync — meeting_01.json");
+    assert!(markdown.is_file());
+    assert!(json.is_file());
+    assert!(fs::read_to_string(&markdown).expect("md").contains("hello"));
+
+    let missing = export_dir.path().join("missing");
+    db.with_conn(|conn| {
+        SettingsRepo::set_export_settings(
+            conn,
+            &ExportSettings {
+                directory: Some(missing.to_string_lossy().into_owned()),
+                auto: true,
+                locale: "en".to_string(),
+            },
+        )
+    })
+    .expect("missing export settings");
+    let failure = super::auto_export_after_success(&db, &outcome, AT).expect("failure");
+    assert_eq!(failure.meeting_id, MEETING);
+    assert_eq!(failure.code, "export_dir_missing");
+    let serialized = serde_json::to_string(&failure).expect("serialize");
+    assert!(!serialized.contains(&missing.to_string_lossy().to_string()));
+    let meeting = db
+        .with_conn(|conn| MeetingsRepo::get(conn, MEETING))
+        .expect("lookup")
+        .expect("meeting");
+    assert_eq!(meeting.status, MeetingStatus::Ready);
 }
 
 #[test]

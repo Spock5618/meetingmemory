@@ -29,10 +29,10 @@ use crate::db::name_visibility::NameVisibilityRepo;
 use crate::db::people::PeopleRepo;
 use crate::db::profiles::VoiceProfilesRepo;
 use crate::db::segments::SegmentsRepo;
-use crate::db::settings::SettingsRepo;
+use crate::db::settings::{ExportSettings, SettingsRepo};
 use crate::db::{Database, DbResult};
 use crate::diarize::{AttributionTarget, DiarizeError, Diarizer, Turn};
-use crate::export::{self, ExportLocale};
+use crate::export::{self, AutoExportFailure, ExportLocale};
 use crate::identity::clusters;
 use crate::identity::manual;
 use crate::identity::math::cosine;
@@ -42,22 +42,22 @@ use crate::queue;
 use crate::retention::{self, RetentionSettings};
 use crate::runtime::Runtime;
 use crate::settings::{
-    self, AppSettings, AsrMode, AsrSettingsInput, EnvSettings, IdentitySettingsInput, SecretStore,
-    models as model_catalog,
+    self, AppSettings, AsrMode, AsrSettingsInput, EnvSettings, ExportSettingsInput,
+    IdentitySettingsInput, SecretStore, models as model_catalog,
 };
 use crate::voices;
 
 use super::dto::{
     AddSpeakerProfileResult, AsrModelOptionView, AsrModelsView, AsrProbeInput, AsrSettingsView,
     CandidateView, CleanupView, ClipView, ClusterEditResult, DeleteMeetingResult,
-    DeletionPersonView, DiagnosticsView, ExcerptView, ExportResult, IdentitySettingsView, JobView,
-    MeetingDeletionInfo, MeetingDetail, MeetingListItem, MeetingView, MergePeopleResult,
-    ModelMigrationPreview, ModelMigrationReport, ModelOptionView, ModelsView, PersonClusterView,
-    PersonDetail, PersonListItem, PersonMatchView, PersonMeetingView, PersonUpdateInput,
-    PersonView, ProfileAddStatus, ProfileEligibility, ReprocessResult, RetentionApplyReport,
-    RetentionPreview, RetentionSettingsView, RuntimeStatus, SegmentSpeakerView, SegmentStatusView,
-    SegmentView, SettingsView, SpeakerView, TimeRangeInput, TurnView, VoiceExampleView,
-    VoiceExamplesView, VoiceProfileView,
+    DeletionPersonView, DiagnosticsView, ExcerptView, ExportAllResult, ExportResult,
+    ExportSettingsView, IdentitySettingsView, JobView, MeetingDeletionInfo, MeetingDetail,
+    MeetingListItem, MeetingView, MergePeopleResult, ModelMigrationPreview, ModelMigrationReport,
+    ModelOptionView, ModelsView, PersonClusterView, PersonDetail, PersonListItem, PersonMatchView,
+    PersonMeetingView, PersonUpdateInput, PersonView, ProfileAddStatus, ProfileEligibility,
+    ReprocessResult, RetentionApplyReport, RetentionPreview, RetentionSettingsView, RuntimeStatus,
+    SegmentSpeakerView, SegmentStatusView, SegmentView, SettingsView, SpeakerView, TimeRangeInput,
+    TurnView, VoiceExampleView, VoiceExamplesView, VoiceProfileView,
 };
 use super::error::{UiError, UiErrorCode};
 
@@ -1525,6 +1525,277 @@ pub fn export_meeting(
     })
 }
 
+fn validate_export_locale(locale: &str) -> Result<&str, UiError> {
+    match locale {
+        "ru" | "en" => Ok(locale),
+        _ => Err(UiError::new(UiErrorCode::InvalidExportSettings)),
+    }
+}
+
+/// Validate and persist folder export preferences.
+pub fn save_export_settings(db: &Database, input: ExportSettingsInput) -> Result<(), UiError> {
+    let locale = validate_export_locale(&input.locale)?.to_string();
+    let directory = match input.dir {
+        Some(raw) if !raw.trim().is_empty() => {
+            let canonical = export::validate_writable_directory(Path::new(raw.trim()))
+                .map_err(UiError::from_auto_export)?;
+            Some(canonical.to_string_lossy().into_owned())
+        }
+        _ => None,
+    };
+    let auto = input.auto && directory.is_some();
+    let settings = ExportSettings {
+        directory,
+        auto,
+        locale,
+    };
+    db.with_conn(|conn| SettingsRepo::set_export_settings(conn, &settings))?;
+    Ok(())
+}
+
+/// Export every ready meeting into the chosen folder; counts and a safe code
+/// are returned instead of failing the whole batch.
+pub fn export_all_ready(
+    db: &Database,
+    directory: &str,
+    locale: &str,
+    now: &str,
+) -> Result<ExportAllResult, UiError> {
+    let locale = ExportLocale::parse(validate_export_locale(locale)?);
+    let ready_ids = db.with_conn(|conn| MeetingsRepo::list_ready_ids(conn))?;
+    let directory = Path::new(directory);
+    if let Err(error) = export::resolve_directory(directory) {
+        return Ok(ExportAllResult {
+            exported: 0,
+            failed: i64::try_from(ready_ids.len()).unwrap_or(i64::MAX),
+            error: Some(error.code().to_string()),
+        });
+    }
+    let mut exported = 0_i64;
+    let mut failed = 0_i64;
+    let mut first_error = None;
+    for meeting_id in ready_ids {
+        match export::export_meeting_to_directory(db, &meeting_id, directory, locale, now) {
+            Ok(_) => exported += 1,
+            Err(error) => {
+                failed += 1;
+                if first_error.is_none() {
+                    first_error = Some(error.code().to_string());
+                }
+            }
+        }
+    }
+    Ok(ExportAllResult {
+        exported,
+        failed,
+        error: first_error,
+    })
+}
+
+/// Retry automatic export into the saved folder.
+pub fn retry_auto_export(
+    db: &Database,
+    meeting_id: &str,
+    now: &str,
+) -> Result<ExportResult, UiError> {
+    ensure_valid_id(meeting_id)?;
+    let settings = db.with_conn(|conn| SettingsRepo::export_settings(conn))?;
+    let Some(directory) = settings.directory.as_deref() else {
+        return Err(UiError::new(UiErrorCode::ExportDirMissing));
+    };
+    let files = export::export_meeting_to_directory(
+        db,
+        meeting_id,
+        Path::new(directory),
+        ExportLocale::parse(&settings.locale),
+        now,
+    )
+    .map_err(UiError::from_auto_export)?;
+    Ok(ExportResult {
+        json_file: files.json_file,
+        markdown_file: files.markdown_file,
+    })
+}
+
+/// Re-export one meeting when automatic folder export is enabled.
+pub fn reexport_meeting(db: &Database, meeting_id: &str, now: &str) -> Vec<AutoExportFailure> {
+    export::reexport_if_enabled(db, &[meeting_id.to_string()], now)
+}
+
+/// IDs of ready meetings linked to any of the people. Best effort: lookup
+/// errors are logged as stable text and never fail the user action.
+pub fn ready_meeting_ids_for_person(db: &Database, person_ids: &[&str]) -> Vec<String> {
+    match export::ready_meeting_ids_for_people(db, person_ids) {
+        Ok(ids) => ids,
+        Err(error) => {
+            eprintln!("auto export meeting lookup skipped: {error}");
+            Vec::new()
+        }
+    }
+}
+
+pub fn reexport_meeting_ids(
+    db: &Database,
+    meeting_ids: &[String],
+    now: &str,
+) -> Vec<AutoExportFailure> {
+    export::reexport_if_enabled(db, meeting_ids, now)
+}
+
+/// Re-export all ready meetings where the given people appear.
+pub fn reexport_person_meetings(
+    db: &Database,
+    person_ids: &[&str],
+    now: &str,
+) -> Vec<AutoExportFailure> {
+    let ids = ready_meeting_ids_for_person(db, person_ids);
+    reexport_meeting_ids(db, &ids, now)
+}
+
+pub fn cluster_person_id(
+    db: &Database,
+    meeting_id: &str,
+    local_label: &str,
+) -> Result<Option<String>, UiError> {
+    ensure_valid_id(meeting_id)?;
+    let cluster =
+        db.with_conn(|conn| MeetingSpeakersRepo::get_by_label(conn, meeting_id, local_label))?;
+    Ok(cluster.and_then(|cluster| cluster.person_id))
+}
+
+/// Re-export meetings touched by a rename of the person linked to a cluster.
+pub fn reexport_person_from_cluster(
+    db: &Database,
+    meeting_id: &str,
+    local_label: &str,
+    now: &str,
+) -> Vec<AutoExportFailure> {
+    match cluster_person_id(db, meeting_id, local_label) {
+        Ok(Some(person_id)) => reexport_person_meetings(db, &[person_id.as_str()], now),
+        _ => reexport_meeting(db, meeting_id, now),
+    }
+}
+
+/// Assign a speaker and refresh automatic exports of that meeting.
+pub fn assign_speaker_and_export(
+    db: &Database,
+    meeting_id: &str,
+    local_label: &str,
+    person_id: &str,
+    now: &str,
+) -> Result<(MeetingDetail, Vec<AutoExportFailure>), UiError> {
+    let detail = assign_speaker(db, meeting_id, local_label, person_id, now)?;
+    let failures = reexport_meeting(db, meeting_id, now);
+    Ok((detail, failures))
+}
+
+pub fn create_speaker_person_and_export(
+    db: &Database,
+    meeting_id: &str,
+    local_label: &str,
+    name: Option<&str>,
+    now: &str,
+) -> Result<(MeetingDetail, Vec<AutoExportFailure>), UiError> {
+    let detail = create_speaker_person(db, meeting_id, local_label, name, now)?;
+    let failures = reexport_meeting(db, meeting_id, now);
+    Ok((detail, failures))
+}
+
+pub fn rename_speaker_person_and_export(
+    db: &Database,
+    meeting_id: &str,
+    local_label: &str,
+    name: &str,
+    now: &str,
+) -> Result<(MeetingDetail, Vec<AutoExportFailure>), UiError> {
+    let detail = rename_speaker_person(db, meeting_id, local_label, name, now)?;
+    let failures = reexport_person_from_cluster(db, meeting_id, local_label, now);
+    Ok((detail, failures))
+}
+
+pub fn mark_speaker_unknown_and_export(
+    db: &Database,
+    meeting_id: &str,
+    local_label: &str,
+    now: &str,
+) -> Result<(MeetingDetail, Vec<AutoExportFailure>), UiError> {
+    let detail = mark_speaker_unknown(db, meeting_id, local_label, now)?;
+    let failures = reexport_meeting(db, meeting_id, now);
+    Ok((detail, failures))
+}
+
+pub fn merge_speakers_and_export(
+    db: &Database,
+    audio: &AudioImporter,
+    meeting_id: &str,
+    local_labels: &[String],
+    now: &str,
+) -> Result<(ClusterEditResult, Vec<AutoExportFailure>), UiError> {
+    let result = merge_speakers(db, audio, meeting_id, local_labels, now)?;
+    let failures = reexport_meeting(db, meeting_id, now);
+    Ok((result, failures))
+}
+
+pub fn split_speaker_and_export(
+    db: &Database,
+    audio: &AudioImporter,
+    diarizer: Option<&Diarizer>,
+    meeting_id: &str,
+    local_label: &str,
+    ranges: &[TimeRangeInput],
+    now: &str,
+) -> Result<(ClusterEditResult, Vec<AutoExportFailure>), UiError> {
+    let result = split_speaker(db, audio, diarizer, meeting_id, local_label, ranges, now)?;
+    let failures = reexport_meeting(db, meeting_id, now);
+    Ok((result, failures))
+}
+
+pub fn unmatch_speaker_and_export(
+    db: &Database,
+    audio: &AudioImporter,
+    meeting_id: &str,
+    local_label: &str,
+    now: &str,
+) -> Result<(MeetingDetail, Vec<AutoExportFailure>), UiError> {
+    let detail = unmatch_speaker(db, audio, meeting_id, local_label, now)?;
+    let failures = reexport_meeting(db, meeting_id, now);
+    Ok((detail, failures))
+}
+
+pub fn update_person_and_export(
+    db: &Database,
+    person_id: &str,
+    input: PersonUpdateInput,
+    now: &str,
+) -> Result<(PersonDetail, Vec<AutoExportFailure>), UiError> {
+    let detail = update_person(db, person_id, input, now)?;
+    let failures = reexport_person_meetings(db, &[person_id], now);
+    Ok((detail, failures))
+}
+
+pub fn merge_people_and_export(
+    db: &Database,
+    audio: &AudioImporter,
+    source_person_id: &str,
+    target_person_id: &str,
+    now: &str,
+) -> Result<(MergePeopleResult, Vec<AutoExportFailure>), UiError> {
+    let result = merge_people(db, audio, source_person_id, target_person_id, now)?;
+    let failures = reexport_person_meetings(db, &[target_person_id], now);
+    Ok((result, failures))
+}
+
+pub fn delete_person_and_export(
+    db: &Database,
+    audio: &AudioImporter,
+    person_id: &str,
+    now: &str,
+) -> Result<Vec<AutoExportFailure>, UiError> {
+    let meeting_ids = ready_meeting_ids_for_person(db, &[person_id]);
+    delete_person(db, audio, person_id, now)?;
+    Ok(reexport_meeting_ids(db, &meeting_ids, now))
+}
+
 /// Absolute path of the normalized WAV, or `None` when it is unavailable.
 ///
 /// The path is rebuilt from the validated meeting ID, never taken from
@@ -1615,6 +1886,7 @@ pub fn settings_view(
             days: settings.retention.audio_retention_days,
             max_days: retention::MAX_AUDIO_RETENTION_DAYS,
         },
+        export: export_view(db)?,
         identity: identity_view(&settings.identity),
         models: ModelsView {
             active: Some(models.active.id.to_string()),
@@ -1629,6 +1901,26 @@ pub fn settings_view(
             stale_profiles,
             active_jobs,
         },
+    })
+}
+
+fn export_view(db: &Database) -> Result<ExportSettingsView, UiError> {
+    let settings = db.with_conn(|conn| SettingsRepo::export_settings(conn))?;
+    let ready_ids = db.with_conn(|conn| MeetingsRepo::list_ready_ids(conn))?;
+    let (dir_available, dir_error) = match settings.directory.as_deref() {
+        Some(directory) => match export::resolve_directory(Path::new(directory)) {
+            Ok(_) => (true, None),
+            Err(error) => (false, Some(error.code().to_string())),
+        },
+        None => (false, None),
+    };
+    Ok(ExportSettingsView {
+        dir: settings.directory,
+        auto: settings.auto,
+        locale: settings.locale,
+        ready_count: i64::try_from(ready_ids.len()).unwrap_or(i64::MAX),
+        dir_available,
+        dir_error,
     })
 }
 

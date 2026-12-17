@@ -4,7 +4,7 @@
 какие коды ошибок существуют и где они переводятся. Источники истины —
 `src-tauri/src/lib.rs`, `src-tauri/src/commands/` (`mod.rs`, `dto.rs`,
 `error.rs`, `service.rs`, `tests.rs`) и обёртки `src/features/*/api.ts`.
-В `invoke_handler` зарегистрирована **44 команды**, у каждой есть обёртка во
+В `invoke_handler` зарегистрирована **47 команд**, у каждой есть обёртка во
 фронтенде. Диалоги файла/папки и обновления — плагины (`tauri_plugin_dialog`,
 `tauri_plugin_updater`, `tauri_plugin_process`), а не команды.
 
@@ -38,7 +38,10 @@
   `meeting_audio_source` и `voice_example_source`: они отдают абсолютные пути
   к нормализованному WAV и к примеру голоса для `convertFileSrc`, asset scope
   ограничен `$APPDATA/audio/**` и `$APPDATA/voices/**`
-  (`src-tauri/tauri.conf.json`). В DTO путей нет.
+  (`src-tauri/tauri.conf.json`). В DTO путей нет; исключение —
+  `SettingsView.export.dir`: папка авто-экспорта, выбранная пользователем в
+  диалоге (это его настройка, а не внутреннее хранилище; в ошибках,
+  событиях и логах пути не встречаются).
 
 ## 2. Команды
 
@@ -59,6 +62,7 @@
 | `get_meeting_deletion_info` | `meeting_id: String` | `MeetingDeletionInfo` | `invalid_meeting_id`, `meeting_not_found` | `getMeetingDeletionInfo()` | Какие профили и люди можно удалить вместе с записью. |
 | `meeting_audio_source` | `meeting_id: String` | `Option<String>` | `invalid_meeting_id` | `meetingAudioSource()` | Путь к WAV для `convertFileSrc` или `null`. |
 | `export_meeting` | `meeting_id: String`, `directory: String`, `locale: String` | `ExportResult` | `invalid_meeting_id`, `meeting_not_found`, `meeting_busy`, `meeting_not_ready`, `export_inconsistent`, `export_directory_invalid`, `export_write_failed` | `exportMeeting()` | Пишет `transcript.json` v2 (`speakers[]`, `overlap`, `status`) и Markdown из одного снимка; возвращает только имена файлов. |
+| `retry_auto_export` | `meeting_id: String` | `ExportResult` | `invalid_meeting_id`, `export_dir_missing`, `export_dir_unwritable`, `export_failed` | `retryAutoExport()` | Повторный экспорт встречи в сохранённую папку авто-экспорта; путь в ошибки не попадает. |
 
 ### 2.2. Спикеры и идентичность — `src/features/meetings/api.ts`
 
@@ -92,7 +96,7 @@
 | Команда | Аргументы (типы) | Возвращает | Коды ошибок | Frontend-обёртка | Что делает |
 |---|---|---|---|---|---|
 | `runtime_status` | — | `RuntimeStatus` | — | `runtimeStatus()` (в `meetings/api.ts`) | Снимок готовности ASR/диаризации, версия, retention, ошибки. |
-| `get_settings` | — | `SettingsView` | — | `getSettings()` | Полный экран настроек без ключа и путей. |
+| `get_settings` | — | `SettingsView` | — | `getSettings()` | Полный экран настроек без ключа и секретов; путь папки экспорта — настройка пользователя (`SettingsView.export.dir`). |
 | `probe_asr_models` | `input: AsrProbeInput` | `Vec<String>` | `invalid_asr_config`, `asr_probe_unauthorized`, `asr_probe_unsupported`, `asr_probe_failed` | `probeAsrModels()` | `GET {base}/models`; ключ write-only, ничего не сохраняет. |
 | `save_asr_settings` | `input: AsrSettingsInput` | `SettingsView` | `invalid_asr_config`, `asr_engine_missing`, `asr_model_missing`, `asr_model_corrupt`, `secret_store_unavailable` | `saveAsrSettings()` | Сохраняет ASR, меняет клиент в runtime; отзыв согласия отменяет задачи. |
 | `clear_asr_api_key` | — | `SettingsView` | `invalid_asr_config`, `asr_engine_missing`, `asr_model_missing`, `asr_model_corrupt`, `secret_store_unavailable` | `clearAsrApiKey()` | Удаляет ключ из keychain и пересобирает клиент. |
@@ -100,6 +104,8 @@
 | `preview_retention_change` | `days: u32` | `RetentionPreview` | `invalid_retention_days` | `previewRetentionChange()` | Сколько встреч затронет новый срок. |
 | `apply_retention_to_existing` | `days: u32` | `RetentionApplyReport` | `invalid_retention_days` | `applyRetentionToExisting()` | Применяет срок к существующим и чистит файлы. |
 | `save_identity_settings` | `input: IdentitySettingsInput` | `SettingsView` | `invalid_identity_settings` | `saveIdentitySettings()` | Сохраняет пороги матчинга. |
+| `save_export_settings` | `input: ExportSettingsInput` | `SettingsView` | `invalid_export_settings`, `export_dir_missing`, `export_dir_unwritable` | `saveExportSettings()` | Сохраняет папку авто-экспорта (`dir`: абсолютный путь или `null`), флаг `auto` и локаль `locale` (`ru`/`en`, по умолчанию `en`); папку выбирает диалог. |
+| `export_all_ready` | `directory: String`, `locale: String` | `ExportAllResult` (`exported`, `failed`, `error`) | `invalid_export_settings` | `exportAllReady()` | Разовая выгрузка всех готовых встреч в указанную папку; настройку не меняет; ошибки папки и отдельных встреч возвращаются в `error` как безопасный код. |
 | `set_onboarding_completed` | `completed: bool` | `SettingsView` | — | `setOnboardingCompleted()` | Флаг завершённого онбординга. |
 | `get_model_migration_preview` | `model_id: String` | `ModelMigrationPreview` | `model_unavailable`, `model_not_installed` | `getModelMigrationPreview()` | Что потребует миграция на другую embedding-модель. |
 | `migrate_embedding_model` | `model_id: String`, `archive_missing_audio: bool` | `ModelMigrationReport` | `model_unavailable`, `model_not_installed`, `model_incompatible`, `model_migration_busy`, `model_migration_failed`, `model_already_active` | `migrateEmbeddingModel()` | Пересчитывает профили и переключает активную модель. |
@@ -108,6 +114,12 @@
 | `download_asr_model` | `id: String`, `on_event: Channel<DownloadEvent>` | `()` | `asr_model_not_downloadable`, `asr_model_already_installed`, `asr_model_in_progress`, `asr_model_download_cancelled`, `asr_model_download_failed`, `asr_model_corrupt` | `downloadAsrModel()` | Качает Whisper-модель по id из каталога. |
 | `cancel_asr_model_download` | `id: String` | `bool` | — | `cancelAsrModelDownload()` | Останавливает скачивание Whisper-модели. |
 | `delete_asr_model` | `id: String` | `()` | `asr_model_not_downloadable`, `asr_model_download_failed` | `deleteAsrModel()` | Удаляет скачанную модель; активная настройка очищается. |
+
+### 2.5. Tauri-события (не команды)
+
+| Событие | Payload | Когда |
+|---|---|---|
+| `auto-export-failed` | `{ meetingId, code }` (`AutoExportFailure`, camelCase; `code` — безопасный код без путей) | Сбой авто-экспорта после перехода встречи в `ready` и после переэкспорта (переименование, merge, split, unmatch, смена видимости имени). Фронт показывает тост с названием встречи и кнопкой «Повторить экспорт» (`retryAutoExport()`). |
 
 ## 3. DTO
 
@@ -127,21 +139,25 @@
   `VoiceExamplesView`.
 - Настройки: `SettingsView` → `AsrSettingsView`, `RetentionSettingsView`
   (`mode: keep|after_processing|days`, `days`, `maxDays`),
-  `IdentitySettingsView`, `ModelsView` + `ModelOptionView`, `AsrModelsView` +
-  `AsrModelOptionView`, `DiagnosticsView`; отдельно `RuntimeStatus`,
-  `ModelMigrationPreview`/`ModelMigrationReport`, `RetentionPreview`,
-  `RetentionApplyReport`, `CleanupView`.
+  `ExportSettingsView` (`dir`, `auto`, `locale`, `readyCount`, `dirAvailable`,
+  `dirError`; `dirError` — безопасный код `export_dir_missing`/
+  `export_dir_unwritable` или `null`), `IdentitySettingsView`, `ModelsView` +
+  `ModelOptionView`, `AsrModelsView` + `AsrModelOptionView`, `DiagnosticsView`;
+  отдельно `RuntimeStatus`, `ModelMigrationPreview`/`ModelMigrationReport`,
+  `RetentionPreview`, `RetentionApplyReport`, `CleanupView`,
+  `ExportAllResult`.
 - Входы: `TimeRangeInput`, `PersonUpdateInput` (`nameScope`), `AsrProbeInput`
   (`apiKey` write-only), `AsrSettingsInput` (`apiKey`, `clearApiKey`),
-  `IdentitySettingsInput`.
+  `ExportSettingsInput` (`dir`, `auto`, `locale`), `IdentitySettingsInput`.
 
 Намеренно отсутствуют: `audio_path` и пути app-data/resource/моделей,
 эмбеддинги и векторы, SQL и имена таблиц, ASR API key (только
 `apiKeySet: bool`), endpoint и сообщения провайдера в `RuntimeStatus`, сырые
 тексты ошибок, абсолютные пути экспорта (только имена). Исключения:
 `meeting_audio_source` и `voice_example_source` (путь к WAV),
-`SettingsView.asr.baseUrl` (своя
-настройка, не секрет).
+`SettingsView.asr.baseUrl` (своя настройка, не секрет),
+`SettingsView.export.dir` (папка авто-экспорта, выбранная пользователем в
+диалоге).
 
 Реэкспорт в `commands/mod.rs` неполный: `AsrSettingsView`, `AsrModelsView`,
 `ModelOptionView`, `AsrModelOptionView`, `DiagnosticsView`, `ClipView`,
@@ -149,7 +165,7 @@
 
 ## 4. Коды ошибок
 
-`UiErrorCode` (`commands/error.rs`) — 75 вариантов в `snake_case`, лежат в
+`UiErrorCode` (`commands/error.rs`) — 79 вариантов в `snake_case`, лежат в
 `{ code }`. Переводы — `errors.<code>` в `src/i18n/locales/ru.json` и
 `src/i18n/locales/en.json` (наборы совпадают, проверяет `npm run i18n:check`).
 На фронтенде есть ещё `unknown` (fallback `errorCodeFrom`) и `multiple_files`
@@ -162,7 +178,8 @@
 | `job_already_active` / `job_in_progress` / `job_not_cancellable` | Активная задача уже есть; конвейер занят; отменять нечего. |
 | `meeting_busy` / `meeting_not_ready` | Идёт обработка или миграция; экспорт только для `done`. |
 | `database_error` / `internal_error` | Ошибка SQLite; непредвиденный сбой (детали скрыты). |
-| `export_directory_invalid` / `export_write_failed` / `export_inconsistent` | Плохая папка; не удалось записать; данные транскрипта несогласованы. |
+| `export_directory_invalid` / `export_write_failed` / `export_inconsistent` | Плохая папка; не удалось записать; данные транскрипта несогласованы. Коды ручного экспорта из карточки; не изменились в UX-014. |
+| `export_dir_missing` / `export_dir_unwritable` / `export_failed` / `invalid_export_settings` | Сохранённая папка авто-экспорта исчезла; папка недоступна для записи; сбой записи авто-экспорта; некорректные настройки экспорта. |
 | `source_not_found` / `source_not_file` / `source_empty` | Файла нет; это не файл; файл пуст. |
 | `audio_tool_missing` / `invalid_audio` / `audio_import_failed` | Нет ffmpeg/ffprobe; поток не распознан; ошибка I/O или нормализации. |
 | `speaker_not_found` / `speaker_not_assignable` | Кластер не найден; его статус не допускает действие. |

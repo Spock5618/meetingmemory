@@ -296,10 +296,35 @@ pub struct SettingsView {
     pub onboarding_completed: bool,
     pub asr: AsrSettingsView,
     pub retention: RetentionSettingsView,
+    pub export: ExportSettingsView,
     pub identity: IdentitySettingsView,
     pub models: ModelsView,
     pub asr_models: AsrModelsView,
     pub diagnostics: DiagnosticsView,
+}
+
+/// Folder export settings shown in the settings screen.
+///
+/// `dir` is the folder explicitly chosen by the user via the dialog plugin.
+/// Error codes never include paths; `dir_error` only names a stable code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportSettingsView {
+    pub dir: Option<String>,
+    pub auto: bool,
+    pub locale: String,
+    pub ready_count: i64,
+    pub dir_available: bool,
+    pub dir_error: Option<String>,
+}
+
+/// Outcome of a bulk export of all ready meetings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportAllResult {
+    pub exported: i64,
+    pub failed: i64,
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

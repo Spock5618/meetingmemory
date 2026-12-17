@@ -949,3 +949,61 @@ fn missing_target_directory_keeps_established_behaviour() {
         write_export(&nested, MEETING, &transcript, ExportLocale::Ru).expect_err("must fail");
     assert!(matches!(error, ExportError::InvalidDirectory));
 }
+
+#[test]
+fn readable_file_stem_sanitizes_and_limits_the_title() {
+    assert_eq!(
+        super::readable_file_stem(
+            MEETING,
+            Some("2026-12-05T09:30:00Z"),
+            Some("  A/B:C*?\\  \"draft\"  ")
+        )
+        .expect("stem"),
+        "2026-12-05 09-30 — A B C draft — meeting_01"
+    );
+    assert_eq!(
+        super::readable_file_stem(MEETING, Some(AT), Some("   ")).expect("stem"),
+        "2026-12-05 00-00 — Meeting — meeting_01"
+    );
+    assert_eq!(
+        super::readable_file_stem(MEETING, None, None).expect("stem"),
+        "Undated — Meeting — meeting_01"
+    );
+    let long_title = "x".repeat(200);
+    let stem = super::readable_file_stem(MEETING, Some(AT), Some(&long_title)).expect("stem");
+    let title_part = stem
+        .strip_prefix("2026-12-05 00-00 — ")
+        .and_then(|value| value.strip_suffix(" — meeting_01"))
+        .expect("title part");
+    assert_eq!(title_part.chars().count(), 80);
+    assert!(stem.ends_with(&format!(" — {MEETING}")));
+    assert!(super::readable_file_stem("bad id", Some(AT), None).is_err());
+}
+
+#[test]
+fn write_named_pair_writes_readable_files_and_rejects_unsafe_stems() {
+    let fixture = ready_fixture();
+    let transcript = export(&fixture);
+    let directory = TempDir::new().expect("tempdir");
+    let files = super::write_named_pair(
+        directory.path(),
+        "2026-12-05 00-00 — Synthetic sync — meeting_01",
+        &transcript,
+        ExportLocale::Ru,
+    )
+    .expect("write");
+    assert_eq!(
+        files.json_file,
+        "2026-12-05 00-00 — Synthetic sync — meeting_01.json"
+    );
+    assert_eq!(
+        files.markdown_file,
+        "2026-12-05 00-00 — Synthetic sync — meeting_01.md"
+    );
+    for unsafe_stem in ["", ".", "..", "../escape", "a/b", "a\\b", "a\0b"] {
+        let error =
+            super::write_named_pair(directory.path(), unsafe_stem, &transcript, ExportLocale::Ru)
+                .expect_err("unsafe stem");
+        assert!(matches!(error, ExportError::InvalidDirectory));
+    }
+}
